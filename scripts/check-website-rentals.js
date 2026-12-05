@@ -1,9 +1,9 @@
 /**
- * check-base44-rentals.js — does the website's gnot-rentals function answer
+ * check-website-rentals.js — does the website's gnot-rentals function answer
  * exactly what the app would?
  *
- *   node scripts/check-base44-rentals.js           runs docs/base44/gnot-rentals.js here
- *   node scripts/check-base44-rentals.js <url>     asks the deployed function
+ *   node scripts/check-website-rentals.js           runs docs/website/gnot-rentals.js here
+ *   node scripts/check-website-rentals.js <url>     asks the deployed function
  *
  * Three checks, each with the app's own code:
  *   - the earnings: the function's live figures against the app's own live
@@ -32,10 +32,10 @@ async function fromFunction(markets) {
     if (!res.ok) throw new Error(`${url} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     return res.json();
   }
-  // Run the generated file here, with a stand-in for Base44's Deno.serve.
+  // Run the generated file here, with a stand-in for the website's Deno.serve.
   if (!handler) {
     globalThis.Deno = { serve: (h) => { handler = h; } };
-    new Function(fs.readFileSync(path.join(__dirname, "..", "docs", "base44", "gnot-rentals.js"), "utf8"))();
+    new Function(fs.readFileSync(path.join(__dirname, "..", "docs", "website", "gnot-rentals.js"), "utf8"))();
   }
   return (await handler(new Request("https://example.test/functions/gnot-rentals", ask))).json();
 }

@@ -1,23 +1,23 @@
 /**
- * base44-price.js — the GNK price for the website's Base44 functions, as close
+ * website-price.js — the GNK price for the website's functions, as close
  * to the app's as a shared server can get.
  *
  * The app takes the middle of the markets (src/services/earnings.js
- * gnkPrice), read from the computer it runs on. The markets refuse Base44's
+ * gnkPrice), read from the computer it runs on. The markets refuse the website's
  * servers when they please (they limit how often one address may ask, and that
  * address is shared with many other websites): CoinGecko did so steadily on
  * 26 October 2026, and on 28 October not one of the four answered for hours,
  * so every price on the website was hours old. So the website reads the
  * markets as the app does, from the visitor's own computer: the page reads
- * them in the browser (docs/base44/read-markets.js, the app's own gnkPrice)
+ * them in the browser (docs/website/read-markets.js, the app's own gnkPrice)
  * and sends what it read with each question. A market the visitor's browser
  * could not read is taken from this server's own reading, and else from the
  * data job's last reading of that same market (earnings.json, every few
  * hours, marked readAt). With no market answering at all, the price is the
  * data job's own, marked "published" with when it was read.
  *
- * The build scripts put these into both functions (build-base44-monitor.js,
- * build-base44-rentals.js); scripts/check-base44-*.js compare the result with the app.
+ * The build scripts put these into both functions (build-website-monitor.js,
+ * build-website-rentals.js); scripts/check-website-*.js compare the result with the app.
  */
 const fs = require("fs");
 const path = require("path");

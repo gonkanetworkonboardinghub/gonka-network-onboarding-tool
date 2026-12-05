@@ -10,8 +10,8 @@
  * least 1.5 × the GPUs' memory (5% leeway, as the health check allows), the
  * disk Gonka asks for, and a system image with an NVIDIA driver new enough for
  * Gonka's ML node images (CUDA 12.9 or newer; knowledge.requirements). The
- * app works this out live; the website's Base44 function is built from this
- * very code (scripts/build-base44-rentals.js), and the data job publishes the
+ * app works this out live; the website's function is built from this
+ * very code (scripts/build-website-rentals.js), and the data job publishes the
  * same as a fallback (scripts/rentals-snapshot.js). Same code, same numbers.
  *
  * Spheron first: its documented GET /api/gpu-offers needs no key
@@ -252,6 +252,6 @@ async function estimate(earnings, { force = false } = {}) {
 }
 
 module.exports = { estimate, compare, compareOwn, spheron, shortOf };
-// The pieces the website's Base44 function is built from (scripts/build-base44-rentals.js),
+// The pieces the website's function is built from (scripts/build-website-rentals.js),
 // so the website compares with exactly this code.
 module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, spheron, PROVIDERS, shortOf, compare, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };

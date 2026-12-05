@@ -5,7 +5,7 @@
 // shows: this computer's user name, a recovery phrase, a real key path.
 //   node scripts/shoot-walkthrough.js <outdir>
 // with the hidden test copy running (dist/hidden-app, DevTools on port 9336).
-// The pictures are uploaded to the website through Base44, not kept here.
+// The pictures are uploaded to the website through its editor, not kept here.
 const fs = require("fs"), crypto = require("crypto");
 const wallet = require("../src/services/wallet.js");
 const OUT = process.argv[2]; fs.mkdirSync(OUT, { recursive: true });

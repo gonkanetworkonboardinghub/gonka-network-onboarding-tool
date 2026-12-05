@@ -1,9 +1,9 @@
 /**
- * check-base44-monitor.js — does the website's gnot-monitor function answer
+ * check-website-monitor.js — does the website's gnot-monitor function answer
  * what the app's Gonka Host Monitor/Vote would?
  *
- *   node scripts/check-base44-monitor.js           runs docs/base44/gnot-monitor.js here
- *   node scripts/check-base44-monitor.js <url>     asks the deployed function
+ *   node scripts/check-website-monitor.js           runs docs/website/gnot-monitor.js here
+ *   node scripts/check-website-monitor.js <url>     asks the deployed function
  *
  * For the network, the proposals, the busiest host's page and one vote, it
  * compares the function's answer with the app's own src/services/monitor.js,
@@ -30,10 +30,10 @@ async function ask(params) {
     if (j.error) throw new Error(`${params.view}: ${j.error}`);
     return j;
   }
-  // Run the generated file here, with a stand-in for Base44's Deno.serve.
+  // Run the generated file here, with a stand-in for the website's Deno.serve.
   if (!handler) {
     globalThis.Deno = { serve: (h) => { handler = h; } };
-    new Function(fs.readFileSync(path.join(__dirname, "..", "docs", "base44", "gnot-monitor.js"), "utf8"))();
+    new Function(fs.readFileSync(path.join(__dirname, "..", "docs", "website", "gnot-monitor.js"), "utf8"))();
   }
   const res = await handler(new Request("https://example.test/functions/gnot-monitor", post));
   const j = await res.json();
