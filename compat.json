@@ -1,9 +1,9 @@
 {
- "asOf": "2026-12-06T23:37:37.337Z",
+ "asOf": "2026-12-07T04:36:05.003Z",
  "ok": true,
  "chain": {
   "version": "v0.2.16-post5",
-  "height": 7416928,
+  "height": 7420226,
   "upgrade": null
  },
  "checkedAgainst": {
@@ -28,6 +28,10 @@
   "feeNgonka": 148424
  },
  "changes": [
+  {
+   "at": "2026-12-07T04:36:05.003Z",
+   "text": "The quickstart's commands changed (1 new, 2 gone). New: git clone https://github.com/gonka-ai/gonka.git -b deploy/mlnode-4.0.0-sigma3 && \\."
+  },
   {
    "at": "2026-12-06T23:37:37.337Z",
    "text": "Gonka's chain went from v0.2.16-post4 to v0.2.16-post5."
@@ -272,8 +276,7 @@
    "export KEYRING_BACKEND=\"file\"",
    "export NODE=\"<PUBLIC_CHAIN_RPC>\" # e.g. http://node2.gonka.ai:8000/chain-rpc/",
    "export NODE_URL=\"<seed_api_url from server's config.env>\" # e.g. http://node2.gonka.ai:8000",
-   "git clone https://github.com/gonka-ai/gonka.git -b feat/glm-5-3-flash-release && \\",
-   "git clone https://github.com/gonka-ai/gonka.git -b main && \\",
+   "git clone https://github.com/gonka-ai/gonka.git -b deploy/mlnode-4.0.0-sigma3 && \\",
    "inferenced query inference show-epoch-performance-summary <EPOCH> <YOUR_ADDRESS> --node http://node1.gonka.ai:8000/chain-rpc/ --output json",
    "inferenced register-new-participant \\"
   ],
