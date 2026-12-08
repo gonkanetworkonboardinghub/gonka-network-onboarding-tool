@@ -45,6 +45,23 @@ GNOT opens on a home screen of tools:
 
 *Pictures from the app with a made-up example server and wallet.*
 
+## The Gonka Host Skill, by GNOT
+
+The same engine, for a person's own AI: a folder to hand to Claude Code, Codex
+or a similar AI that can run commands on your computer. It holds what the AI
+needs to know about Gonka (`folder/docs`) and a small command-line program
+(`folder/program`) that reads the live network, does the steps of a setup,
+makes the Checkup & Optimizer for a node you run, and keeps the private parts
+on the person's computer: the steps that touch the wallet refuse to run when an
+AI runs them. It does not need the app.
+
+Get it as
+[Gonka-Host-Skill.zip](https://github.com/gonkanetworkonboardinghub/gonka-host-setup/releases/latest/download/Gonka-Host-Skill.zip)
+(Windows, Mac and Linux; it needs Node.js 18 or newer). `scripts/build-folder.js`
+puts the folder together, and the `skill` job of the build workflow builds,
+checks and signs the zip, like the app's own files. `SAFETY.md` in the folder
+says what it does and does not do, and where to check each point.
+
 ## Verifying what the app does
 
 Good places to start reading:
@@ -133,7 +150,8 @@ what the code does.
   official tool, the install scripts, the in-app updater, and updating from an
   older version. Its logs are public in the Actions tab. GitHub signs each
   file it built, and release.js downloads those exact files — so what people
-  install is what the public workflow made, not a copy from a laptop.
+  install is what the public workflow made, not a copy from a laptop. The same
+  run builds the Gonka Host Skill's zip, and it ships with every release.
 - `scripts/publish.js` checks every build's GitHub signature and SHA-256,
   uploads them to the releases repository, and updates `manifest.json` last, so
   a release only goes live once every file is in place and verified.
@@ -148,6 +166,7 @@ src/executor/            Local and SSH command runners
 src/services/            Health check, fixes, deployment, wallet, network data
 src/update.js            Is this copy up to date?
 src/updater.js           Download, verify and install an update
+folder/                  The Gonka Host Skill: its documents and its small program
 scripts/                 Release, publish and install scripts
 .github/workflows/       Build and test (build.yml), app screenshots
 website/README.md        README of the public releases repository

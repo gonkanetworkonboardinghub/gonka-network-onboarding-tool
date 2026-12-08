@@ -9,7 +9,8 @@
  * With `--mac`, everything is built on GitHub: the source is committed and a
  * v<version> tag pushed, .github/workflows/build.yml builds and tests both
  * platforms, and this downloads the Mac zips and the Windows installer it
- * made. GitHub also signs each of those files as built from that commit, so
+ * made, with the Gonka Host Skill's zip (the folder people hand to their own
+ * AI, built from the same commit). GitHub also signs each of those files as built from that commit, so
  * anyone can check a download came from the public source:
  *
  *   gh attestation verify <file> --repo gonkanetworkonboardinghub/gonka-network-onboarding-tool
@@ -41,6 +42,7 @@ const root = path.join(__dirname, "..");
 const RELEASE_BASE = process.env.GONKA_RELEASE_BASE || "https://github.com/gonkanetworkonboardinghub/gonka-host-setup";
 const LIVE_MANIFEST = "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-host-setup/main/manifest.json";
 const MAC_WORKFLOW = "build.yml";
+const SKILL_ZIP = "Gonka-Host-Skill.zip";   // one constant name: /releases/latest/download/<name> is the website's link
 // The GitHub CLI: on PATH, or where it was unpacked for this machine's user.
 const GH = (() => {
   const local = path.join(process.env.LOCALAPPDATA || "", "Programs", "gh", "bin", "gh.exe");
@@ -152,9 +154,11 @@ async function buildOnGitHub() {
       .on("exit", resolve).on("error", () => resolve(1));
   });
   if (code !== 0) throw new Error(`The GitHub build failed. See: gh run view ${runId} --log-failed`);
-  console.log("Both platforms built and passed their checks on GitHub.");
+  console.log("Both platforms and the Gonka Host Skill built and passed their checks on GitHub.");
   const out = {};
-  for (const [key, artifact] of [["macDir", "mac-build"], ["winDir", "windows-build"]]) {
+  // "skill-build" holds the Gonka Host Skill's zip (the folder people hand to their own AI): it ships with every
+  // release, under one constant name, so the website's link to it never changes.
+  for (const [key, artifact] of [["macDir", "mac-build"], ["winDir", "windows-build"], ["skillDir", "skill-build"]]) {
     const dir = path.join(root, "dist", `${artifact}-${version}`);
     fs.rmSync(dir, { recursive: true, force: true });
     sh(GH, ["run", "download", String(runId), "-n", artifact, "-D", dir]);
@@ -181,9 +185,9 @@ async function buildOnGitHub() {
   // With --mac, GitHub builds both platforms and signs what it built. Without
   // it, Windows is built here and the Mac zips come from wherever --mac=<dir>
   // points (or the last release's Mac files stay live).
-  let macDir = null, winDir = null;
+  let macDir = null, winDir = null, skillDir = null;
   if (macArg === "--mac") {
-    try { ({ macDir, winDir } = await buildOnGitHub()); }
+    try { ({ macDir, winDir, skillDir } = await buildOnGitHub()); }
     catch (e) {
       restore();
       console.error("\nTHE GITHUB BUILD FAILED — version restored to " + previous.version + ". Nothing was staged.\n" + e.message);
@@ -263,11 +267,20 @@ async function buildOnGitHub() {
   // Clear out the previous release's builds so the folder only ever holds
   // what needs uploading now.
   for (const f of fs.readdirSync(web)) {
-    if (/^(Gonka-Host-Setup|Gonka-Network-Onboarding-Tool)(-Setup-.*\.exe|-.*-mac-.*\.zip|\.exe)$/.test(f)) fs.rmSync(path.join(web, f));
+    if (/^(Gonka-Host-Setup|Gonka-Network-Onboarding-Tool)(-Setup-.*\.exe|-.*-mac-.*\.zip|\.exe)$/.test(f) || f === SKILL_ZIP) fs.rmSync(path.join(web, f));
   }
   fs.copyFileSync(exePath, path.join(web, fileName));
   fs.copyFileSync(exePath, path.join(web, constName));
   for (const z of macZips) fs.copyFileSync(z, path.join(web, path.basename(z)));
+  // The Gonka Host Skill's zip, as GitHub built and signed it. A build made on this machine has none: publish.js
+  // then refuses to publish, because the website's link to the folder would stop working.
+  const skillZip = skillDir ? path.join(skillDir, SKILL_ZIP) : null;
+  if (skillZip && !fs.existsSync(skillZip)) {
+    restore();
+    console.error(`The GitHub build is missing ${SKILL_ZIP}. Nothing further was staged.`);
+    process.exit(1);
+  }
+  if (skillZip) fs.copyFileSync(skillZip, path.join(web, SKILL_ZIP));
   fs.writeFileSync(path.join(web, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   fs.copyFileSync(path.join(root, "scripts", "install.ps1"), path.join(web, "install.ps1"));
   fs.copyFileSync(path.join(root, "scripts", "install.sh"), path.join(web, "install.sh"));
@@ -278,12 +291,15 @@ async function buildOnGitHub() {
   const carried = Object.keys(manifest).filter((k) => k !== "app");
   if (carried.length) console.log(`              settings carried over: ${carried.join(", ")}`);
   for (const z of macZips) console.log(`              ${path.basename(z)}   ${(fs.statSync(z).size / 1e6).toFixed(1)} MB`);
+  if (skillZip) console.log(`              ${SKILL_ZIP}   ${(fs.statSync(skillZip).size / 1e6).toFixed(1)} MB   (the Gonka Host Skill)`);
+  else console.log(`              (no ${SKILL_ZIP}: it is built on GitHub, with --mac)`);
   if (!macDir) console.log("              (Windows only — Mac users keep " + ((manifest.app.mac && manifest.app.mac.latest) || "no Mac release") + ")");
   console.log("\nSTAGED FOR UPLOAD in website/ — in this order:");
   console.log(`  1. GitHub → Releases → new release, tag EXACTLY ${tag}, attach:`);
   console.log(`       ${fileName}`);
   console.log(`       ${constName}`);
   for (const z of macZips) console.log(`       ${path.basename(z)}`);
+  if (skillZip) console.log(`       ${SKILL_ZIP}`);
   console.log("  2. GitHub → Code tab → upload manifest.json, install.ps1 and install.sh");
   console.log("     (always all three; an unchanged file is simply skipped by GitHub).");
   console.log("  Step 2 goes live the moment it's committed, so do it after step 1.");

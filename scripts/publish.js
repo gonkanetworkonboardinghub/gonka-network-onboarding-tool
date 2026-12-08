@@ -6,7 +6,8 @@
  *
  * Publishing, in this order:
  *   1. GitHub release v<version> on the public repo, with the Windows
- *      installer (twice: versioned + constant name) and the Mac zips;
+ *      installer (twice: versioned + constant name), the Mac zips, and the
+ *      Gonka Host Skill's zip (the folder people hand to their own AI);
  *   2. install.ps1, install.sh and README.md in the repo root;
  *   3. manifest.json — LAST, because the moment it changes every copy of the
  *      app and every install command starts using the new version.
@@ -82,6 +83,36 @@ for (const b of builds) {
   }
 }
 
+// The Gonka Host Skill's zip. It has one constant name, and the website links to
+// /releases/latest/download/<that name>: a release without it would break that
+// link for everyone, and a folder of the version before would have nowhere to
+// get its newer copy from. So a release that would drop it is refused. The
+// manifest promises no hash for it; GitHub's signature says where it was built.
+const SKILL_ZIP = "Gonka-Host-Skill.zip";
+const skillPath = path.join(web, SKILL_ZIP);
+const hasSkill = fs.existsSync(skillPath);
+let skillVerified = false;
+if (hasSkill) {
+  try { gh(["attestation", "verify", skillPath, "--repo", SOURCE_REPO]); skillVerified = true; }
+  catch (e) {
+    const why = (e.stderr || e.stdout || "").toString().split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200);
+    if (!allowUnverified) {
+      die(`${SKILL_ZIP} has no valid GitHub build signature, so nobody could check where it came from.\n` +
+        `  ${why}\n` +
+        "  `node scripts/release.js <version> --mac` has GitHub build and sign it.\n" +
+        "  To publish this one anyway: add --allow-unverified.");
+    }
+  }
+} else if (!process.argv.includes("--no-skill")) {
+  let liveHasIt = false;
+  try { liveHasIt = JSON.parse(gh(["api", `repos/${REPO}/releases/latest`, "--jq", "[.assets[].name]"])).includes(SKILL_ZIP); } catch (_) { /* nothing published yet */ }
+  if (liveHasIt) {
+    die(`The release that is live carries ${SKILL_ZIP} (the Gonka Host Skill), and website/ has none for this one.\n` +
+      "  The website's download link for the folder would stop working.\n" +
+      "  `node scripts/release.js <version> --mac` has GitHub build it; or pass --no-skill if dropping it is the point.");
+  }
+}
+
 // Last line of defence for the settings the manifest carries besides the
 // release block. Publishing a manifest that has lost one would silently turn
 // off whatever it controls — for every copy of the app, at once.
@@ -106,6 +137,9 @@ for (const f of repoFiles) if (!fs.existsSync(path.join(web, f))) die(`Missing w
 console.log(`Release ${tag} → github.com/${REPO}`);
 for (const b of builds) console.log(`  release file  ${b.file}  (${(fs.statSync(path.join(web, b.file)).size / 1e6).toFixed(1)} MB, sha256 ok, ` +
   (verified[b.sha] ? "built and signed by GitHub" : "NOT SIGNED — built outside GitHub") + ")");
+if (hasSkill) console.log(`  release file  ${SKILL_ZIP}  (${(fs.statSync(skillPath).size / 1e6).toFixed(1)} MB, the Gonka Host Skill, ` +
+  (skillVerified ? "built and signed by GitHub" : "NOT SIGNED — built outside GitHub") + ")");
+else console.log(`  (no ${SKILL_ZIP} in this release)`);
 for (const f of repoFiles) console.log(`  repo file     ${f}`);
 console.log(`  Windows: latest ${app.latest}, minSupported ${app.minSupported}` + (mac ? ` | Mac: latest ${mac.latest}${mac.minSupported ? ", minSupported " + mac.minSupported : ""}` : " | Mac: unchanged"));
 if (!confirm) { console.log("\nDry run. Re-run with --confirm to publish."); process.exit(0); }
@@ -114,6 +148,7 @@ if (!confirm) { console.log("\nDry run. Re-run with --confirm to publish."); pro
 let exists = true;
 try { gh(["release", "view", tag, "--repo", REPO, "--json", "tagName"]); } catch (_) { exists = false; }
 const paths = builds.map((b) => path.join(web, b.file));
+if (hasSkill) paths.push(skillPath);
 if (exists) {
   console.log(`\nRelease ${tag} exists — replacing its files…`);
   gh(["release", "upload", tag, ...paths, "--repo", REPO, "--clobber"]);
@@ -125,6 +160,10 @@ const assets = JSON.parse(gh(["api", `repos/${REPO}/releases/tags/${tag}`, "--jq
 for (const b of builds) {
   const a = assets.find((x) => x.name === b.file);
   if (!a || a.state !== "uploaded" || a.digest !== `sha256:${b.sha}`) die(`GitHub's copy of ${b.file} doesn't match (${a ? a.digest : "missing"}).`);
+}
+if (hasSkill) {
+  const a = assets.find((x) => x.name === SKILL_ZIP);
+  if (!a || a.state !== "uploaded" || a.digest !== `sha256:${sha256Of(skillPath)}`) die(`GitHub's copy of ${SKILL_ZIP} doesn't match (${a ? a.digest : "missing"}).`);
 }
 console.log("  all release files verified against GitHub's digests");
 

@@ -49,3 +49,13 @@ The app installs and opens by itself in about a minute. After that it keeps itse
 On Windows the app installs for your user only, so no admin rights are needed. On a Mac it goes into Applications. Nothing else is downloaded or collected.
 
 Prefer a regular download on Windows? Grab the installer from [Releases](../../releases/latest). Windows shows a "protected your PC" notice for downloaded installers it hasn't seen many times before; click **More info → Run anyway**.
+
+## Gonka Host Skill, by GNOT: for your own AI
+
+A folder you hand to your own AI: Claude Code, Codex or a similar AI that can run commands on your computer. It holds what the AI needs to know about Gonka, and a small program that keeps the folder up to date, makes the Checkup & Optimizer for a node you run, and does the private parts on your computer: your wallet's recovery words and passphrase are typed by you, and never reach the AI. You do not need the app for it. It cannot work in a website chat.
+
+1. Download [Gonka-Host-Skill.zip](../../releases/latest/download/Gonka-Host-Skill.zip) and unzip it. It is the same for Windows, Mac and Linux, and needs Node.js 18 or newer.
+2. Open the folder "Gonka Host Skill" in your AI tool, as the folder it works in.
+3. Say what you want. For example: "Read AGENTS.md. I want to set up a Gonka node."
+
+The folder's code is public in the same source repository, under [`folder`](https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/tree/main/folder), and GitHub builds and signs the zip like the app's files: `gh attestation verify Gonka-Host-Skill.zip --repo gonkanetworkonboardinghub/gonka-network-onboarding-tool`. `SAFETY.md` inside the folder says what it does and does not do, and how to check each point.
