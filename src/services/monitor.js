@@ -18,13 +18,17 @@
 const fs = require("fs");
 const path = require("path");
 const K = require("../knowledge");
+const Checkup = require("./checkup");
+const Others = require("./others");
 
 const INF = "/chain-api/productscience/inference";
 
 // Answers normally come in well under a second: a node that does not answer at
 // all should cost seconds, not half a minute.
-async function getJson(url, timeoutMs = 10000) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+async function getJson(url, timeoutMs = 10000, height = 0) {
+  // height: how things stood at that block. Measured 2026-12-02: the public nodes answer for 20,000 blocks back
+  // (about 29 hours) and refuse 40,000 (HTTP 500, "failed to load state at height").
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...(height ? { headers: { "x-cosmos-block-height": String(height) } } : {}) });
   if (res.status === 404) return null;                    // "nothing recorded" is an answer, not a failure
   if (res.status === 503 || res.status === 429) { const e = new Error("the node asked us to slow down"); e.slowDown = true; throw e; }
   // Cloudflare's own answers when the node behind it is down (520-530; node3 since Nov 9, 2026, as the
@@ -90,10 +94,10 @@ async function turn(node) {
     await sleep(Math.ceil((1 - p.left) / PER_SECOND * 1000));
   }
 }
-async function paced(node, path, timeoutMs) {
+async function paced(node, path, timeoutMs, height) {
   for (let attempt = 0; ; attempt++) {
     await turn(node);
-    try { return await getJson(node + path, timeoutMs); }
+    try { return await getJson(node + path, timeoutMs, height); }
     catch (e) {
       if (e.slowDown) noteTrouble(node, path, new Error(`asked to slow down (try ${attempt + 1})`));
       if (!e.slowDown || attempt >= 2) throw e;
@@ -102,8 +106,10 @@ async function paced(node, path, timeoutMs) {
     }
   }
 }
-function ask(seeds, path, timeoutMs) {
-  const kind = path.replace(/^\/chain-api\/productscience\/inference\//, "").split("/").slice(0, 2).join("/").replace(/\?.*$/, "");
+function ask(seeds, path, timeoutMs, height) {
+  // A question about an earlier block is a kind of its own: a node refusing one that is too old says nothing about
+  // the same question asked for now.
+  const kind = path.replace(/^\/chain-api\/productscience\/inference\//, "").split("/").slice(0, 2).join("/").replace(/\?.*$/, "") + (height ? "@earlier" : "");
   const now = Date.now();
   const avoid = (n) => (failed[n + "|" + kind] || 0) > now || (failed[n + "|*"] || 0) > now;
   const fit = seeds.filter((n) => !avoid(n));
@@ -115,7 +121,7 @@ function ask(seeds, path, timeoutMs) {
       if (done || next >= order.length) return;
       const node = order[next++];
       pending++;
-      paced(node, path, timeoutMs).then((answer) => {
+      paced(node, path, timeoutMs, height).then((answer) => {
         pending--;
         if (done) return;
         done = true; clearTimeout(timer);
@@ -168,6 +174,9 @@ async function epochNow(seeds) {
     confirmationPocActive: !!j.is_confirmation_poc_active,
     height, secPerBlock,
     pocStart: num(st.poc_start), nextPocStart: num(st.next_poc_start),
+    // The list of an epoch's nodes is made when its Proof of Compute has been checked (poc_validation_end), and the
+    // network changes over to it a little later (set_new_validators): 280 and 400 blocks after the start in November 2026.
+    listMadeAt: num(st.poc_validation_end), listInForceAt: num(st.set_new_validators),
     epochBlocks: num((j.epoch_params || {}).epoch_length),
     // The block where hosts claim the previous epoch's reward, and the next one.
     claimMoney: num(st.claim_money), nextClaimMoney: num((j.next_epoch_stages || {}).claim_money)
@@ -177,15 +186,33 @@ async function epochNow(seeds) {
 /** Everyone taking part in the current epoch, and anyone thrown out of it. */
 async function members(seeds) {
   const k = K.get();
-  const cur = await ask(seeds, k.api.epochParticipants, 40000);
-  const ap = (cur && cur.active_participants) || cur || {};
+  const [first, latest] = await Promise.all([ask(seeds, k.api.epochParticipants, 40000), soft(ask(seeds, k.api.latestEpoch))]);
+  let cur = first;
+  const listOf = (x) => (x && x.active_participants) || x || {};
+  // After a Proof of Compute, "current" goes on naming the LAST epoch's list for a while: the new list is made about
+  // 25 minutes after the start and the network changes over to it about 10 minutes after that. A node that has just
+  // joined is on the new list and not on the old one, so reading "current" then says "not in the epoch" of a node
+  // that is in it (seen 29 November 2026, a minute before the change-over). So the newest epoch's list is asked for
+  // by its number as soon as it exists; until it does, `counting` says which epoch is being counted and from which
+  // block its list can be read.
+  const st = (latest && latest.epoch_stages) || {};
+  const newest = num(st.epoch_index || ((latest && latest.latest_epoch) || {}).index), heightNow = num(latest && latest.block_height);
+  let counting = null;
+  if (newest && newest > num(listOf(cur).epoch_id || listOf(cur).epoch_group_id)) {
+    const madeAt = num(st.poc_validation_end);
+    const next = !madeAt || !heightNow || heightNow > madeAt + 2
+      ? await soft(ask(seeds, k.api.epochParticipants.replace("/current/", `/${newest}/`), 40000)) : null;
+    if (next && (listOf(next).participants || []).length) cur = next;
+    else counting = { epoch: newest, pocStart: num(st.poc_start), listMadeAt: madeAt, listInForceAt: num(st.set_new_validators), height: heightNow };
+  }
+  const ap = listOf(cur);
   const epoch = num(ap.epoch_id || ap.epoch_group_id);
   const hosts = (ap.participants || []).map((p) => ({
     address: p.index,
     weight: num(p.weight),
     models: p.models || [],
     url: p.inference_url || "",
-    nodes: (p.ml_nodes || []).flatMap((g) => (g.ml_nodes || [])).map((n) => ({ id: n.node_id, pocWeight: num(n.poc_weight) })),
+    nodes: (p.ml_nodes || []).flatMap((g, i) => (g.ml_nodes || []).map((n) => ({ id: n.node_id, pocWeight: num(n.poc_weight), model: (p.models || [])[i] || "" }))),
     votingPower: (p.voting_powers || []).reduce((a, v) => a + num(v.voting_power), 0)
   }));
   const [ex, group] = await Promise.all([
@@ -202,7 +229,14 @@ async function members(seeds) {
     const e = c.effective_coefficient;
     if (c.model_id && e && e.value !== undefined) rates[c.model_id] = num(e.value) * Math.pow(10, num(e.exponent));
   }
-  return { epoch, hosts, excluded, rates };
+  // Each host's weight as the network has confirmed it so far this epoch (the epoch is paid on it). Only from the
+  // same epoch's own record: in the minutes before the change-over that record is still the last epoch's.
+  const groupEpoch = num(group && group.epoch_group_data && group.epoch_group_data.epoch_index);
+  for (const v of ((group && group.epoch_group_data && (!groupEpoch || groupEpoch === epoch) && group.epoch_group_data.validation_weights) || [])) {
+    const h = hosts.find((x) => x.address === v.member_address);
+    if (h && v.confirmation_weight !== undefined && num(v.weight) > 0) h.confirmed = num(v.confirmation_weight) / num(v.weight);
+  }
+  return { epoch, hosts, excluded, rates: !groupEpoch || groupEpoch === epoch ? rates : {}, counting, participants: ap.participants || [] };
 }
 
 /**
@@ -220,15 +254,33 @@ async function members(seeds) {
  * One question per host (about thirty), at the paced rate: kept two minutes.
  */
 let choicesCache = { at: 0, data: null };
-async function modelChoices(seeds) {
-  if (choicesCache.data && Date.now() - choicesCache.at < 2 * 60 * 1000) return choicesCache.data;
-  const [m, params] = await Promise.all([members(seeds), ask(seeds, `${INF}/inference/params`)]);
+/** The chain's own rules for those choices: what each costs, and which models count from this epoch on. */
+async function choiceRules(seeds, epoch) {
+  const params = await ask(seeds, `${INF}/inference/params`);
   const p = (params && params.params) || {};
   const dec = (d) => (d && d.value !== undefined ? num(d.value) * Math.pow(10, num(d.exponent)) : null);
   const dp = p.delegation_params || {};
   const rates = { delegate: dec(dp.delegation_share), refuse: dec(dp.refusal_penalty), none: dec(dp.no_participation_penalty) };
   const counted = ((p.poc_params || {}).models || []).map((x) => ({ id: x.model_id, penaltyStart: num(x.penalty_start_epoch) }))
-    .filter((x) => x.id && (!x.penaltyStart || x.penaltyStart <= m.epoch + 1));
+    .filter((x) => x.id && (!x.penaltyStart || x.penaltyStart <= epoch + 1));
+  return { p, rates, counted };
+}
+/**
+ * What a host's choice for each model it does not run really costs in this epoch. A say handed to a host that does
+ * not run that model in the epoch (it left, or dropped the model) is "lapsed": the chain counts it as no choice.
+ */
+function choiceCost({ counted, rates, runs, delegations, refusals, hosts }) {
+  return counted.filter((m) => !runs.includes(m)).map((model) => {
+    const d = delegations.find((x) => x.model === model), refused = refusals.some((x) => x.model === model);
+    const holds = !!(d && hosts.some((h) => h.address === d.to && (h.models || []).includes(model)));
+    const mode = d ? (holds ? "delegate" : "lapsed") : refused ? "refuse" : "none";
+    return { model, mode, to: d ? d.to : null, rate: mode === "delegate" ? rates.delegate : mode === "refuse" ? rates.refuse : rates.none };
+  });
+}
+async function modelChoices(seeds) {
+  if (choicesCache.data && Date.now() - choicesCache.at < 2 * 60 * 1000) return choicesCache.data;
+  const m = await members(seeds);
+  const { p, rates, counted } = await choiceRules(seeds, m.epoch);
   // Hosts on Gonka's own lists (developer access, transfer agents) are never
   // GNOT's default pick: Gonka asks hosts not to all lean on the same few.
   const listed = new Set([...(((p.developer_access_params || {}).allowed_developer_addresses) || []),
@@ -496,11 +548,16 @@ function summarise({ address, now, mem, hist, raw }) {
       secondsToNextPoc: Math.max(0, (now.nextPocStart - now.height) * now.secPerBlock),
       progress: now.nextPocStart > now.pocStart ? Math.min(1, Math.max(0, (now.height - now.pocStart) / (now.nextPocStart - now.pocStart))) : 0,
       hours: now.epochBlocks * now.secPerBlock / 3600,
-      hosts: mem.hosts.length
+      hosts: mem.hosts.length,
+      // the epoch whose list of nodes everything here is read from (the newest one whose list exists)
+      list: mem.epoch
     },
     standing: {
       known: !!rec,
       inEpoch: !!me,
+      // A Proof of Compute has been held and its list of nodes is not made yet: nobody can say "in" or "out" of that
+      // epoch before then. { epoch, listInSeconds }: when the list can be read, as near as the block pace tells.
+      counting: mem.counting ? { epoch: mem.counting.epoch, listInSeconds: mem.counting.listMadeAt ? Math.max(0, (mem.counting.listMadeAt + 2 - now.height) * now.secPerBlock) : null } : null,
       excluded: out ? { reason: out.reason, height: out.height } : null,
       status: rec ? String(rec.status || "") : "",
       weight: me ? me.weight : 0,
@@ -570,20 +627,87 @@ function beside(mine, typical, slack, sessions) {
   return "same";
 }
 
+const POC_SOON = 3 * 3600;
+/** A short mark of a list of names, the same whatever their order: a notice is said once for each different list. */
+function sigOf(ids) {
+  let h = 0;
+  for (const ch of ids.slice().sort().join("|")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return ids.length + "-" + h.toString(36);
+}
+/**
+ * The newest finished re-measurement of the running epoch, when machines of the host came out low in it or proved
+ * nothing (remeasured() in src/services/checkup.js): null when there is none, or every machine measured held.
+ *   { epoch, n, height, at, atEst, low: [id], none: [id], of, confirmed, listed: what the node reported about them then, or "" }
+ */
+function lowAgain(r) {
+  if (!r || !r.events || !r.events.length) return null;
+  let i = 0;
+  r.events.forEach((e, k) => { if (e.height > r.events[i].height) i = k; });
+  const e = r.events[i];
+  if (!(e.low + e.none > 0)) return null;
+  const names = (state) => (r.flagged || []).filter((m) => m.got[i] && m.got[i].state === state).map((m) => m.id);
+  // what the node itself reported about those machines while it ran, when it reported the same about every one of them
+  // and that was not "proving" (remeasuredFor: cell.said)
+  const said = [...new Set((r.flagged || []).map((m) => m.got[i]).filter((c) => c && (c.state === "low" || c.state === "none")).map((c) => c.said || ""))];
+  const listed = said.length === 1 && said[0] && !/POC|POW/i.test(said[0]) ? said[0] : "";
+  return { epoch: r.epoch, n: e.n, height: e.height, at: e.at, atEst: !!e.atEst, low: names("low"), none: names("none"), of: r.machines, confirmed: r.confirmed === undefined ? null : r.confirmed, listed };
+}
+/**
+ * The newest finished epoch the node took part in, once its pay is known: what it was paid, and, when the Checkup has
+ * that epoch, what its weight was worth in it (the Checkup's own row: paid + lost + confirmed lower + fees, in GNK).
+ * null while the pay may simply not have landed yet. { epoch, paid (GNK), worth (GNK) | null, lost (GNK) }
+ */
+function paidLine(v) {
+  const l = v.last;
+  if (!l) return null;
+  const day = ((v.checkup && v.checkup.host && v.checkup.host.days) || []).find((x) => x[0] === l.epoch) || null;
+  const paid = (l.reward || 0) / 1e9;
+  if (!day) return paid > 0 ? { epoch: l.epoch, paid, worth: null, lost: 0 } : null;
+  const worth = day[1] + day[2] + day[3] + day[4];
+  if (!(paid > 0) && !(day[2] > 0)) return null;
+  return { epoch: l.epoch, paid, worth: worth > 0 ? worth : null, lost: day[2] };
+}
+
 function attention(v) {
   const out = [];
   const add = (level, code, data = {}) => out.push({ level, code, ...data });
   const st = v.standing, l = v.last, m = v.money;
   if (!st.known) return out;
+  // Somebody else's node (overview says so): the plain notices every followed node gets, and none of the warnings
+  // that belong to a node's own Checkup & Optimizer (the time left to the Proof of Compute, what a choice costs,
+  // the running epoch seen coming, the re-checks machine by machine).
+  const own = v.own !== false;
   if (st.excluded) add("bad", "excluded", { reason: st.excluded.reason });
-  else if (!st.inEpoch) add("bad", "not-in-epoch");
+  // While a Proof of Compute is being counted, a node that is not on the last epoch's list may well be on the next
+  // one: "not in the epoch" is said only once that list exists.
+  else if (!st.inEpoch && !st.counting) add("bad", "not-in-epoch");
   else if (st.answers === false) add("bad", "no-answer", { url: st.url });
   const down = v.hardware.nodes.filter((n) => !/INFERENCE|POC|POW/i.test(n.status));
-  if (down.length) add(st.inEpoch ? "warn" : "bad", "machines-down", { machines: down.map((n) => ({ id: n.id, status: n.status })), of: v.hardware.nodes.length });
+  // The next Proof of Compute sets the weight for the whole next epoch. With three hours or less to go, a machine that
+  // is not working is said with the time left, and as a notice; the plain line about it is not said as well.
+  const toPoc = v.epoch && v.epoch.secondsToNextPoc > 0 ? v.epoch.secondsToNextPoc : null;
+  const machines = down.map((n) => ({ id: n.id, status: n.status }));
+  if (own && down.length && toPoc !== null && toPoc <= POC_SOON && !v.hardware.stale) add("bad", "poc-soon", { notify: true, sig: sigOf(down.map((n) => n.id)), seconds: toPoc, machines, of: v.hardware.nodes.length });
+  else if (down.length) add(st.inEpoch ? "warn" : "bad", "machines-down", { machines, of: v.hardware.nodes.length });
   if (!m.allowance) add("bad", "no-allowance");
   else if (m.allowance.limited && m.allowance.left < 1e9) add("warn", "allowance-low", { left: m.allowance.left });
   if (m.balance < 1e8) add("warn", "wallet-low", { balance: m.balance });
-  if (st.inEpoch && st.confirmationRatio !== null && st.confirmationRatio < 1) add("warn", "confirmation", { ratio: st.confirmationRatio });
+  // A say handed to a host that no longer runs the model, or no choice at all: the highest of the three rates.
+  for (const c of (own && v.choices && v.choices.list) || []) {
+    if (c.mode === "lapsed") add("warn", "choice-lapsed", { model: c.model, to: c.to, pays: c.rate, instead: v.choices.rates.delegate, epoch: v.epoch.list });
+    else if (c.mode === "none") add("warn", "no-choice", { model: c.model, pays: c.rate, instead: v.choices.rates.delegate, epoch: v.epoch.list });
+  }
+  // While the epoch runs: the two lines that cost the whole epoch, seen coming (src/services/checkup.js).
+  const lv = own && st.inEpoch && !st.excluded && v.checkup ? v.checkup.now : null;     // left out already: said above, once
+  for (const f of (lv && lv.flags) || []) {
+    add(f.level === 2 ? "bad" : "warn", f.code === "missed" ? "missing-now" : "confirm-low", { over: f.level === 2, share: f.share, of: f.of, ratio: f.ratio });
+  }
+  // The newest re-measurement of this epoch, when machines of the node came out low in it or proved nothing: which
+  // ones and when, said once for each re-measurement. It carries the confirmed weight too, unless a line above does.
+  const again = own && st.inEpoch && !st.excluded ? lowAgain(v.checkup && v.checkup.remeasured) : null;
+  const flagged = ((lv && lv.flags) || []).some((f) => f.code === "confirmation");
+  if (again) add("warn", "remeasure-low", { notify: true, sig: String(again.height), ...again, confirmed: flagged ? null : again.confirmed });
+  else if (st.inEpoch && st.confirmationRatio !== null && st.confirmationRatio < 1 && !flagged) add("warn", "confirmation", { ratio: st.confirmationRatio });
   if (l) {
     if (l.reward === 0) add("warn", "no-reward", { epoch: l.epoch });
     if (clearlyMore(l.missedShare, l.typicalMissedShare)) add("warn", "missed", { epoch: l.epoch, mine: l.missedShare, typical: l.typicalMissedShare });
@@ -696,14 +820,24 @@ async function knockHere(url) {
   return { ok: false, status };
 }
 
-/** The whole picture for one address. */
-async function overview(seeds, address, { epochs = 30 } = {}) {
+/**
+ * The whole picture for one address.
+ *
+ * own: whoever asks runs this node (its wallet is on their computer, or they signed for it: src/services/proof.js).
+ * Only then does the picture carry the node's Checkup & Optimizer and the warnings that come with it. For any other
+ * node it is what every followed node gets: its weight, its machines, what it was paid, and the plain notices.
+ * Nothing is left out by forgetting to say so: without `own`, there is no Checkup.
+ */
+async function overview(seeds, address, { epochs = 30, start = null, own = false } = {}) {
   const [now, mem, raw, file, use] = await Promise.all([epochNow(seeds), members(seeds), host(seeds, address), networkFile(), usageFile()]);
   const me = mem.hosts.find((h) => h.address === address);
   // Its public address, from the epoch's list or, for a node out of the epoch, from its own record.
   const url = me ? me.url : ((raw.record && raw.record.participant && raw.record.participant.inference_url) || "");
-  const [hist, knocked] = await Promise.all([history(seeds, mem.epoch || now.index, epochs), url ? knock(url, address) : null]);
+  const [hist, knocked, rules] = await Promise.all([history(seeds, mem.epoch || now.index, epochs), url ? knock(url, address) : null, soft(choiceRules(seeds, mem.epoch || now.index))]);
   const view = summarise({ address, now, mem, hist, raw });
+  view.own = own === true;
+  // What its choice for each model it does not run costs this epoch (only for a node that is in the epoch).
+  view.choices = rules && me ? { rates: rules.rates, list: choiceCost({ counted: rules.counted.map((c) => c.id), rates: rules.rates, runs: me.models || [], delegations: view.poc.delegations, refusals: view.poc.refusals, hosts: mem.hosts }) } : null;
   view.standing.answers = knocked ? knocked.ok : null;
   // When that was found out: null means just now; a time means the data job's check from GitHub
   // (the website's server cannot reach most hosts itself), which can be hours old.
@@ -718,13 +852,332 @@ async function overview(seeds, address, { epochs = 30 } = {}) {
     view.hardware.working = 0;
   }
   view.work = devshardWork(use, address, mem.epoch || now.index);
-  view.attention = attention(view);
   // Its weight in H100s, and whether it reports far fewer GPUs than that weight
   // takes (scripts/network-snapshot.js): hosts report their own hardware.
   const g = file && file.hosts && file.hosts[address];
   view.hardware.h100 = g && g.h100 != null ? g.h100 : null;
   view.hardware.underReported = !!(g && g.underReported);
+  if (!view.own) {                                    // somebody else's node: no Checkup & Optimizer, and it is not even read
+    view.checkup = null;
+    view.attention = attention(view);
+    view.paid = paidLine(view);
+    return view;
+  }
+  // This epoch's re-measurements, machine by machine: read live, so they are there without the Checkup's file.
+  const remeasured = me ? (await soft(remeasuredFor(seeds, address, mem, now))) || null : null;
+  // The epoch is paid on the lowest re-measurement so far. Once one has finished, the warning goes by that figure too:
+  // the node's own running record only holds the newest one, which can look fine after an earlier one came out low.
+  view.checkup = await checkupFor(address, view, start, remeasured && remeasured.events.length && remeasured.confirmed !== null ? remeasured.confirmed : null, mem.epoch || null);
+  view.checkup.remeasured = remeasured;
+  // When each epoch of the Checkup began (the next one's start is its end), so an epoch's own breakdown can draw it
+  // as a line. beganEst marks a time worked out from the pace of blocks, for an epoch the records have not dated.
+  if (view.checkup.window) {
+    const began = {}, beganEst = {};
+    for (let e = view.checkup.window.from; e <= view.checkup.window.to + 1; e++) {
+      const w = epochWhen(e, now);
+      if (w.at) { began[e] = w.at; if (w.est) beganEst[e] = true; }
+    }
+    view.checkup.began = began; view.checkup.beganEst = beganEst;
+  }
+  view.attention = attention(view);
+  view.paid = paidLine(view);
   return view;
+}
+
+/**
+ * Every host's Checkup, as one file: what each made over the last 30 finished
+ * epochs, what it missed and to what, and the moves found today
+ * (scripts/checkup-snapshot.js works it out; src/services/checkup.js has the
+ * arithmetic). Kept in memory for ten minutes. null when there is none: the
+ * address is unset until the file is published, and GNOT_CHECKUP_FILE names a
+ * file on this computer for trying the Checkup before then.
+ */
+let checkupCache = { at: 0, file: null };
+/**
+ * Where this computer keeps the Checkup it works out (set once by whoever runs
+ * this: the app gives a folder in its own data, the folder's program its own).
+ * With a folder set, and no file or address given, the Checkup is worked out
+ * here from public data (src/services/checkup-build.js): about a minute the
+ * first time, then only the new epochs. Nothing about it is sent anywhere.
+ */
+let checkupDir = null;
+const CHECKUP_FRESH = 30 * 60 * 1000;          // worked out again after half an hour
+let checkupWork = { running: null, note: "", error: "", startedAt: 0 };
+/**
+ * Where the Checkup is kept. hurry: nothing else is reading the network meanwhile (the folder's program waits for it),
+ * so the machines of past epochs are read at full pace; in the app they are read slowly, behind the open pages.
+ */
+let checkupHurry = false;
+function setCheckupDir(dir, opts) { checkupDir = dir || null; checkupHurry = !!(opts && opts.hurry); }
+/** What the working out is doing, for a screen that waits for it. */
+function checkupState() {
+  return { can: !!((checkupDir && K.get().checkupLocal !== false) || process.env.GNOT_CHECKUP_FILE || K.get().checkupUrl), ready: !!checkupCache.file, asOf: checkupCache.file ? checkupCache.file.asOf : null,
+    working: !!checkupWork.running, note: checkupWork.note, error: checkupWork.error, startedAt: checkupWork.startedAt || null };
+}
+function checkupWorkOut() {
+  if (checkupWork.running || !checkupDir) return checkupWork.running;
+  checkupWork = { running: null, note: "", error: "", startedAt: Date.now() };
+  checkupWork.running = (async () => {
+    try {
+      fs.mkdirSync(checkupDir, { recursive: true });
+      const { out } = await require("./checkup-build").build({ storePath: path.join(checkupDir, "store.json"), note: (text) => { checkupWork.note = text; },
+        // handed over once the figures are worked out, while the machines of past epochs are still being read
+        early: (first) => { checkupCache = { at: Date.now(), file: first }; }, behind: !checkupHurry });
+      checkupCache = { at: Date.now(), file: out };
+      try { fs.writeFileSync(path.join(checkupDir, "checkup.json"), JSON.stringify(out)); } catch (_) { /* it is still in memory */ }
+    } catch (e) { checkupWork.error = e.message; }
+    finally { checkupWork.running = null; checkupWork.note = ""; }
+  })();
+  return checkupWork.running;
+}
+/**
+ * The kept Checkup was worked out during an earlier epoch than the one running. Its 30 finished epochs still stand;
+ * what it says about "this epoch" does not. It is worked out again at once (not more often than every five minutes,
+ * so a network that cannot be read is not asked in a loop). Says whether it is behind.
+ */
+function checkupCatchUp(file, epochNow) {
+  if (!file || !epochNow || !file.epoch || file.epoch === epochNow) return false;
+  const own = !(process.env.GNOT_CHECKUP_FILE || K.get().checkupUrl) && checkupDir && K.get().checkupLocal !== false;
+  if (own && !checkupWork.running && Date.now() - (checkupWork.startedAt || 0) > 5 * 60 * 1000) checkupWorkOut();
+  return true;
+}
+/** Work the Checkup out now and wait for it (the folder's program, when the kept one is an epoch behind). */
+async function checkupRework() { const w = checkupWorkOut(); if (w) await w; return checkupCache.file; }
+
+/**
+ * The Checkup, from wherever it comes. wait: false hands back what there is at
+ * once (null the very first time) and lets the working out go on by itself;
+ * a screen then asks checkupState() until it is ready.
+ */
+async function checkupFile({ wait = true } = {}) {
+  const local = process.env.GNOT_CHECKUP_FILE, url = K.get().checkupUrl;
+  if (local || url) {
+    if (checkupCache.file && Date.now() - checkupCache.at < 10 * 60 * 1000) return checkupCache.file;
+    try {
+      let file;
+      if (local) file = JSON.parse(fs.readFileSync(local, "utf8"));
+      else {
+        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) return checkupCache.file;
+        file = await res.json();
+      }
+      if (file && file.v === 2 && file.hosts) checkupCache = { at: Date.now(), file };
+    } catch (_) { /* keep whatever was read before */ }
+    return checkupCache.file;
+  }
+  if (!checkupDir || K.get().checkupLocal === false) return null;
+  if (!checkupCache.file) {                    // the one this computer worked out last time
+    try {
+      const kept = path.join(checkupDir, "checkup.json");
+      const file = JSON.parse(fs.readFileSync(kept, "utf8"));
+      if (file && file.v === 2 && file.hosts) checkupCache = { at: fs.statSync(kept).mtimeMs, file };
+    } catch (_) { /* none yet */ }
+  }
+  if (checkupCache.file && Date.now() - checkupCache.at < CHECKUP_FRESH) return checkupCache.file;
+  const work = checkupWorkOut();               // an older one shows meanwhile
+  if (wait && !checkupCache.file && work) await work;
+  return checkupCache.file;
+}
+
+/**
+ * One node's Checkup, for its page. The past and today's moves come from the
+ * file; "this epoch so far" is read live from the node's own record, so it is
+ * there even when the file is not.
+ */
+async function checkupFor(address, view, start, confirmedSoFar = null, epochNow = null) {
+  const st = view.standing;
+  const readings = [st.confirmationRatio, confirmedSoFar].filter((x) => typeof x === "number" && Number.isFinite(x));
+  const now = st.inEpoch || st.excluded
+    ? Checkup.live({ requests: view.now.requests, missed: view.now.missed, confirmation: readings.length ? Math.min(...readings) : st.confirmationRatio, leftOut: st.excluded ? st.excluded.reason || "excluded" : "" })
+    : null;
+  const file = await checkupFile({ wait: false });
+  if (!file) { const st = checkupState(); return { now, host: null, todo: [], couldAdd: 0, preparing: st.working ? st : null, problem: !st.working && st.error ? st.error : "" }; }
+  const behind = checkupCatchUp(file, epochNow);
+  // Its share of the running epoch is read live, from the chain's own list of this epoch's hosts: the one figure every
+  // screen shows. The kept file's share is from the moment it was worked out, which can be an epoch ago.
+  const kept = file.hosts[address] || null, shareNow = st.inEpoch ? st.share || 0 : 0;
+  const host = kept ? { ...kept, share: shareNow, fullDay: shareNow * (file.mintedNow || 0) } : null;
+  // what is at stake this epoch: its share of the GNK minted for it
+  const atStake = host ? host.fullDay : (st.share || 0) * (file.mintedNow || 0);
+  // what is usual for the network (the middle host's small cut in an epoch): the yardstick this node's own cut is set against
+  const normalNet = Checkup.usualOf(file.hosts, file.epochs || {});
+  return {
+    asOf: file.asOf, epoch: epochNow || file.epoch, fileEpoch: file.epoch, behind, working: checkupState().working, window: file.window, now, host,
+    gone: host ? null : (file.gone || []).find((g) => g.address === address) || null,
+    todo: Checkup.todo(host || { fullDay: atStake }, now),
+    couldAdd: host ? Checkup.couldAdd(host) : 0,
+    // what its records show cause by cause, the same for the network's middle host, and its place among the hosts
+    detail: host ? Checkup.detail(host, file.epochs || {}, (file.net || {}).hit || null, normalNet) : null,
+    // how many of those epochs have had their machines read (the rest are still being read)
+    machEpochs: file.machEpochs === undefined ? null : file.machEpochs,
+    normalNet,
+    // when the network measured again in each epoch, for an epoch's own breakdown: { epoch: [time, …] }
+    evAt: Object.fromEntries(Object.entries(file.epochs || {}).filter(([, x]) => x && Array.isArray(x.ev)).map(([e, x]) => [e, x.ev])),
+    place: host ? Checkup.place(file.hosts, address) : null,
+    // how it stands today, for the screen to keep on the day it starts changing things; and, once it has started,
+    // every finished epoch since against the same epoch without the changes
+    baseline: host ? Checkup.baseline(host, file.window) : null,
+    since: host && start && start.base ? Checkup.since(start, host, file.epochs || {}) : null,
+    // what changed on the node since the last look in an earlier epoch, for the screen to keep (Checkup.journal)
+    journal: host && start && start.base ? Checkup.journal(start, host, file.epoch, file.asOf) : null,
+    software: file.software || null,
+    // what other hosts changed and what happened next, the changes made on machines like this node's first (others.js)
+    others: host ? Others.forHost(file.others || null, address, host) : null
+  };
+}
+
+/*
+ * This epoch's re-measurements (the chain calls each a confirmation Proof of
+ * Compute event), machine by machine, for one host: see remeasured() in
+ * src/services/checkup.js for what is read and how a machine is judged.
+ *
+ * A finished re-measurement never changes, so its figures and its block's time
+ * are kept in memory; which machines the network kept serving is only told for
+ * the newest one, so it is remembered here for as long as GNOT stays open.
+ */
+const remeasureCache = { raw: new Map(), time: new Map(), kept: new Map(), asked: new Map(), status: new Map() };
+/**
+ * Which machines the network kept serving in one re-measurement, read as things stood a few blocks after its proving
+ * began: ["host|machine id", …]. The nodes only tell the newest one when asked for now, but they answer for earlier
+ * blocks for about a day (getJson above), so an older one can still be read. null when the node no longer has it.
+ *   event  { trigger_height, generation_start_height }
+ */
+async function keptAt(seeds, event, askWith = ask) {
+  const trigger = String(event.trigger_height);
+  const at = num(event.generation_start_height || event.trigger_height) + 5;
+  const snap = await soft(askWith(seeds, `${INF}/inference/preserved_nodes_snapshot`, 15000, at));
+  const s = snap && snap.snapshot;
+  if (!s || String(s.episode_anchor_height) !== trigger) return null;
+  const list = [];
+  for (const m of s.model_preserved_nodes || []) for (const p of m.participants || []) for (const id of p.node_ids || []) list.push(`${p.participant_id}|${id}`);
+  return list;
+}
+async function remeasuredFor(seeds, address, mem, now) {
+  const epoch = mem.epoch || now.index;
+  const got = await ask(seeds, `${INF}/inference/confirmation_poc_events/${epoch}`);
+  const done = ((got && got.events) || []).filter((e) => e.phase === "CONFIRMATION_POC_COMPLETED");
+  const running = ((got && got.events) || []).length - done.length;
+  // which machines the network kept serving in the newest re-measurement
+  const snap = await soft(ask(seeds, `${INF}/inference/preserved_nodes_snapshot`));
+  const s = snap && snap.snapshot;
+  if (s && s.episode_anchor_height && !remeasureCache.kept.has(String(s.episode_anchor_height))) {
+    const list = [];
+    for (const m of s.model_preserved_nodes || []) for (const p of m.participants || []) for (const id of p.node_ids || []) list.push(`${p.participant_id}|${id}`);
+    remeasureCache.kept.set(String(s.episode_anchor_height), list);
+  }
+  const events = [];
+  for (const e of done) {
+    const h = String(e.trigger_height);
+    if (!remeasureCache.raw.has(h)) {
+      const d = await ask(seeds, `${INF}/inference/all_mlnode_weight_distributions/${h}`, 40000);
+      const raw = {};
+      for (const x of (d && d.distributions) || []) for (const w of x.weights || []) raw[`${x.participant_address}|${w.node_id}`] = num(w.weight);
+      remeasureCache.raw.set(h, raw);
+    }
+    if (!remeasureCache.time.has(h)) {
+      const b = await soft(ask(seeds, `/chain-api/cosmos/base/tendermint/v1beta1/blocks/${e.generation_start_height || h}`));
+      const at = b && b.block && b.block.header && b.block.header.time;
+      // the block's own time; failing that, worked out from the pace of the blocks
+      remeasureCache.time.set(h, at ? { at: new Date(at).toISOString(), est: false }
+        : { at: new Date(Date.now() - Math.max(0, now.height - num(h)) * now.secPerBlock * 1000).toISOString(), est: true });
+    }
+    // an earlier one whose kept-serving list was not caught while it was the newest: asked for as things stood then, once
+    if (!remeasureCache.kept.has(h) && !remeasureCache.asked.has(h)) {
+      remeasureCache.asked.set(h, true);
+      const list = await keptAt(seeds, e);
+      if (list) remeasureCache.kept.set(h, list);
+    }
+    const when = remeasureCache.time.get(h);
+    events.push({ n: num(e.event_sequence), height: num(h), at: when.at, atEst: when.est, raw: remeasureCache.raw.get(h), kept: remeasureCache.kept.get(h) || null });
+  }
+  for (const m of [remeasureCache.raw, remeasureCache.time, remeasureCache.kept, remeasureCache.asked]) while (m.size > 24) m.delete(m.keys().next().value);
+  while (remeasureCache.status.size > 60) remeasureCache.status.delete(remeasureCache.status.keys().next().value);
+  const all = [];
+  for (const h of mem.hosts) for (const n of h.nodes || []) all.push({ host: h.address, id: n.id, w: n.pocWeight, eff: n.pocWeight * (num(mem.rates[n.model]) || 0) });
+  const out = Checkup.remeasured(address, all, events);
+  out.events.forEach((e, i) => { e.atEst = events[i].atEst; });
+  // What the node itself reported about its machines while a re-measurement was proving, read as things stood then
+  // (20 blocks into the proving; the chain answers for earlier blocks for about a day). Asked once, and only for a
+  // re-measurement in which one of this host's machines came out low or gave no reading: cell.said = that status.
+  for (let i = 0; i < done.length; i++) {
+    const e = out.events[i];
+    if (!e || !(e.low + e.none > 0)) continue;
+    const key = `${done[i].trigger_height}|${address}`;
+    if (!remeasureCache.status.has(key)) {
+      const then = await soft(ask(seeds, `${INF}/inference/hardware_nodes/${address}`, 15000, num(done[i].generation_start_height || done[i].trigger_height) + 20));
+      const list = then && then.nodes && Array.isArray(then.nodes.hardware_nodes) ? then.nodes.hardware_nodes : null;
+      remeasureCache.status.set(key, list ? Object.fromEntries(list.map((n) => [n.local_id, String(n.status || "")])) : null);
+    }
+    const said = remeasureCache.status.get(key);
+    if (said) for (const m of out.flagged) { const c = m.got[i]; if (c && (c.state === "low" || c.state === "none") && said[m.id] !== undefined) c.said = said[m.id]; }
+  }
+  const me = mem.hosts.find((h) => h.address === address);
+  // confirmed: its weight as confirmed so far, against its weight at the epoch's start (1 = nothing taken off)
+  return { epoch, running, confirmed: me && me.confirmed !== undefined ? me.confirmed : null, ...out };
+}
+
+/**
+ * Which part of the hosts one belongs to by size, for the list without names. rank counts from 0, the largest first
+ * (by its share of the network's weight); a part holds whole hosts, rounded up.
+ *   "top10"  one of the top 10%          "top25"  between the top 10% and 25%
+ *   "top50"  between the top 25% and 50% "rest"   the smaller half
+ * A part must never point at one host or two: every part holds three hosts or more. So with fewer hosts the parts are
+ * wider: under 21 hosts the first is "top25all" (one of the top 25%), and under 9 hosts there are only "top50all"
+ * (the larger half) and "rest". With 21 hosts the parts hold 3, 3, 5 and 10.
+ */
+const BAND_LEAST = 3;
+function sizeCuts(of) {
+  const at = (p) => Math.ceil(of * p), wide = (cuts) => cuts.every(([n], i) => n - (i ? cuts[i - 1][0] : 0) >= BAND_LEAST) && of - cuts[cuts.length - 1][0] >= BAND_LEAST;
+  const fine = [[at(0.10), "top10"], [at(0.25), "top25"], [at(0.50), "top50"]], mid = [[at(0.25), "top25all"], [at(0.50), "top50"]], two = [[at(0.50), "top50all"]];
+  return wide(fine) ? fine : wide(mid) ? mid : two;
+}
+function sizeBand(rank, of) {
+  const hit = sizeCuts(of).find(([n]) => rank + 1 <= n);
+  return hit ? hit[1] : "rest";
+}
+/**
+ * The network's Checkup & Optimizer: what all hosts were paid and missed over its epochs, and every host WITHOUT ITS
+ * NAME (decided 2026-12-07: the list should show that even the big ones miss, and point at nobody). A row says which
+ * part of the hosts it belongs to by size and what it missed; the rows come with the most missed first. A row carries
+ * no address, no share of the network and no pay: nothing that stands beside a host's name anywhere else.
+ *   mine:  the asker's own nodes (src/services/proof.js). Only their rows carry an address, so a person finds theirs.
+ *   named: the rows as they are worked out, host by host. GNOT's own checks ask for it; no screen does.
+ * null when there is no file yet.
+ */
+async function checkupNetwork(seeds, { mine = [], named = false } = {}) {
+  const file = await checkupFile({ wait: false });
+  if (!file) return checkupState().working ? { preparing: checkupState() } : null;
+  // Each host's share of the running epoch is read live, from the same list of this epoch's hosts as the "Every host"
+  // table and a node's own page: one figure everywhere. (The kept file's is from the moment it was worked out.)
+  const mem = seeds ? await soft(members(seeds)) : null;
+  const live = mem && mem.hosts && mem.hosts.length ? mem : null;
+  const total = live ? live.hosts.reduce((a, h) => a + h.weight, 0) : 0;
+  const behind = live ? checkupCatchUp(file, live.epoch) : false;
+  const hosts = Object.entries(file.hosts).map(([address, h]) => {
+    const me = live ? live.hosts.find((x) => x.address === address) : null;
+    const shareNow = live ? (me ? share(me.weight, total) : null) : h.share;      // null: not in the running epoch
+    const host = { ...h, share: shareNow || 0, fullDay: (shareNow || 0) * (file.mintedNow || 0) };
+    // what the file says about "this epoch so far" belongs to the epoch it was worked out in
+    const now = behind ? null : Checkup.live(h.live);
+    const first = Checkup.todo(host, now)[0] || null;
+    return { address, share: shareNow, epochs: h.epochs, made: h.made, lost: h.lost, cut: h.confirmCut + h.feesPaid, missed: h.lost + h.confirmCut + h.feesPaid,
+      worth: h.worth, zero: (h.zero || []).length,
+      couldAdd: Checkup.couldAdd(host), fullDay: host.fullDay, now, first };
+  }).sort((a, b) => (b.share || 0) - (a.share || 0) || b.made - a.made);
+  const head = { asOf: file.asOf, epoch: live ? live.epoch : file.epoch, fileEpoch: file.epoch, behind, working: checkupState().working, liveShare: !!live, window: file.window, net: file.net };
+  if (named) return { ...head, hosts, gone: file.gone || [], versions: file.versions || [] };
+  const own = new Set(Array.isArray(mine) ? mine : []);
+  const rows = hosts.map((h, i) => {
+    const worth = h.worth > 0 ? h.worth : h.made + h.missed;
+    const row = { band: sizeBand(i, hosts.length), epochs: h.epochs, zero: h.zero, missed: h.missed, part: worth > 0 ? h.missed / worth : null,
+      lostPart: worth > 0 ? h.lost / worth : 0, cutPart: worth > 0 ? h.cut / worth : 0 };
+    if (own.has(h.address)) row.mine = h.address;
+    return row;
+  }).sort((a, b) => b.missed - a.missed);
+  // how many hosts each part holds, so the list can say what "the top 10%" means in hosts
+  const bands = {};
+  for (const r of rows) bands[r.band] = (bands[r.band] || 0) + 1;
+  return { ...head, rows, bands, hostsListed: rows.length };
 }
 
 /**
@@ -1178,7 +1631,19 @@ function tidyNode(n) {
   if (wallet) out.wallet = wallet;
   const server = tidyServer(n.server);
   if (server) out.server = server;
+  // "Alert me": a followed node GNOT watches like one of your own (renderer/watch.js).
+  if (n.alert === true) out.alert = true;
+  // The line its operator signed to show the node is theirs (src/services/proof.js). Only its shape is looked at
+  // here; whether it stands is checked by whoever opens the node's Checkup & Optimizer with it.
+  const proof = tidyProof(n.proof, out.address);
+  if (proof) out.proof = proof;
   return out;
+}
+function tidyProof(p, address) {
+  if (!p || typeof p !== "object" || p.address !== address) return null;
+  const s = (x, max) => (typeof x === "string" && x.length <= max ? x : "");
+  const out = { address, code: s(p.code, 9), signature: s(p.signature, 88), by: p.by === "server" ? "server" : "account", signer: s(p.signer, 64), key: s(p.key, 44), at: s(p.at, 30) };
+  return out.code && out.signature && out.signer && out.key ? out : null;
 }
 function loadNodes(dir) {
   try {
@@ -1231,9 +1696,10 @@ function rememberVote(dir, v) {
 }
 
 module.exports = {
-  epochNow, members, modelChoices, choicesOf, history, host, overview, answers, knock, network, networkOverview, hardwareSetups, typicalFees, summarise,
+  epochNow, members, modelChoices, choiceRules, choiceCost, choicesOf, history, host, overview, answers, knock, network, networkOverview, hardwareSetups, typicalFees, summarise,
   proposals, voteOf,
   looksLikeAddress, loadNodes, saveNodes, loadVotes, rememberVote,
-  attention, recentTrouble,
-  _internal: { median, place, epochLine, missedShare, invalidShare, tidyProposal, askedIn, payoutsIn, ask, clearlyMore, beside, unpackEpochs, joinedAt, settleKnock, knockHere, hostRecord, modelsRun }
+  attention, recentTrouble, checkupNetwork, sizeBand, checkupState, setCheckupDir, checkupFile, checkupRework,
+  // spare: the most allowance any of these nodes has left (15 = nobody has asked for a while)
+  _internal: { spare: (seeds) => Math.max(0, ...seeds.map((n) => allowance(n).left)), median, place, epochLine, missedShare, invalidShare, tidyProposal, askedIn, payoutsIn, ask, clearlyMore, beside, unpackEpochs, joinedAt, settleKnock, knockHere, hostRecord, modelsRun, keptAt, lowAgain, paidLine, sigOf, POC_SOON }
 };

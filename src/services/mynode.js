@@ -75,7 +75,10 @@ async function shutdownStatus(seeds, driver, address) {
     stopped: list ? list.length > 0 && list.every((m) => !m.enabled) : null,
     inEpoch,
     // While it works in this epoch, its reward is claimed at the next epoch's claim block.
-    finish: inEpoch ? { epoch: now.index, block: now.nextClaimMoney, seconds: toBlock(now.nextClaimMoney) * now.secPerBlock } : null,
+    // (While the next epoch's Proof of Compute is still being counted, the list is the ending epoch's, and that
+    // epoch's reward is claimed at this epoch's claim block.)
+    finish: !inEpoch ? null : mem.counting ? { epoch: mem.epoch, block: now.claimMoney, seconds: toBlock(now.claimMoney) * now.secPerBlock }
+      : { epoch: now.index, block: now.nextClaimMoney, seconds: toBlock(now.nextClaimMoney) * now.secPerBlock },
     reward: null
   };
   if (!inEpoch) {

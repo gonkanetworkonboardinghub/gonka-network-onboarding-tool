@@ -1,0 +1,2334 @@
+{
+ "about": "A made-up reading for scripts/check-page.js: the shape the engine hands over, cut down to what the Checkup's screen code reads. No real host is in it.",
+ "version": "0.0.0-sample",
+ "madeAt": "2026-11-30T05:04:00.000Z",
+ "epoch": 474,
+ "notices": [
+  {
+   "level": "bad",
+   "title": "Rack one is over the missed-requests line",
+   "text": "So far this epoch it has missed 11.8% of its 5,240 requests. Over about 10%, the whole epoch can pay nothing.",
+   "todo": "Look at machine rack-07 now: it is listed as FAILED and proved work this epoch."
+  },
+  {
+   "level": "warn",
+   "title": "A newer Gonka Host Skill is out",
+   "text": "This copy is behind the newest one.",
+   "todo": "Run: node program/gnot.js update"
+  },
+  {
+   "level": "note",
+   "title": "",
+   "text": "The next Proof of Compute is in about 20 hours.",
+   "todo": ""
+  }
+ ],
+ "nodes": [
+  {
+   "address": "gonka1qsamplea0000000000000000000000000aaaaaa",
+   "name": "Rack <b>one</b> & two",
+   "d": {
+    "address": "gonka1qsamplea0000000000000000000000000aaaaaa",
+    "epoch": {
+     "index": 474,
+     "phase": "Inference",
+     "hosts": 26,
+     "list": 474,
+     "secondsToNextPoc": 75249.8,
+     "hours": 24,
+     "height": 7305006,
+     "blocksToNextPoc": 28667
+    },
+    "totals": {
+     "epochs": 29,
+     "of": 30,
+     "unknown": 0
+    },
+    "standing": {
+     "known": true,
+     "inEpoch": true,
+     "counting": null,
+     "excluded": null,
+     "status": "ACTIVE",
+     "weight": 137833,
+     "share": 0.1134,
+     "answers": true
+    },
+    "checkup": {
+     "asOf": "2026-11-30T05:00:09.224Z",
+     "epoch": 474,
+     "fileEpoch": 474,
+     "behind": false,
+     "working": false,
+     "window": {
+      "from": 443,
+      "to": 472,
+      "epochs": 30
+     },
+     "now": {
+      "total": 5240,
+      "missedShare": 0.118,
+      "confirmation": 0.947,
+      "level": 2,
+      "flags": [
+       {
+        "code": "missed",
+        "level": 2,
+        "share": 0.118,
+        "of": 5240
+       }
+      ]
+     },
+     "host": {
+      "share": 0.1134,
+      "fullDay": 29257.2,
+      "weight": 137833,
+      "avgShare": 0.1026,
+      "machines": 12,
+      "machinesDown": 2,
+      "gpus": 96,
+      "kinds": {
+       "NVIDIA H100": 80,
+       "NVIDIA H200": 16
+      },
+      "models": [
+       "MiniMax-M2.7"
+      ],
+      "underReported": false,
+      "feeRate": 0.1,
+      "machineDay": 2450.5,
+      "live": {
+       "requests": 4622,
+       "missed": 618,
+       "confirmation": 0.947
+      },
+      "work": {
+       "MiniMaxAI/MiniMax-M2.7": 201880
+      },
+      "epochs": 29,
+      "worth": 777947,
+      "made": 692793.4,
+      "lost": 53708,
+      "confirmCut": 18390.6,
+      "feesPaid": 13055,
+      "feesReceived": 0,
+      "paidWorth": 724239,
+      "zero": [
+       {
+        "e": 455,
+        "gnk": 26857,
+        "cause": "missed",
+        "ratio": null,
+        "missed": 0.142
+       },
+       {
+        "e": 449,
+        "gnk": 26851,
+        "cause": "confirmation",
+        "ratio": 0.31,
+        "missed": 0.012
+       }
+      ],
+      "close": [
+       {
+        "e": 469,
+        "ratio": null,
+        "missed": 0.071
+       },
+       {
+        "e": 458,
+        "ratio": 0.66,
+        "missed": 0.004
+       }
+      ],
+      "windows": [
+       {
+        "epochs": 7,
+        "in": 7,
+        "made": 169303,
+        "lost": 0,
+        "cut": 4584,
+        "fees": 13055,
+        "rough": 17150
+       },
+       {
+        "epochs": 14,
+        "in": 14,
+        "made": 354840.7,
+        "lost": 0,
+        "cut": 6269.3,
+        "fees": 13055,
+        "rough": 34300
+       },
+       {
+        "epochs": 30,
+        "in": 29,
+        "made": 692793.4,
+        "lost": 53708,
+        "cut": 18390.6,
+        "fees": 13055,
+        "rough": 71050
+       }
+      ],
+      "moves": [],
+      "days": [
+       [
+        443,
+        26549.7,
+        0,
+        295.3,
+        0,
+        130000
+       ],
+       [
+        444,
+        26740.9,
+        0,
+        270.1,
+        0,
+        130260
+       ],
+       [
+        445,
+        26932.4,
+        0,
+        244.6,
+        0,
+        130520
+       ],
+       [
+        447,
+        26824.9,
+        0,
+        189.1,
+        0,
+        131040
+       ],
+       [
+        448,
+        27016.9,
+        0,
+        163.1,
+        0,
+        131300
+       ],
+       [
+        449,
+        0,
+        26851,
+        0,
+        0,
+        131560
+       ],
+       [
+        450,
+        26719.8,
+        0,
+        297.2,
+        0,
+        131820
+       ],
+       [
+        451,
+        26421.1,
+        0,
+        266.9,
+        0,
+        132080
+       ],
+       [
+        452,
+        26612.3,
+        0,
+        241.7,
+        0,
+        132340
+       ],
+       [
+        453,
+        26803.8,
+        0,
+        216.2,
+        0,
+        132600
+       ],
+       [
+        454,
+        26504.2,
+        0,
+        186.8,
+        0,
+        132860
+       ],
+       [
+        455,
+        0,
+        26857,
+        0,
+        0,
+        133120
+       ],
+       [
+        456,
+        26698.7,
+        0,
+        324.3,
+        0,
+        133380
+       ],
+       [
+        457,
+        26400.4,
+        0,
+        293.6,
+        0,
+        133640
+       ],
+       [
+        458,
+        17727.6,
+        0,
+        9132.4,
+        0,
+        133900
+       ],
+       [
+        459,
+        26782.8,
+        0,
+        243.2,
+        0,
+        134160
+       ],
+       [
+        460,
+        26483.4,
+        0,
+        213.6,
+        0,
+        134420
+       ],
+       [
+        461,
+        26675,
+        0,
+        188,
+        0,
+        134680
+       ],
+       [
+        462,
+        26374.8,
+        0,
+        159.2,
+        0,
+        134940
+       ],
+       [
+        463,
+        26379.6,
+        0,
+        320.4,
+        0,
+        135200
+       ],
+       [
+        464,
+        26570.5,
+        0,
+        295.5,
+        0,
+        135460
+       ],
+       [
+        465,
+        26271.6,
+        0,
+        265.4,
+        0,
+        135720
+       ],
+       [
+        466,
+        25154.2,
+        0,
+        1548.8,
+        0,
+        135980
+       ],
+       [
+        467,
+        26654,
+        0,
+        215,
+        0,
+        136240
+       ],
+       [
+        468,
+        23718.8,
+        0,
+        185.8,
+        2635.4,
+        136500
+       ],
+       [
+        469,
+        23891.2,
+        0,
+        160.2,
+        2654.6,
+        136760
+       ],
+       [
+        470,
+        23894.5,
+        0,
+        322.5,
+        2655,
+        137020
+       ],
+       [
+        471,
+        22192.6,
+        0,
+        1884.6,
+        2465.8,
+        137280
+       ],
+       [
+        472,
+        23797.7,
+        0,
+        267.1,
+        2644.2,
+        137540
+       ]
+      ],
+      "grid": {
+       "epochs": [
+        443,
+        444,
+        445,
+        446,
+        447,
+        448,
+        449,
+        450,
+        451,
+        452,
+        453,
+        454,
+        455,
+        456,
+        457,
+        458,
+        459,
+        460,
+        461,
+        462,
+        463,
+        464,
+        465,
+        466,
+        467,
+        468,
+        469,
+        470,
+        471,
+        472
+       ],
+       "on": 29,
+       "counts": [
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        null,
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         1,
+         3,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         3,
+         3,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ],
+        [
+         4,
+         4,
+         0,
+         0,
+         0,
+         0
+        ]
+       ],
+       "renamed": false,
+       "rows": [
+        [
+         "rig-2",
+         [
+          "h",
+          "h",
+          "h",
+          "",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "l30",
+          "h",
+          "g",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h"
+         ],
+         [
+          1000,
+          1000,
+          1000,
+          0,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          0,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000
+         ]
+        ],
+        [
+         "rig-1",
+         [
+          "h",
+          "h",
+          "h",
+          "",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "l55",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h"
+         ],
+         [
+          1000,
+          1000,
+          1000,
+          0,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000
+         ]
+        ],
+        [
+         "rig-3",
+         [
+          "h",
+          "h",
+          "h",
+          "",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "l35",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h"
+         ],
+         [
+          1000,
+          1000,
+          1000,
+          0,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000
+         ]
+        ],
+        [
+         "rig-4",
+         [
+          "h",
+          "h",
+          "h",
+          "",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h",
+          "h"
+         ],
+         [
+          1000,
+          1000,
+          1000,
+          0,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+         ]
+        ]
+       ],
+       "now": 4,
+       "everLow": 3,
+       "gaps": 1,
+       "worst": {
+        "id": "rig-2",
+        "epochs": 1
+       },
+       "together": [
+        {
+         "e": 453,
+         "n": 2,
+         "k": 2,
+         "at": "2026-11-11T12:00:00.000Z",
+         "ids": [
+          "rig-1",
+          "rig-2",
+          "rig-3"
+         ],
+         "low": 3,
+         "of": 4,
+         "share": "",
+         "others": {
+          "hit": 0,
+          "of": 1
+         }
+        }
+       ],
+       "togetherN": 1,
+       "less": [
+        {
+         "id": "rig-4",
+         "since": 463,
+         "before": 1000,
+         "after": 100,
+         "by": 0.9
+        }
+       ],
+       "lessN": 1
+      }
+     },
+     "gone": null,
+     "todo": [
+      {
+       "kind": "live-missed",
+       "key": "live-missed",
+       "size": null,
+       "level": 2,
+       "share": 0.118,
+       "of": 5240,
+       "atStake": 29257.2
+      },
+      {
+       "kind": "lost",
+       "key": "lost",
+       "size": 1852,
+       "gnk": 53708,
+       "times": 2,
+       "epochs": 29,
+       "by": {
+        "confirmation": 1,
+        "missed": 1
+       }
+      },
+      {
+       "kind": "fees",
+       "key": "fees",
+       "size": 2925.7,
+       "gnkDay": 2925.7,
+       "run": 1,
+       "of": 3,
+       "rate": 0.1,
+       "modes": {
+        "delegate": 2
+       },
+       "rates": {
+        "delegate": 0.05,
+        "refuse": 0.1,
+        "none": 0.15
+       },
+       "missing": [
+        "DeepSeek-V4-Flash-0731",
+        "GLM-5.3-Flash"
+       ],
+       "cheaperDay": 0
+      },
+      {
+       "kind": "down",
+       "key": "down",
+       "size": 1640.7,
+       "gnkDay": 1640.7,
+       "n": 2,
+       "of": 12,
+       "gpus": 16,
+       "proved": 1,
+       "list": [
+        {
+         "id": "rack-07",
+         "status": "FAILED"
+        },
+        {
+         "id": "rack-11",
+         "status": "STOPPED"
+        }
+       ]
+      },
+      {
+       "kind": "confirm",
+       "key": "confirm",
+       "size": 634.1586206896551,
+       "gnk": 18390.6,
+       "epochs": 29,
+       "lower": 0.025392998720035788
+      },
+      {
+       "kind": "uneven",
+       "key": "uneven|8|H100|MiniMax-M2.7",
+       "size": 812.4,
+       "gnkDay": 812.4,
+       "machines": 10,
+       "behind": 2,
+       "each": 8,
+       "gpu": "H100",
+       "model": "MiniMax-M2.7",
+       "best": 21400,
+       "lowest": 11890,
+       "list": [
+        {
+         "id": "rack-03",
+         "w": 11890,
+         "v": "3.0.16"
+        },
+        {
+         "id": "rack-09",
+         "w": 13950,
+         "v": "3.0.16"
+        }
+       ],
+       "vBest": "4.0.0-sigma3",
+       "vSlow": [
+        "3.0.16"
+       ]
+      },
+      {
+       "kind": "model",
+       "key": "model|H200|MiniMax-M2.7",
+       "size": 366.5,
+       "gnkDay": null,
+       "perGpuDay": 183.3,
+       "fits": 16,
+       "times": 2.376,
+       "gpu": "H200",
+       "from": "MiniMax-M2.7",
+       "to": "GLM-5.3-Flash",
+       "hosts": 3,
+       "need": 2
+      },
+      {
+       "kind": "peer",
+       "key": "peer|H200|MiniMax-M2.7",
+       "size": 147.8,
+       "gnkDay": 147.8,
+       "single": false,
+       "ahead": 2,
+       "gpu": "H200",
+       "model": "MiniMax-M2.7",
+       "less": 0.357,
+       "others": 2,
+       "per": 2079,
+       "bestPer": 3232,
+       "bestHost": "gonka1qsamplex0000000000000000000000000xxxxxx",
+       "v": "3.0.16",
+       "bestV": "4.0.0-sigma3",
+       "each": 8,
+       "bestEach": 8,
+       "table": [
+        {
+         "version": "4.0.0-sigma3",
+         "machines": 7,
+         "hosts": 2,
+         "perGpu": 3237,
+         "low": 3232,
+         "published": true
+        },
+        {
+         "version": "3.0.16",
+         "machines": 2,
+         "hosts": 2,
+         "perGpu": 2055,
+         "low": 2032,
+         "published": true
+        }
+       ],
+       "tryV": {
+        "version": "4.0.0-sigma3",
+        "machines": 7,
+        "hosts": 2,
+        "perGpu": 3237,
+        "low": 3232,
+        "published": true
+       }
+      }
+     ],
+     "couldAdd": 5378.8,
+     "detail": {
+      "normal": 0.008,
+      "bad": [
+       {
+        "e": 471,
+        "share": 0.071,
+        "gnk": 1884.6,
+        "over": 1672.3,
+        "hitHosts": 16,
+        "hosts": 26,
+        "many": true
+       },
+       {
+        "e": 466,
+        "share": 0.058,
+        "gnk": 1548.8,
+        "over": 1335.2,
+        "hitHosts": 5,
+        "hosts": 26,
+        "many": false
+       },
+       {
+        "e": 458,
+        "share": 0.34,
+        "gnk": 9132.4,
+        "over": 8917.5,
+        "hitHosts": 2,
+        "hosts": 26,
+        "many": false
+       }
+      ],
+      "badGnk": 12565.8,
+      "badOver": 11925,
+      "lost": [
+       {
+        "e": 455,
+        "gnk": 26857,
+        "cause": "missed",
+        "ratio": null,
+        "missed": 0.142,
+        "lostHosts": 3,
+        "hosts": 27,
+        "many": false
+       },
+       {
+        "e": 449,
+        "gnk": 26851,
+        "cause": "confirmation",
+        "ratio": 0.31,
+        "missed": 0.012,
+        "lostHosts": 1,
+        "hosts": 27,
+        "many": false
+       }
+      ],
+      "feesEpochs": 5,
+      "feesFirst": 468,
+      "feesLast": 472,
+      "feesShare": 0.1,
+      "feeNow": 0.1
+     },
+     "normalNet": 0.0159,
+     "place": {
+      "place": 17,
+      "of": 23,
+      "mine": 0.10945938476528608,
+      "middle": 0.1437,
+      "least": 0.0197
+     },
+     "baseline": {
+      "from": 443,
+      "to": 472,
+      "epochs": 29,
+      "keep": 0.8905406152347136,
+      "lostTimes": 2,
+      "cutShare": 0.025392998720035788,
+      "feeShare": 0.018495472965582977,
+      "work": {
+       "MiniMaxAI/MiniMax-M2.7": 201880
+      }
+     },
+     "since": {
+      "epochs": 8,
+      "from": 465,
+      "to": 472,
+      "made": 195574.6,
+      "without": 181606.6,
+      "brought": 13968,
+      "fromWeight": 11591.9,
+      "fromKeeping": 2376.1,
+      "weightKnown": true,
+      "keepBefore": 0.905,
+      "keepSince": 0.9161303922165647,
+      "lostBefore": [
+       2,
+       30
+      ],
+      "lostSince": [
+       0,
+       8
+      ],
+      "cutBefore": 0.031,
+      "cutSince": 0.022716051695951357,
+      "feeBefore": 0,
+      "feeSince": 0.06257501332505071,
+      "rows": [
+       [
+        465,
+        26271.6,
+        22575,
+        26537,
+        24944.8,
+        0,
+        265.4,
+        0
+       ],
+       [
+        466,
+        25154.2,
+        22716.2,
+        26703,
+        25100.8,
+        0,
+        1548.8,
+        0
+       ],
+       [
+        467,
+        26654,
+        22857.5,
+        26869,
+        25256.9,
+        0,
+        215,
+        0
+       ],
+       [
+        468,
+        23718.8,
+        22577.6,
+        26540,
+        24947.6,
+        0,
+        185.8,
+        2635.4
+       ],
+       [
+        469,
+        23891.2,
+        22718.8,
+        26706,
+        25103.6,
+        0,
+        160.2,
+        2654.6
+       ],
+       [
+        470,
+        23894.5,
+        22860,
+        26872,
+        25259.7,
+        0,
+        322.5,
+        2655
+       ],
+       [
+        471,
+        22192.6,
+        22580.1,
+        26543,
+        24950.4,
+        0,
+        1884.6,
+        2465.8
+       ],
+       [
+        472,
+        23797.7,
+        22721.4,
+        26709,
+        25106.5,
+        0,
+        267.1,
+        2644.2
+       ]
+      ]
+     },
+     "software": {
+      "named": "3.0.16",
+      "listed": true
+     },
+     "remeasured": {
+      "epoch": 474,
+      "running": 0,
+      "confirmed": 0.947,
+      "events": [
+       {
+        "n": 1,
+        "height": 7301120,
+        "at": "2026-11-30T02:14:00.000Z",
+        "judged": true,
+        "held": 9,
+        "low": 1,
+        "kept": 0,
+        "none": 1,
+        "unknown": 1,
+        "short": 0.053,
+        "atEst": false
+       },
+       {
+        "n": 2,
+        "height": 7304480,
+        "at": "2026-11-30T04:41:00.000Z",
+        "judged": true,
+        "held": 9,
+        "low": 1,
+        "kept": 1,
+        "none": 1,
+        "unknown": 0,
+        "short": 0.047,
+        "atEst": true
+       }
+      ],
+      "machines": 12,
+      "flagged": [
+       {
+        "id": "rack-07",
+        "w": 20950,
+        "got": [
+         {
+          "state": "none"
+         },
+         {
+          "state": "none"
+         }
+        ]
+       },
+       {
+        "id": "rack-03",
+        "w": 11890,
+        "got": [
+         {
+          "state": "low",
+          "rel": 0.74
+         },
+         {
+          "state": "held",
+          "rel": 0.97
+         }
+        ]
+       },
+       {
+        "id": "rack-11",
+        "w": 21010,
+        "got": [
+         {
+          "state": "unknown"
+         },
+         {
+          "state": "low",
+          "rel": 0.88
+         }
+        ]
+       }
+      ],
+      "unknown": [],
+      "worst": 0.053
+     },
+     "journal": {
+      "snap": {
+       "machines": 14,
+       "gpus": 112,
+       "models": [
+        "MiniMaxAI/MiniMax-M2.7"
+       ],
+       "fee": 0.05,
+       "work": {
+        "MiniMaxAI/MiniMax-M2.7": 219800
+       }
+      },
+      "snapEpoch": 474,
+      "log": [
+       {
+        "e": 468,
+        "at": "2026-11-25T09:00:00.000Z",
+        "ch": [
+         {
+          "k": "machines",
+          "a": 12,
+          "b": 14
+         },
+         {
+          "k": "work",
+          "m": "MiniMaxAI/MiniMax-M2.7",
+          "a": 188400,
+          "b": 219800
+         }
+        ]
+       },
+       {
+        "e": 470,
+        "at": "2026-11-27T09:00:00.000Z",
+        "ch": [
+         {
+          "k": "fee",
+          "a": 0.1,
+          "b": 0.05
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "start": {
+    "at": "2026-11-21T14:05:00.000Z",
+    "epoch": 464,
+    "base": {
+     "from": 434,
+     "to": 463,
+     "epochs": 30,
+     "keep": 0.905,
+     "lostTimes": 2,
+     "cutShare": 0.031,
+     "feeShare": 0,
+     "work": {
+      "MiniMaxAI/MiniMax-M2.7": 188400
+     }
+    },
+    "rows": [],
+    "place": [
+     19,
+     22
+    ],
+    "log": [
+     {
+      "e": 468,
+      "at": "2026-11-25T09:00:00.000Z",
+      "ch": [
+       {
+        "k": "machines",
+        "a": 12,
+        "b": 14
+       },
+       {
+        "k": "work",
+        "m": "MiniMaxAI/MiniMax-M2.7",
+        "a": 188400,
+        "b": 219800
+       }
+      ]
+     },
+     {
+      "e": 470,
+      "at": "2026-11-27T09:00:00.000Z",
+      "ch": [
+       {
+        "k": "fee",
+        "a": 0.1,
+        "b": 0.05
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "address": "gonka1qsampleb0000000000000000000000000bbbbbb",
+   "name": "",
+   "d": {
+    "address": "gonka1qsampleb0000000000000000000000000bbbbbb",
+    "epoch": {
+     "index": 474,
+     "phase": "Inference",
+     "hosts": 26,
+     "list": 474,
+     "secondsToNextPoc": 75249.8,
+     "hours": 24,
+     "height": 7305006,
+     "blocksToNextPoc": 28667
+    },
+    "totals": {
+     "epochs": 0,
+     "of": 30,
+     "unknown": 0
+    },
+    "standing": {
+     "known": true,
+     "inEpoch": true,
+     "counting": null,
+     "excluded": null,
+     "status": "ACTIVE",
+     "weight": 1257,
+     "share": 0.001034,
+     "answers": false
+    },
+    "checkup": {
+     "asOf": "2026-11-30T05:00:09.224Z",
+     "epoch": 474,
+     "fileEpoch": 474,
+     "behind": false,
+     "working": false,
+     "window": {
+      "from": 443,
+      "to": 472,
+      "epochs": 30
+     },
+     "now": {
+      "total": 0,
+      "missedShare": null,
+      "confirmation": null,
+      "level": 0,
+      "flags": []
+     },
+     "host": {
+      "share": 0.001034,
+      "fullDay": 266.8,
+      "weight": 1257,
+      "avgShare": null,
+      "machines": 1,
+      "machinesDown": 0,
+      "gpus": 2,
+      "kinds": {
+       "NVIDIA H200": 2
+      },
+      "models": [
+       "MiniMax-M2.7"
+      ],
+      "underReported": false,
+      "feeRate": 0.1,
+      "machineDay": 147.8,
+      "live": {
+       "requests": 0,
+       "missed": 0,
+       "confirmation": null
+      },
+      "work": {
+       "MiniMaxAI/MiniMax-M2.7": 4157
+      },
+      "epochs": 0,
+      "worth": 0,
+      "made": 0,
+      "lost": 0,
+      "confirmCut": 0,
+      "feesPaid": 0,
+      "feesReceived": 0,
+      "paidWorth": 0,
+      "zero": [],
+      "close": [],
+      "windows": [
+       {
+        "epochs": 7,
+        "in": 0,
+        "made": 0,
+        "lost": 0,
+        "cut": 0,
+        "fees": 0,
+        "rough": 0
+       },
+       {
+        "epochs": 14,
+        "in": 0,
+        "made": 0,
+        "lost": 0,
+        "cut": 0,
+        "fees": 0,
+        "rough": 0
+       },
+       {
+        "epochs": 30,
+        "in": 0,
+        "made": 0,
+        "lost": 0,
+        "cut": 0,
+        "fees": 0,
+        "rough": 0
+       }
+      ],
+      "moves": [],
+      "days": []
+     },
+     "gone": null,
+     "todo": [
+      {
+       "kind": "model",
+       "key": "model|H200|MiniMax-M2.7",
+       "gnkDay": null,
+       "perGpuDay": 183.3,
+       "fits": 2,
+       "times": 2.376,
+       "gpu": "H200",
+       "from": "MiniMax-M2.7",
+       "to": "GLM-5.3-Flash",
+       "hosts": 3,
+       "need": 2,
+       "size": 366.5
+      },
+      {
+       "kind": "fees",
+       "gnkDay": 26.7,
+       "run": 1,
+       "of": 3,
+       "rate": 0.1,
+       "modes": {
+        "delegate": 2
+       },
+       "rates": {
+        "delegate": 0.05,
+        "refuse": 0.1,
+        "none": 0.15
+       },
+       "missing": [
+        "DeepSeek-V4-Flash-0731",
+        "GLM-5.3-Flash"
+       ],
+       "cheaperDay": 0,
+       "size": 26.7,
+       "key": "fees"
+      }
+     ],
+     "couldAdd": 174.5,
+     "detail": {
+      "normal": 0,
+      "bad": [],
+      "badGnk": 0,
+      "badOver": 0,
+      "lost": [],
+      "feesEpochs": 0,
+      "feesFirst": null,
+      "feesLast": null,
+      "feesShare": 0,
+      "feeNow": 0.1
+     },
+     "normalNet": 0.0159,
+     "place": null,
+     "baseline": {
+      "from": 443,
+      "to": 472,
+      "epochs": 0,
+      "keep": null,
+      "lostTimes": 0,
+      "cutShare": 0,
+      "feeShare": 0,
+      "work": {
+       "MiniMaxAI/MiniMax-M2.7": 4157
+      }
+     },
+     "since": null,
+     "software": {
+      "named": "3.0.16",
+      "listed": true
+     },
+     "remeasured": {
+      "epoch": 474,
+      "running": 0,
+      "confirmed": 1,
+      "events": [],
+      "machines": 1,
+      "flagged": [],
+      "unknown": [],
+      "worst": 0
+     }
+    }
+   },
+   "start": null
+  },
+  {
+   "address": "gonka1qsamplec0000000000000000000000000cccccc",
+   "name": "Old \"spare\" node",
+   "d": {
+    "address": "gonka1qsamplec0000000000000000000000000cccccc",
+    "epoch": {
+     "index": 474,
+     "phase": "Inference",
+     "hosts": 26,
+     "list": 474,
+     "secondsToNextPoc": 75249.8,
+     "hours": 24,
+     "height": 7305006,
+     "blocksToNextPoc": 28667
+    },
+    "totals": {
+     "epochs": 11,
+     "of": 30,
+     "unknown": 0
+    },
+    "standing": {
+     "known": true,
+     "inEpoch": false,
+     "counting": null,
+     "excluded": null,
+     "status": "INACTIVE",
+     "weight": 0,
+     "share": 0,
+     "answers": false
+    },
+    "checkup": {
+     "asOf": "2026-11-30T05:00:09.224Z",
+     "epoch": 474,
+     "fileEpoch": 474,
+     "behind": false,
+     "working": false,
+     "window": {
+      "from": 443,
+      "to": 472,
+      "epochs": 30
+     },
+     "now": null,
+     "host": null,
+     "gone": {
+      "address": "gonka1qsamplec0000000000000000000000000cccccc",
+      "epochs": 11,
+      "made": 48211.4,
+      "lost": 2630.2,
+      "times": 1
+     },
+     "todo": [],
+     "couldAdd": 0,
+     "detail": null,
+     "normalNet": 0.0159,
+     "place": null,
+     "baseline": null,
+     "since": null,
+     "software": {
+      "named": "3.0.16",
+      "listed": true
+     },
+     "remeasured": null
+    }
+   },
+   "start": null
+  }
+ ],
+ "network": {
+  "asOf": "2026-11-30T05:00:09.224Z",
+  "epoch": 474,
+  "fileEpoch": 474,
+  "behind": false,
+  "working": false,
+  "liveShare": true,
+  "window": {
+   "from": 443,
+   "to": 472,
+   "epochs": 30
+  },
+  "net": {
+   "minted": 7801020,
+   "paid": 7230020,
+   "lost": {
+    "confirmation": {
+     "n": 4,
+     "gnk": 96040
+    },
+    "missed": {
+     "n": 3,
+     "gnk": 41160
+    }
+   },
+   "lostAll": 137200,
+   "perEpoch": [
+    [
+     443,
+     261832,
+     243732,
+     0,
+     9955,
+     8145,
+     7240
+    ],
+    [
+     444,
+     261708,
+     219508,
+     25400,
+     9240,
+     7560,
+     6720
+    ],
+    [
+     445,
+     261584,
+     246084,
+     0,
+     8525,
+     6975,
+     6200
+    ],
+    [
+     446,
+     261460,
+     247260,
+     0,
+     7810,
+     6390,
+     5680
+    ],
+    [
+     447,
+     261336,
+     248436,
+     0,
+     7095,
+     5805,
+     5160
+    ],
+    [
+     448,
+     261212,
+     243212,
+     6400,
+     6380,
+     5220,
+     4640
+    ],
+    [
+     449,
+     261088,
+     250788,
+     0,
+     5665,
+     4635,
+     4120
+    ],
+    [
+     450,
+     260964,
+     230164,
+     21800,
+     4950,
+     4050,
+     3600
+    ],
+    [
+     451,
+     260840,
+     241440,
+     0,
+     10670,
+     8730,
+     7760
+    ],
+    [
+     452,
+     260716,
+     242616,
+     0,
+     9955,
+     8145,
+     7240
+    ],
+    [
+     453,
+     260592,
+     243792,
+     0,
+     9240,
+     7560,
+     6720
+    ],
+    [
+     454,
+     260468,
+     244968,
+     0,
+     8525,
+     6975,
+     6200
+    ],
+    [
+     455,
+     260344,
+     239744,
+     6400,
+     7810,
+     6390,
+     5680
+    ],
+    [
+     456,
+     260220,
+     224620,
+     22700,
+     7095,
+     5805,
+     5160
+    ],
+    [
+     457,
+     260096,
+     248496,
+     0,
+     6380,
+     5220,
+     4640
+    ],
+    [
+     458,
+     259972,
+     249672,
+     0,
+     5665,
+     4635,
+     4120
+    ],
+    [
+     459,
+     259848,
+     250848,
+     0,
+     4950,
+     4050,
+     3600
+    ],
+    [
+     460,
+     259724,
+     240324,
+     0,
+     10670,
+     8730,
+     7760
+    ],
+    [
+     461,
+     259600,
+     241500,
+     0,
+     9955,
+     8145,
+     7240
+    ],
+    [
+     462,
+     259476,
+     219076,
+     23600,
+     9240,
+     7560,
+     6720
+    ],
+    [
+     463,
+     259352,
+     243852,
+     0,
+     8525,
+     6975,
+     6200
+    ],
+    [
+     464,
+     259228,
+     245028,
+     0,
+     7810,
+     6390,
+     5680
+    ],
+    [
+     465,
+     259104,
+     246204,
+     0,
+     7095,
+     5805,
+     5160
+    ],
+    [
+     466,
+     258980,
+     247380,
+     0,
+     6380,
+     5220,
+     4640
+    ],
+    [
+     467,
+     258856,
+     248556,
+     0,
+     5665,
+     4635,
+     4120
+    ],
+    [
+     468,
+     258732,
+     225232,
+     24500,
+     4950,
+     4050,
+     3600
+    ],
+    [
+     469,
+     258608,
+     232808,
+     6400,
+     10670,
+     8730,
+     7760
+    ],
+    [
+     470,
+     258484,
+     240384,
+     0,
+     9955,
+     8145,
+     7240
+    ],
+    [
+     471,
+     258360,
+     241560,
+     0,
+     9240,
+     7560,
+     6720
+    ],
+    [
+     472,
+     258236,
+     242736,
+     0,
+     8525,
+     6975,
+     6200
+    ]
+   ],
+   "hostsHit": 3,
+   "hostsAll": 6,
+   "hostsNow": 5,
+   "hit": {
+    "443": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "444": [
+     26,
+     3,
+     4,
+     0.21
+    ],
+    "445": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "446": [
+     26,
+     0,
+     6,
+     0.21
+    ],
+    "447": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "448": [
+     26,
+     3,
+     4,
+     0.21
+    ],
+    "449": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "450": [
+     26,
+     3,
+     6,
+     0.21
+    ],
+    "451": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "452": [
+     26,
+     0,
+     4,
+     0.21
+    ],
+    "453": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "454": [
+     26,
+     0,
+     6,
+     0.21
+    ],
+    "455": [
+     26,
+     3,
+     7,
+     0.21
+    ],
+    "456": [
+     26,
+     3,
+     4,
+     0.21
+    ],
+    "457": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "458": [
+     26,
+     0,
+     6,
+     0.21
+    ],
+    "459": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "460": [
+     26,
+     0,
+     4,
+     0.62
+    ],
+    "461": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "462": [
+     26,
+     3,
+     6,
+     0.21
+    ],
+    "463": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "464": [
+     26,
+     0,
+     4,
+     0.21
+    ],
+    "465": [
+     26,
+     0,
+     5,
+     0.21
+    ],
+    "466": [
+     26,
+     0,
+     6,
+     0.21
+    ],
+    "467": [
+     26,
+     0,
+     7,
+     0.21
+    ],
+    "468": [
+     26,
+     3,
+     4,
+     0.21
+    ],
+    "469": [
+     26,
+     3,
+     5,
+     0.21
+    ],
+    "470": [
+     26,
+     0,
+     6,
+     0.21
+    ],
+    "471": [
+     26,
+     0,
+     7,
+     0.62
+    ],
+    "472": [
+     26,
+     0,
+     4,
+     0.21
+    ]
+   }
+  },
+  "rows": [
+   {
+    "band": "top50all",
+    "epochs": 30,
+    "zero": 4,
+    "missed": 288899.9,
+    "part": 0.09085656796664882,
+    "lostPart": 0.04186806703449594,
+    "cutPart": 0.04898850093215286
+   },
+   {
+    "band": "top50all",
+    "epochs": 29,
+    "zero": 2,
+    "missed": 85153.6,
+    "part": 0.10945938476528608,
+    "lostPart": 0.06903812213428422,
+    "cutPart": 0.040421262631001854,
+    "mine": "gonka1qsamplea0000000000000000000000000aaaaaa"
+   },
+   {
+    "band": "rest",
+    "epochs": 22,
+    "zero": 3,
+    "missed": 69354.3,
+    "part": 0.1471014434348889,
+    "lostPart": 0.12775694706330762,
+    "cutPart": 0.019344496371581296
+   },
+   {
+    "band": "top50all",
+    "epochs": 30,
+    "zero": 0,
+    "missed": 41020.7,
+    "part": 0.017507943421540932,
+    "lostPart": 0,
+    "cutPart": 0.017507943421540932
+   },
+   {
+    "band": "rest",
+    "epochs": 11,
+    "zero": 1,
+    "missed": 3510.3,
+    "part": 0.06786899889214779,
+    "lostPart": 0.05085293020144349,
+    "cutPart": 0.01701606869070429,
+    "mine": "gonka1qsamplec0000000000000000000000000cccccc"
+   },
+   {
+    "band": "rest",
+    "epochs": 0,
+    "zero": 0,
+    "missed": 0,
+    "part": null,
+    "lostPart": 0,
+    "cutPart": 0,
+    "mine": "gonka1qsampleb0000000000000000000000000bbbbbb"
+   }
+  ],
+  "bands": {
+   "top50all": 3,
+   "rest": 3
+  },
+  "hostsListed": 6
+ }
+}

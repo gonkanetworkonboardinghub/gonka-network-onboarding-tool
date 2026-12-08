@@ -63,7 +63,8 @@ server.listen(0, "127.0.0.1", async () => {
   // 1. Opening the app says so, once.
   let r = await usage.opened();
   check("opening the app sends an 'open' note", [r.sent, posts.length], [true, 1]);
-  check("  …carrying only number, version and system", Object.keys(posts[0]).sort(), ["at", "install", "kind", "os", "version"]);
+  check("  …carrying only the computer's random number", Object.keys(posts[0]).sort(), ["install", "kind"]);
+  check("  …no version, no operating system, no time", JSON.stringify(posts[0]).includes(process.platform) || /\d+\.\d+\.\d+|T\d\d:\d\d/.test(JSON.stringify(posts[0])), false);
   const install = posts[0].install;
   check("  …and the number is kept, not remade", readFile().install, install);
   r = await usage.opened();
@@ -81,7 +82,27 @@ server.listen(0, "127.0.0.1", async () => {
   await usage.opened();
   check("an older version's file keeps its number", posts[0] && posts[0].install, "0123456789abcdef");
   check("  …and only the 'open' note goes", posts.map((p) => p.kind), ["open"]);
-  check("  …which is all usage.js can send now", Object.keys(usage), ["opened"]);
+  check("  …and usage.js can send two kinds of note, no more", Object.keys(usage), ["opened", "checkup"]);
+
+  // 2b. The Checkup was looked at: one note a day, the same few fields, nothing about the node.
+  posts.length = 0;
+  r = await usage.checkup();
+  check("looking at the Checkup sends a 'checkup' note", [r.sent, posts.map((p) => p.kind)], [true, ["checkup"]]);
+  check("  …carrying only the computer's random number", Object.keys(posts[0]).sort(), ["install", "kind"]);
+  check("  …under the computer's own number", posts[0].install, "0123456789abcdef");
+  r = await usage.checkup();
+  check("looking again the same day sends nothing", [r.sent, posts.length], [false, 1]);
+  setFile({ lastCheckup: ago(25 * 60 * 60 * 1000) });
+  r = await usage.checkup();
+  check("a day later it says so again", [r.sent, posts.length], [true, 2]);
+  // a website that does not take the note yet is asked once a day, not at every look
+  endpoint = () => "http://127.0.0.1:1/nowhere";
+  setFile({ lastCheckup: 0 });
+  let refused = false;
+  try { await usage.checkup({ timeout: 2000 }); } catch (_) { refused = true; }
+  check("a refused 'checkup' note rejects (main.js ignores it)…", refused, true);
+  check("  …and is not tried again that day", (await usage.checkup()).why, "told today");
+  endpoint = () => `http://127.0.0.1:${PORT}/functions/gnot-usage`;
 
   // 3. A failed note never throws on its way out of the app's start.
   endpoint = () => "http://127.0.0.1:1/nowhere";
@@ -130,7 +151,7 @@ server.listen(0, "127.0.0.1", async () => {
 
   // 7. Nothing personal ever goes.
   check("an 'open' note carries nothing it should not", Object.keys(posts[0]).sort(),
-    ["at", "install", "kind", "os", "version"]);
+    ["install", "kind"]);
 
   // Ends by itself rather than with process.exit: on Windows, exiting while
   // the refused connection in 3 is still closing trips a libuv assertion.

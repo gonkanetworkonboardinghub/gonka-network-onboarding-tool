@@ -94,6 +94,11 @@ const monName = (n) => (n.name ? n.name : monShort(n.address));
 const monKept = (address) => MON.nodes.some((n) => n.address === address);
 /** Yours: its wallet is in this computer's keyring, so it can sign for the node. */
 const monOwn = (n) => !!(n && n.wallet && MON.keyNames.includes(n.wallet));
+/** Yours, said on its page and in the list: its wallet is here, or its operator signed for it (renderer/checkup.js chkYoursHtml). */
+const monMine = (n) => monOwn(n) || !!(n && n.proof);
+/** Watched by the bell: a node of your own, or a followed one with "Alert me" switched on. */
+const monWatched = (n) => monOwn(n) || !!(n && n.alert === true);
+const MON_BELL = `<svg class="mon-bell" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>`;
 /** A clock time some seconds from now, with the time zone named. */
 const monAt = (seconds) => new Date(Date.now() + seconds * 1000).toLocaleString(monLang(), { weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 /** Where the GNK price comes from: each market and what it says, small, under the price. */
@@ -301,8 +306,8 @@ function monHubHtml() {
 
 async function monSave() {
   try { MON.nodes = await api("monitorSaveNodes", { nodes: MON.nodes }); } catch (_) { /* kept for this session at least */ }
-  // A node newly yours (followed, linked to its wallet): the bell looks at it now.
-  if (typeof watchSoon === "function" && MON.nodes.filter(monOwn).length !== WATCH.own) watchSoon();
+  // A node newly watched (yours, or alerts switched on) or no longer: the bell looks now.
+  if (typeof watchSoon === "function" && MON.nodes.filter(monWatched).length !== WATCH.own) watchSoon();
 }
 async function monKeep(address, name) {
   if (!monKept(address)) { MON.nodes.push({ address, name: String(name || "").trim() }); await monSave(); await monAutoLink(); }
@@ -355,9 +360,15 @@ async function monLoad(quiet) {
   const asked = MON.address;
   if (!quiet) monRenderMain();
   try {
-    const data = await api("monitorOverview", { address: asked, epochs: 30 });
+    // "before and after": the day this node started changing things, kept on this computer (renderer/checkup.js)
+    const data = await api("monitorOverview", { address: asked, epochs: 30, start: typeof chkStart === "function" ? chkStart(asked) : null });
     if (MON.address !== asked) return;                    // they moved on while it was loading
     MON.data = data; MON.at = Date.now(); MON.error = null;
+    // a signed line that no longer stands (the node took its permissions from that key): the main process dropped it
+    if (data.yours === "") { const k = MON.nodes.find((n) => n.address === asked); if (k && k.proof) delete k.proof; }
+    if (typeof chkKeepRows === "function") chkKeepRows(asked, data.checkup);
+    // "Since you got GNOT": a node this person keeps, seen with a Checkup for the first time (renderer/checkup.js)
+    if (typeof chkEnsureStart === "function") chkEnsureStart(asked, data.checkup);
     if (typeof data.standing.answers === "boolean") MON.answers[asked] = data.standing.answers;
   } catch (e) {
     if (MON.address === asked) MON.error = e.message;
@@ -371,6 +382,8 @@ async function monLoadOverview(quiet) {
   if (MON.overviewBusy) return;
   MON.overviewBusy = true;
   if (!quiet) monRenderMain();
+  // the whole network's Checkup, for the network page (renderer/checkup.js); none until its file is published
+  try { MON.checkupNet = await api("monitorCheckupNetwork"); } catch (_) { /* keep the last one */ }
   try { MON.overview = await api("monitorNetworkOverview"); MON.overviewAt = Date.now(); MON.overviewError = null; }
   catch (e) { MON.overviewError = e.message; }
   finally { MON.overviewBusy = false; }
@@ -460,6 +473,7 @@ function monWire(main) {
   if (MON.view === "node") { monWireNode(); monWireChoices(main); }
   if (MON.view === "votes") { monWireVotes(main); monWireBallots(main); }
   if ($("#mon-undo")) $("#mon-undo").onclick = monUndoForget;
+  chkWire(main);       // the Checkup's own buttons and readouts (renderer/checkup.js)
 }
 
 /* ---- the network ------------------------------------------------------- */
@@ -676,28 +690,32 @@ function monNetworkHtml() {
   const { tiles, paid, supply } = monNetworkTop(o);
   const g = o.gpus;
   const past = o.past;
-  const charts = past.length ? `
-    <div class="mon-two">
+  // Cards stand in pairs of a like size, so a row has one height: the two plain
+  // charts together, the GPU chart beside the GPU kinds, the few models across.
+  const hostsCard = past.length ? `
       <div class="card"><h3>${esc(t("Hosts, epoch by epoch"))}</h3>
         ${monPlot("hosts", { label: t("Hosts, epoch by epoch"), kind: "line", fmt: (v) => monNum(v),
           points: past.map((p) => ({ y: p.hosts, x: monDay(p.at) || String(p.epoch), tip: [t("{n} hosts", { n: monNum(p.hosts) }), monEpochWhen(p)] })) })}
-        <p class="small">${esc(t("{a} hosts then, {b} now.", { a: past[0].hosts, b: o.hosts.length }))}</p></div>
-      ${monGpusCard(o)}
-    </div>` : "";
-  const bars = (rows) => {
+        <p class="small">${esc(t("{a} hosts then, {b} now.", { a: past[0].hosts, b: o.hosts.length }))}</p></div>` : "";
+  const weightCard = monUsageCards(o);
+  const charts = hostsCard ? `<div class="mon-two">${hostsCard}${weightCard}</div>` : weightCard;
+  const bars = (rows, across) => {
     const top = Math.max(1, ...rows.map((r) => r.n));
-    return `<div class="mon-hbars">${rows.map((r) => `
+    return `<div class="mon-hbars${across ? " across" : ""}">${rows.map((r) => `
       <div class="mon-hbar"><span class="mon-hbar-label">${esc(r.label)}</span>
         <span class="mon-hbar-track"><i style="width:${Math.max(2, Math.round(r.n / top * 100))}%"></i></span>
         <span class="mon-hbar-n">${esc(r.text)}</span></div>`).join("")}</div>`;
   };
   const kinds = g ? Object.entries(g.kinds).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => ({ label: k.replace(/^NVIDIA\s+/i, ""), n, text: monNum(n) })) : [];
-  const runs = `
-    <div class="mon-two">
+  const kindsCard = `
       <div class="card"><h3>${esc(t("What the hosts run"))}</h3>${kinds.length ? bars(kinds) : `<p class="small">—</p>`}
-        ${g ? `<p class="small">${esc(t("GPUs counted machine by machine at {when}.", { when: monDate(g.countedAt) }))}</p>` : ""}</div>
-      <div class="card"><h3>${esc(t("Models served"))}</h3>${bars(o.models.map((m) => ({ label: monModel(m.model), n: m.hosts, text: t("{n} hosts", { n: m.hosts }) })))}</div>
-    </div>`;
+        ${g ? `<p class="small">${esc(t("GPUs counted machine by machine at {when}.", { when: monDate(g.countedAt) }))}</p>` : ""}</div>`;
+  const modelRows = o.models.map((m) => ({ label: monModel(m.model), n: m.hosts, text: t("{n} hosts", { n: m.hosts }) }));
+  const runs = past.length
+    ? `<div class="mon-two">${monGpusCard(o)}${kindsCard}</div>
+    <div class="card"><h3>${esc(t("Models served"))}</h3>${bars(modelRows, true)}</div>`
+    : `<div class="mon-two">${kindsCard}
+      <div class="card"><h3>${esc(t("Models served"))}</h3>${bars(modelRows)}</div></div>`;
   // Every host, underneath the figures: one page for the whole network.
   const q = MON.hostFilter.trim().toLowerCase();
   const rows = q ? o.hosts.filter((h) => h.address.toLowerCase().includes(q) || h.models.join(" ").toLowerCase().includes(q) || (MON.nodes.find((n) => n.address === h.address && n.name.toLowerCase().includes(q)))) : o.hosts;
@@ -707,7 +725,8 @@ function monNetworkHtml() {
       <input type="text" id="mon-filter" class="mon-search" placeholder="${esc(t("Find a host by address, name or model"))}" value="${esc(MON.hostFilter)}" spellcheck="false">
       ${rows.length ? monHostRows(rows) : `<p class="small">${esc(t("No host matches."))}</p>`}
     </div>`;
-  return head + tiles + monUnderReported(o) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + charts + monUsageCards(o) + runs + hosts;
+  // The Checkup sits under the figures, closed until it is asked for: one bar, easy to find, that does not bury the page.
+  return head + tiles + monUnderReported(o) + chkNetworkHtml(MON.checkupNet) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + charts + runs + hosts;
 }
 
 /**
@@ -729,18 +748,20 @@ function monNetworkTop(o) {
   // GPUs by kind, a few at a time: a count alone treats an H100 and a B300 alike.
   const kindsNow = g ? monKindsGrouped(g.kinds) : [];
   const tiles = `
-    <div class="mon-tiles">
+    <div class="mon-tiles mon-tiles-net">
       <div class="mon-tile"><div class="mon-tile-label">${esc(t("GNK price"))}</div>
         <div class="mon-tile-num">${MON.price ? esc("$" + MON.price.toLocaleString(monLang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : "—"}</div>
-        <div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
-        ${monPriceSources()}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
+        ${monPriceSources()}</div></div>
       ${monTile(t("Hosts"), monNum(o.hosts.length), t("in epoch {n}", { n: o.epoch.index }), TIPS.hosts)}
-      <div class="mon-tile"><div class="mon-tile-label">${esc(t("GPUs hosts report, epoch {n}", { n: o.epoch.index }))}${tip(TIPS.gpusReported)}</div>
+      <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("GPUs hosts report, epoch {n}", { n: o.epoch.index }))}${tip(TIPS.gpusReported)}</div>
         <div class="mon-tile-num">${g ? esc(monNum(g.total)) : "—"}</div>
-        <div class="mon-tile-sub">${g ? esc(t("{n} working", { n: monNum(g.working) })) : "&nbsp;"}</div>
-        ${g ? `<div class="mon-tile-unit">${esc(t("A count of GPUs, not H100 equivalents"))}</div>` : ""}
-        ${g && g.h100 ? `<div class="mon-tile-h100">${esc(t("In H100 equivalents: about {n}", { n: monNum(g.h100.equivalent) }))}${tip(TIPS.h100Equivalent)}</div>` : ""}
-        ${kindsNow.length ? `<div class="mon-tile-kinds">${kindsNow.slice(0, 6).map(([k, n]) => `<span><b>${esc(monNum(n))}</b> ${esc(k)}</span>`).join("")}${kindsNow.length > 6 ? `<span>+${esc(monNum(kindsNow.slice(6).reduce((a, x) => a + x[1], 0)))} ${esc(t("other"))}</span>` : ""}</div>` : ""}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${g ? esc(t("{n} working", { n: monNum(g.working) })) : "&nbsp;"}</div>
+        ${g ? `<div class="mon-tile-unit">${esc(t("A count of GPUs, not H100 equivalents"))}</div>` : ""}</div>
+        ${(g && g.h100) || kindsNow.length ? `<div class="mon-tile-side">
+          ${g && g.h100 ? `<div class="mon-tile-h100">${esc(t("In H100 equivalents: about {n}", { n: monNum(g.h100.equivalent) }))}${tip(TIPS.h100Equivalent)}</div>` : ""}
+          ${kindsNow.length ? `<div class="mon-tile-kinds">${kindsNow.slice(0, 6).map(([k, n]) => `<span><b>${esc(monNum(n))}</b> ${esc(k)}</span>`).join("")}${kindsNow.length > 6 ? `<span>+${esc(monNum(kindsNow.slice(6).reduce((a, x) => a + x[1], 0)))} ${esc(t("other"))}</span>` : ""}</div>` : ""}
+        </div>` : ""}</div>
       <button class="mon-tile mon-tile-link" data-go="votes"><div class="mon-tile-label">${esc(t("Open votes"))}</div>
         <div class="mon-tile-num">${open === null ? "—" : esc(monNum(open))}</div>
         <div class="mon-tile-sub">${esc(t("See them under Votes →"))}</div></button>
@@ -868,9 +889,12 @@ function monUsageCards(o) {
 
 function monHostRows(rows) {
   const topShare = Math.max(0.0001, ...rows.map((h) => h.share));
+  // The last column is the share of its requests a host missed in the last finished epoch. Only when the network
+  // recorded no requests for anyone that epoch does it hold the AI sessions' figure instead, and its heading says so.
+  const recorded = ((MON.overview && MON.overview.hosts) || rows).some((h) => h.missedShare !== null);
   return `
     <div class="mon-table mon-hosts-table">
-      <div class="mon-row mon-row-head"><span>#</span><span>${esc(t("Host"))}</span><span class="r">${esc(t("GPUs"))}${tip(TIPS.hostGpus)}</span><span>${esc(t("Models"))}</span><span class="r">${esc(t("Weight"))}${tip(TIPS.hostWeight)}</span><span>${esc(t("Share of the network"))}${tip(TIPS.share)}</span><span class="r">${esc(t("Last epoch"))}${tip(TIPS.lastEpochPaid)}</span><span class="r">${esc(t("Missed"))}${tip(TIPS.missedShare)}</span></div>
+      <div class="mon-row mon-row-head"><span>#</span><span>${esc(t("Host"))}</span><span class="r">${esc(t("GPUs"))}${tip(TIPS.hostGpus)}</span><span>${esc(t("Models"))}</span><span class="r">${esc(t("Weight"))}${tip(TIPS.hostWeight)}</span><span>${esc(t("Share of the network"))}${tip(TIPS.share)}</span><span class="r">${esc(t("Last epoch"))}${tip(TIPS.lastEpochPaid)}</span><span class="r">${recorded ? esc(t("Requests missed")) + tip(TIPS.requestsMissed) : esc(t("Answers missed, per session")) + tip(TIPS.missedShare)}</span></div>
       ${rows.map((h) => {
         const mine = MON.nodes.find((n) => n.address === h.address);
         return `
@@ -888,7 +912,8 @@ function monHostRows(rows) {
             const w = h.work;
             if (!w || w.missedPer === null) return `<span class="r">—</span>`;
             const bad = w.missedVs === "much-more";
-            return `<span class="r ${bad ? "mon-bad" : ""}" title="${esc(t("{missed} missed in {sessions} AI sessions, epoch {n}", { missed: monNum(w.missed), sessions: monNum(w.sessions), n: w.epoch }))}">${esc(monPer(w.missedPer))}</span>`;
+            // under "Requests missed" a per-session figure says what it is, so it is never read as a share of requests
+            return `<span class="r ${bad ? "mon-bad" : ""}" title="${esc(t("{missed} missed in {sessions} AI sessions, epoch {n}", { missed: monNum(w.missed), sessions: monNum(w.sessions), n: w.epoch }))}">${esc(recorded ? t("{n} a session", { n: monPer(w.missedPer) }) : monPer(w.missedPer))}</span>`;
           })()}
         </button>`;
       }).join("")}
@@ -913,7 +938,7 @@ function monMineHtml() {
     const fig = (label, value) => `<div><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
     return `
       <button class="mon-node-card" data-go-node="${esc(n.address)}">
-        <span class="mon-nc-top"><span class="mon-nc-state ${state[0]}">${state[0] === "wait" ? CHAIN_MINI : "<i></i>"}${esc(state[1])}</span>${monOwn(n) ? `<span class="pill ok mon-yours">${esc(t("Yours"))}</span>` : ""}</span>
+        <span class="mon-nc-top"><span class="mon-nc-state ${state[0]}">${state[0] === "wait" ? CHAIN_MINI : "<i></i>"}${esc(state[1])}</span>${monMine(n) ? `<span class="pill ok mon-yours">${esc(t("Yours"))}</span>` : n.alert ? `<span class="mon-nc-bell" title="${esc(t("Alerts on"))}">${MON_BELL}</span>` : ""}</span>
         <span class="mon-nc-name">${esc(monName(n))}</span>
         <span class="mon-nc-addr mono">${esc(monShort(n.address))}</span>
         <span class="mon-nc-figs">
@@ -921,7 +946,7 @@ function monMineHtml() {
           ${fig(t("Last epoch"), h && h.lastReward !== null ? monGnkShort(h.lastReward) : "—")}
           ${fig(t("GPUs"), h && h.gpus !== null ? monNum(h.gpus) : "—")}
         </span>
-        ${monOwn(n) && monDelegateIssues(n.address).length ? `<span class="mon-nc-warn">⚠ ${esc(t("A host it chose for another model needs a look"))}</span>` : ""}
+        ${monWatched(n) && monDelegateIssues(n.address).length ? `<span class="mon-nc-warn">⚠ ${esc(t("A host it chose for another model needs a look"))}</span>` : ""}
       </button>`;
   };
   const linkable = MON.keyNames.length && !MON.nodes.some(monOwn);
@@ -1004,10 +1029,12 @@ function monNodePageHtml() {
   const head = `
     <div class="mon-head">
       <div class="mon-head-id">
-        <h1>${esc(monName(node))}${own ? ` <span class="pill ok mon-yours">${esc(t("Yours"))}</span>` : ""}</h1>
+        <h1>${esc(monName(node))}${monMine(kept) ? ` <span class="pill ok mon-yours">${esc(t("Yours"))}</span>` : ""}</h1>
         <div class="mon-head-addr mono" id="mon-copy" title="${esc(t("Copy address"))}">${esc(node.address)}</div>
       </div>
       <div class="mon-head-tools">
+        ${kept && !own ? `<button id="mon-alert" class="mon-quiet mon-alert${kept.alert ? " on" : ""}" aria-pressed="${kept.alert ? "true" : "false"}" title="${esc(t("GNOT looks at your nodes every 15 minutes while it runs, and tells you when something needs a look."))}">${MON_BELL}${esc(kept.alert ? t("Alerts on") : t("Alert me"))}</button>` : ""}
+        ${kept ? phoneButtonHtml("mon-phone") : ""}
         ${kept ? `<button id="mon-rename" class="mon-quiet">${esc(t("Rename"))}</button><button id="mon-remove" class="mon-quiet">${esc(t("Unfollow"))}</button>`
                : `<button id="mon-keep" class="primary">${esc(t("Follow this node"))}</button>`}
       </div>
@@ -1026,6 +1053,15 @@ function monWireNode() {
   if ($("#mon-keep")) $("#mon-keep").onclick = async () => { await monKeep(MON.address, ""); monRenderMain(); };
   if ($("#mon-remove")) $("#mon-remove").onclick = () => monForget(MON.address);
   if ($("#mon-rename")) $("#mon-rename").onclick = () => monRename(node);
+  // Alerts for a node that is only followed: the bell and the desktop notices, as for a node of your own.
+  if ($("#mon-alert")) $("#mon-alert").onclick = async () => {
+    const kept = MON.nodes.find((n) => n.address === MON.address);
+    if (!kept) return;
+    if (kept.alert) delete kept.alert; else kept.alert = true;
+    await monSave();
+    monRenderMain();
+  };
+  if ($("#mon-phone")) $("#mon-phone").onclick = openPhone;
   if (MON.nodes.some((n) => n.address === node.address)) monWireActions(node);
 }
 
@@ -1281,6 +1317,8 @@ async function monConnect(node) {
     await monSave();
   } catch (e) { v.busy = false; v.error = t("Couldn't connect: {why}", { why: e.message }); }
   monRenderMain();
+  // a look at "that minute on its server" that was waiting for this connection runs now
+  if (MON.srv.address === node.address && typeof minuteResume === "function") minuteResume(node.address);
   const input = $("#mon-term-in");
   if (input) input.focus();
 }
@@ -1469,7 +1507,7 @@ function monNodeHtml(d) {
     <div class="mon-tiles">
       <div class="mon-tile"><div class="mon-tile-label">${esc(t("Weight this epoch"))}${tip(TIPS.weight)}</div>
         <div class="mon-tile-num">${st.inEpoch ? esc(monNum(st.weight)) : "—"}</div>
-        <div class="mon-tile-sub">${st.inEpoch ? esc(t("{place} hosts · {share} of the network", { place: monPlace(st.place), share: monPct(st.share, 2) })) : "&nbsp;"}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${st.inEpoch ? esc(t("{place} hosts · {share} of the network", { place: monPlace(st.place), share: monPct(st.share, 2) })) : "&nbsp;"}</div>
         ${(() => {
           // What its machines proved, times their model's rate this epoch (vote #115).
           const proved = d.hardware.nodes.reduce((a, n) => a + (n.pocWeight || 0), 0);
@@ -1479,7 +1517,7 @@ function monNodeHtml(d) {
           return `<div class="mon-tile-sub">${esc(models.length === 1
             ? t("{w} proved, {rate} for {model} this epoch", { w: monNum(proved), rate: monRate(rated[0].rate), model: monModel(models[0]) })
             : t("{w} proved, times each model's rate this epoch", { w: monNum(proved) }))}</div>`;
-        })()}</div>
+        })()}</div></div>
       <div class="mon-tile"><div class="mon-tile-label">${esc(t("Last epoch's reward"))}${tip(TIPS.lastReward)}</div>
         <div class="mon-tile-num">${last ? esc(monGnk(last.reward)) : "—"}</div>
         <div class="mon-tile-sub">${last ? esc([monUsd(last.reward), t("epoch {n}", { n: last.epoch }), monPlace(last.rewardPlace)].filter(Boolean).join(" · ")) : st.inEpoch ? esc(t("its first epoch is still running")) : "&nbsp;"}</div></div>
@@ -1496,7 +1534,8 @@ function monNodeHtml(d) {
     </div>`;
 
   // Its GNK comes first after the figures: for most people it is the reason to look.
-  return verdict + monAttentionCard(d) + tiles + `<div class="mon-two">${monMoneyCard(d)}${monWorkCard(d)}</div>` + monRewardsCard(d) + monHardwareCard(d) + monChoicesCard(d) + monPocCard(d);
+  // The Checkup follows the figures (renderer/checkup.js): what it made, what it missed, what it can do.
+  return verdict + monAttentionCard(d) + tiles + chkCardHtml(d) + `<div class="mon-two">${monMoneyCard(d)}${monWorkCard(d)}</div>` + monRewardsCard(d) + monHardwareCard(d) + monChoicesCard(d) + monPocCard(d);
 }
 
 /* What deserves a look, in plain sentences. The codes and figures come from
@@ -1508,10 +1547,40 @@ function monAttentionText(a) {
     case "not-in-epoch": return t("The node is registered but is not in the current epoch, so it is earning nothing.");
     case "no-answer": return t("Its public address, {url}, does not answer. Until it does, it misses the work the network sends it, and that can cost this epoch's reward.", { url: a.url });
     case "machines-down": return t(a.machines.length === 1 ? "One of its {of} machines is not working: {list}." : "{n} of its {of} machines are not working: {list}.", { n: a.machines.length, of: a.of, list: a.machines.slice(0, 6).map((m) => `${m.id} (${m.status || "?"})`).join(", ") + (a.machines.length > 6 ? ` … +${monNum(a.machines.length - 6)} ${t("other")}` : "") });
+    // Three hours or less before the next Proof of Compute, with a machine that is not working.
+    case "poc-soon": {
+      const list = a.machines.slice(0, 6).map((m) => `${m.id} (${m.status || "?"})`).join(", ") + (a.machines.length > 6 ? ` … +${monNum(a.machines.length - 6)}` : "");
+      return [
+        t(a.machines.length === 1 ? "The next Proof of Compute starts in about {time}, and one of its {of} machines is not working: {list}." : "The next Proof of Compute starts in about {time}, and {n} of its {of} machines are not working: {list}.", { time: monSpan(a.seconds), n: a.machines.length, of: a.of, list }),
+        t("A machine that is not working at that moment brings no weight for the whole next epoch."),
+        a.seconds >= 2 * 3600 ? t("Two to three hours before it is the recommended time to bring a machine back. It is entirely up to you.") : t("There is not much time left, but the choice is yours.")
+      ].join(" ");
+    }
+    // The newest re-check of this epoch: machines of the node fell short in it, or gave no answer.
+    case "remeasure-low": {
+      const parts = [];
+      if (a.none.length) parts.push(t("{list} gave no answer", { list: chkNames(a.none) }));
+      if (a.low.length) parts.push(t("{list} fell short", { list: chkNames(a.low) }));
+      return [
+        t("A re-check, {when}: {what}.", { when: chkWhen(a), what: parts.join("; ") }),
+        a.listed ? t(a.none.length + a.low.length === 1 ? "It was {status} at that time." : "They were {status} at that time.", { status: chkSaidWord(a.listed) }) : "",
+        a.confirmed !== null && a.confirmed !== undefined ? t("So far this epoch is paid on {pct} of its weight.", { pct: monPct(Math.min(1, a.confirmed), 1) }) : "",
+        t("An epoch is paid on its worst re-check. \"This epoch\" on its Checkup & Optimizer has each machine and the time.")
+      ].filter(Boolean).join(" ");
+    }
     case "no-allowance": return t("The wallet has no fee allowance for the node. Since Gonka v0.2.16 the node cannot pay its fees without one.");
     case "allowance-low": return t("Only {left} is left of the fee allowance. When it runs out the node cannot pay its fees until the allowance is renewed.", { left: monGnk(a.left) });
     case "wallet-low": return t("The wallet holds only {balance}. The node's fees are paid from it.", { balance: monGnk(a.balance) });
-    case "confirmation": return t("It passed {pct} of the confirmation checks this epoch.", { pct: monPct(a.ratio, 0) });
+    case "choice-lapsed": return t("Its choice for {model} names a host that does not run {model} in this epoch. The network counts that as no choice: {pays} of the reward instead of {instead}.", { model: String(a.model).split("/").pop(), pays: monPct(a.pays, 0), instead: monPct(a.instead, 0) });
+    case "no-choice": return t("It has made no choice for {model}, which it does not run. That costs {pays} of the reward; with a host chosen for it, {instead}.", { model: String(a.model).split("/").pop(), pays: monPct(a.pays, 0), instead: monPct(a.instead, 0) });
+    case "confirmation": return t("This epoch's re-checks stand at {pct} of its weight.", { pct: monPct(a.ratio, 0) });
+    // While the epoch runs: the two lines that cost the whole epoch (the Checkup lists them first).
+    case "missing-now": return a.over
+      ? t("So far this epoch it has missed {share} of its {n} requests. Over about 10%, the whole epoch can pay nothing.", { share: monPct(a.share, 1), n: monNum(a.of) })
+      : t("So far this epoch it has missed {share} of its {n} requests. The line is about 10%: over it, the whole epoch can pay nothing.", { share: monPct(a.share, 1), n: monNum(a.of) });
+    case "confirm-low": return a.over
+      ? t("So far this epoch its re-checks stand at {pct} of its weight. Under about half, the whole epoch pays nothing.", { pct: monPct(a.ratio, 0) })
+      : t("So far this epoch its re-checks stand at {pct} of its weight. The line is about half: under it, the whole epoch pays nothing.", { pct: monPct(a.ratio, 0) });
     case "no-reward": return t("It took part in epoch {n} but was paid nothing for it.", { n: a.epoch });
     case "missed": return t("In epoch {n} it missed {mine} of its requests. A typical host missed {typical}.", { n: a.epoch, mine: monPct(a.mine), typical: monPct(a.typical) });
     case "judged-wrong": return t("In epoch {n}, {mine} of its checked answers were judged wrong. For a typical host it was {typical}.", { n: a.epoch, mine: monPct(a.mine), typical: monPct(a.typical) });
@@ -1519,6 +1588,16 @@ function monAttentionText(a) {
     case "ds-wrong": return t("In epoch {n}, {invalid} of its answers were judged wrong in {sessions} AI sessions, about {mine} a session. For a typical host it was about {typical}.", { n: a.epoch, invalid: monNum(a.invalid), sessions: monNum(a.sessions), mine: monPer(a.mine), typical: monPer(a.typical) });
     default: return a.code;
   }
+}
+
+/** The newest epoch the node was paid for, as one line (monitor.paidLine): for the phone, once per epoch. */
+function monPaidText(p) {
+  if (!p) return "";
+  if (!(p.paid > 0)) return t("Epoch {n} paid it nothing. Its weight was worth about {gnk}. The Checkup & Optimizer shows why.", { n: p.epoch, gnk: chkGnk(p.worth || p.lost) });
+  if (!p.worth) return t("Epoch {n} paid it {gnk}.", { n: p.epoch, gnk: monGnk(p.paid * MON_NGONKA) });
+  const part = Math.min(1, p.paid / p.worth);
+  return t("Epoch {n} paid it {gnk}: {pct} of what its weight was worth.", { n: p.epoch, gnk: monGnk(p.paid * MON_NGONKA), pct: monPct(part, 0) })
+    + (part < 0.995 ? " " + t("The Checkup & Optimizer shows what took the rest.") : "");
 }
 
 function monAttentionCard(d) {

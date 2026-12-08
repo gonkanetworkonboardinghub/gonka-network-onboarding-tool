@@ -45,9 +45,28 @@ async function account(seed, address) {
   catch (_) { return null; }
 }
 
+/**
+ * The list of the newest epoch's nodes.
+ *
+ * "current" goes on naming the LAST epoch's list for about ten minutes after the new one is made (the network changes
+ * over at set_new_validators; the list exists from poc_validation_end on). A node that has just joined is on the new
+ * list only, so "current" alone said "not in the epoch" of a node that was in it (seen 29 November 2026). When a
+ * newer list exists it is read by its epoch's number instead. Before it exists, the last epoch's list is what there
+ * is (monitor.js members() also says then that the new epoch is still being counted).
+ */
 async function epochParticipants(seed) {
   const k = K.get();
-  return getJson(seed + k.api.epochParticipants);
+  const cur = await getJson(seed + k.api.epochParticipants);
+  try {
+    const latest = await getJson(seed + k.api.latestEpoch);
+    const st = latest.epoch_stages || {}, newest = Number(st.epoch_index || (latest.latest_epoch || {}).index) || 0;
+    const have = Number(((cur && cur.active_participants) || {}).epoch_id) || 0;
+    if (newest > have && (!st.poc_validation_end || Number(latest.block_height) > Number(st.poc_validation_end) + 2)) {
+      const next = await getJson(seed + k.api.epochParticipants.replace("/current/", `/${newest}/`)).catch(() => null);
+      if (next && next.active_participants && (next.active_participants.participants || []).length) return next;
+    }
+  } catch (_) { /* the current list will do */ }
+  return cur;
 }
 
 /**

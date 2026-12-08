@@ -174,7 +174,11 @@ Deno.serve(async (req) => {
   let body = {};
   if (req.method === "POST") { try { body = await req.json(); } catch (_) { /* no body */ } }
   try {
-    // One reading a minute; visitors asking at the same moment share it.
+    // One reading a minute; visitors asking at the same moment share it. A visitor never gets figures that were not
+    // read live while a public node answers: the first one after a quiet spell waits for the reading (about three
+    // seconds since the reading asks three hosts at a time; it was about ten). Answering with the data job's last
+    // file instead was tried on Nov 29, 2026 and taken back the same day: that file is hours old more often than
+    // not, and here a reading started after an answer was sent never finishes.
     if (!kept || Date.now() - kept.at >= 60 * 1000) {
       if (!pending) pending = reading().finally(() => { pending = null; });
       try { kept = await pending; } catch (e) { if (!kept) throw e; /* the last reading stands */ }

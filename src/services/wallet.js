@@ -111,6 +111,10 @@ const Msg = {
     str(1, creator), str(2, url), str(3, validatorKey), str(4, workerKey))),
   depositCollateral: (participant, amount) => any("/inference.collateral.MsgDepositCollateral", cat(
     str(1, participant), req(2, coin(amount)))),
+  // Taking collateral back (inference/collateral/tx.proto, MsgWithdrawCollateral: the same two fields). The network
+  // hands it back after its waiting time (collateral params, unbonding_period_epochs: one epoch in November 2026).
+  withdrawCollateral: (participant, amount) => any("/inference.collateral.MsgWithdrawCollateral", cat(
+    str(1, participant), req(2, coin(amount)))),
   send: (from, to, amount) => any("/cosmos.bank.v1beta1.MsgSend", cat(
     str(1, from), str(2, to), amount.map((c) => req(3, coin(c))))),
   // A host's choice for a model it does not run (inference/poc_delegation.proto,

@@ -17,6 +17,8 @@ const monitor = require("../src/services/monitor");
 
 const url = process.argv[2];
 const seeds = K.get().seedNodes;
+// The notices of a node that exist only with the Checkup (attention() in src/services/monitor.js): never on the website.
+const CHECKUP_ONLY = ["missing-now", "confirm-low", "remeasure-low"];
 
 // The markets as a visitor's browser reads them and sends them with every question (read-markets.js is the app's gnkPrice).
 let markets = null;
@@ -104,7 +106,19 @@ function differences(name, a, b) {
     const top = siteNet.hosts[0].address;
     const siteNode = await ask({ view: "node", address: top, epochs: 30 });
     const appNode = await monitor.overview(seeds, top, { epochs: 30 });
-    diffs.push(...differences("node", pick.node(appNode), pick.node(siteNode)));
+    // The website has no Checkup, on purpose, so the function can never raise the notices that come from it:
+    // "missing-now", "confirm-low" and "remeasure-low", which in the app also take the place of the plain
+    // "confirmation". Like is compared with like: the app's own attention() is asked again about the same reading
+    // with the Checkup taken out, and that is what the function must say. Only those notices may differ between the
+    // two; anything else the Checkup changes counts as a difference.
+    const shown = appNode.attention.map((a) => a.code);
+    const plain = monitor.attention({ ...appNode, checkup: null });
+    const plainCodes = plain.map((a) => a.code);
+    const fromCheckup = shown.filter((c) => !plainCodes.includes(c));
+    const odd = [...fromCheckup.filter((c) => !CHECKUP_ONLY.includes(c)), ...plainCodes.filter((c) => !shown.includes(c) && c !== "confirmation")];
+    if (odd.length) diffs.push(`node.attention: the Checkup changes more than its own notices: ${odd.join(", ")}`);
+    if (fromCheckup.length) console.log(`node: the app's Checkup notices, not for the website: ${fromCheckup.join(", ")} (without the Checkup: ${plainCodes.join(", ") || "nothing"})`);
+    diffs.push(...differences("node", pick.node({ ...appNode, attention: plain }), pick.node(siteNode)));
     console.log(`node ${top.slice(0, 12)}…: in epoch ${siteNode.standing.inEpoch}, last reward ${siteNode.last && siteNode.last.reward}, ${siteNode.hardware.gpuCount} GPUs`);
 
     const id = (live[0] || siteGov.proposals[0]).id;

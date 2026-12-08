@@ -32,6 +32,9 @@ GNOT opens on a home screen of tools:
   what the network is voting on and where its shared money went, and for your
   own node (one whose wallet is on this computer) votes with it, opens a
   command line on its server, and shuts it down the way Gonka's guide says to.
+  Inside it, the **Checkup & Optimizer** shows what all hosts were paid and
+  what they missed, and, for a node you run, what it missed, why, and what to
+  do about it, with warnings before a Proof of Compute.
 
 | | |
 | --- | --- |
@@ -75,8 +78,8 @@ The short version:
   two public GNK price sources for "Mine it or buy it?" (CoinGecko and
   CoinPaprika), your own server — and GNOT's
   website, at most once an hour while it is open, to
-  say it was opened: a random number made for that computer, the app's version
-  and whether it is Windows or Mac, nothing else (`src/services/usage.js`).
+  say it was opened: a random number made for that computer, nothing else
+  (`src/services/usage.js`).
   That is how the website counts the computers that use the app; the app says
   so on its first screen.
 - **One public note on the chain.** The transactions your wallet signs in the

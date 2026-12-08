@@ -56,8 +56,9 @@ async function pretend(name, composeText, driverVersion, configEnv) {
     live = await (await fetch(url, { signal: AbortSignal.timeout(20000) })).text();
   } catch (_) { /* offline: the pretend files still run */ }
   const cases = [
-    ["Gonka's compose today, driver 570 (CUDA 12.8)", live, "570.133.20", "cu129"],
-    ["Gonka's compose today, driver 575 (CUDA 12.9)", live, "575.57.08", "cu129"],
+    // "cu12": the fallback is named …-cu129 on Gonka's main branch and …-cu12 on its newer ones
+    ["Gonka's compose today, driver 570 (CUDA 12.8)", live, "570.133.20", "cu12"],
+    ["Gonka's compose today, driver 575 (CUDA 12.9)", live, "575.57.08", "cu12"],
     ["Gonka's compose today, driver 580 (CUDA 13.0)", live, "580.126.09", null],
     ["current wording, driver 570", compose(NEW), "570.133.20", "cu129"],
     ["current wording, driver 590", compose(NEW), "590.48.01", null],

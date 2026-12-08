@@ -6,12 +6,17 @@
  * written plainly in the app and on the website, because people should never
  * discover this by reading the code.
  *
- * One kind of note goes to GNOT's website:
+ * Two kinds of note go to GNOT's website:
  *
- *   "open"   the app was opened:
- *            { kind, install, version, os, at }
- *            at most once an hour, so a computer counts once however often it
- *            is opened.
+ *   "open"     the app was opened:
+ *              { kind, install }
+ *              at most once an hour, so a computer counts once however often
+ *              it is opened.
+ *
+ *   "checkup"  the Checkup was looked at:
+ *              { kind, install }
+ *              at most once a day. It says nothing about which node was
+ *              looked at, what the Checkup showed, or whose it is.
  *
  *   install   a random number made on this computer the first time, so two
  *             computers are not counted as one. It is not derived from
@@ -19,9 +24,14 @@
  *   team      present and true on our own copies, so we never count ourselves
  *             (see teamCopy below).
  *
+ * That is the whole note. It used to carry the app's version, the operating
+ * system and the time as well; a count does not need them, so they are gone.
+ * The website notes for itself when a note arrives.
+ *
  * What is never sent: anything typed, any file, any key, any wallet or
  * address, any server, any name or email, and nothing about what anyone does
- * in the app — only that it was opened.
+ * in the app beyond those two facts: that it was opened, and that the Checkup
+ * was looked at.
  *
  * The address lives in knowledge.js and can be changed through the published
  * manifest. If it is unset, nothing is ever sent.
@@ -89,12 +99,7 @@ function buildMachine() {
 const automated = () => !!(process.env.CI || process.env.GITHUB_ACTIONS) || app.isPackaged === false || buildMachine();
 const endpoint = () => (automated() ? "" : (K.get().usageEndpoint || "").trim());
 
-/** The app's own version. app.getVersion() reports Electron's in a dev run. */
-function appVersion() {
-  try { return require("../../package.json").version; } catch (_) { return app.getVersion(); }
-}
-
-const stamp = () => ({ install: read().install, version: appVersion(), os: process.platform, ...(teamCopy() ? { team: true } : {}) });
+const stamp = () => ({ install: read().install, ...(teamCopy() ? { team: true } : {}) });
 
 async function post(body, timeout) {
   const res = await fetch(endpoint(), {
@@ -113,7 +118,7 @@ async function opened({ timeout = 10000 } = {}) {
   if (!endpoint()) return { sent: false, why: "no address set" };
   if (opening) return { sent: false, why: "already sending" };
   if (Date.now() - (read().lastOpen || 0) < OPEN_EVERY) return { sent: false, why: "told recently" };
-  const body = { kind: "open", ...stamp(), at: new Date().toISOString() };
+  const body = { kind: "open", ...stamp() };
   opening = (async () => {
     await post(body, timeout);
     const u = read();
@@ -124,4 +129,22 @@ async function opened({ timeout = 10000 } = {}) {
   try { return await opening; } finally { opening = null; }
 }
 
-module.exports = { opened };
+const CHECKUP_EVERY = 24 * 60 * 60 * 1000;  // a "checkup" note at most daily
+
+/**
+ * The Checkup was looked at. At most once a day, and nothing about which node.
+ * The day is remembered before the answer comes: a website that does not take
+ * this kind of note yet is asked once a day, not at every look.
+ */
+async function checkup({ timeout = 10000 } = {}) {
+  if (!endpoint()) return { sent: false, why: "no address set" };
+  const u = read();
+  if (Date.now() - (u.lastCheckup || 0) < CHECKUP_EVERY) return { sent: false, why: "told today" };
+  u.lastCheckup = Date.now();
+  write(u);
+  const body = { kind: "checkup", ...stamp() };
+  await post(body, timeout);
+  return { sent: true, body };
+}
+
+module.exports = { opened, checkup };

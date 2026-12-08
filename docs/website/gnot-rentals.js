@@ -58,7 +58,11 @@ async function getJson(url, timeout = 12000) {
 async function governanceModels(seed) {
   const k = K.get();
   const j = await getJson(seed + k.api.governanceModels);
-  return (j.models || []).map((m) => ({ id: m.id, args: m.model_args || m.args || null, v_ram: m.v_ram || null }));
+  return (j.models || []).map((m) => ({
+    id: m.id, args: m.model_args || m.args || null, v_ram: m.v_ram || null,
+    // The exact version the network approved (a Hugging Face commit).
+    hfRepo: m.hf_repo || m.id, hfCommit: /^[0-9a-f]{40}$/.test(String(m.hf_commit || "")) ? m.hf_commit : null
+  }));
 }
 
 async function participant(seed, address) {
@@ -84,17 +88,33 @@ async function epochParticipants(seed) {
  * stale docs or marketing. A governance-approved model with zero active
  * hosts is a caution sign (paused, re-bootstrapping, or abandoned).
  */
+/**
+ * share: the model's part of the network's measured work, 0 to 1. Each
+ * participant lists its models and, at the same index, the ML nodes that
+ * serve each one with their Proof of Compute weight (what the network itself
+ * measured, not what the host says). A model's share is its ML nodes' weight
+ * over all ML nodes' weight. null when the chain gives no ML node weights.
+ */
 async function modelActivity(seed) {
   const ep = await epochParticipants(seed);
   const list = (ep && ep.active_participants && ep.active_participants.participants) || [];
-  const act = {};
+  const act = {}, poc = {};
+  let pocTotal = 0;
   for (const p of list) {
-    for (const m of p.models || []) {
-      if (!act[m]) act[m] = { hosts: 0, weight: 0 };
-      act[m].hosts++;
+    (p.models || []).forEach((m, i) => {
+      if (!act[m]) act[m] = { hosts: 0, weight: 0, share: null };
+      const group = ((p.ml_nodes || [])[i] || {}).ml_nodes || [];
+      const w = group.reduce((a, n) => a + (Number(n.poc_weight) || 0), 0);
+      // A host counts for a model only when the network measured its machines
+      // doing that model's work at this epoch's Proof of Compute: never for
+      // naming a model alone.
+      if (w > 0) act[m].hosts++;
       act[m].weight += Number(p.weight) || 0;
-    }
+      poc[m] = (poc[m] || 0) + w;
+      pocTotal += w;
+    });
   }
+  if (pocTotal > 0) for (const m of Object.keys(act)) act[m].share = poc[m] / pocTotal;
   return act;
 }
 
@@ -289,6 +309,15 @@ async function repoGpuConfigs() {
   // like the classed files do.
   const files = (list || []).filter((f) => /^node-config(-.*)?\.json$/.test(f.name));
 
+  // A GPU class GNOT does not know yet, named in Gonka's own file names
+  // (node-config-<model>-<CLASS>[-variant].json, e.g. a future "-H20"), is
+  // learnt from them, so its setups work without an app update. Matched as a
+  // whole word, so a new "H20" never takes an "H200".
+  for (const f of files) {
+    const m = /^node-config-[^-]+-([A-Za-z]+\d+[A-Za-z0-9]*)(?:-[^.]+)?\.json$/.exec(f.name);
+    if (!m || k.gpuClasses.some((c) => c.id.toUpperCase() === m[1].toUpperCase() || c.match.test(m[1]))) continue;
+    k.gpuClasses.push({ match: new RegExp(`\\b${m[1]}\\b`, "i"), id: m[1].toUpperCase(), learnt: true });
+  }
   const rows = [];
   await Promise.all(files.map(async (f) => {
     if (!f.download_url) return;
@@ -582,30 +611,44 @@ async function chainFacts(seed) {
   // refused or failed question is asked again of the next public node, after
   // a pause; only "not found" is an answer.
   const nodes = [base, ...K.get().seedNodes.map((s) => String(s).replace(/\/+$/, "")).filter((s) => s !== base)];
-  const api = async (p, height) => {
+  let refused = false;          // a node has refused a question during this reading: from then on, one question at a time
+  const api = async (p, height, first = 0) => {
     let last = null;
     for (let i = 0; i < nodes.length * 2; i++) {
-      try { return await getJson(nodes[i % nodes.length] + p, 20000, height ? { "x-cosmos-block-height": String(height) } : {}); }
+      try { return await getJson(nodes[(first + i) % nodes.length] + p, 20000, height ? { "x-cosmos-block-height": String(height) } : {}); }
       catch (e) {
         last = e;
         if (/ -> 404$/.test(e.message)) throw e;
+        refused = true;
         await new Promise((r) => setTimeout(r, i + 1 < nodes.length ? 300 : 2000));
       }
     }
     throw last;
   };
 
+  // Questions that do not wait for each other are asked two or three at a time, never more: the reading took seven
+  // seconds one question after another, and a visitor of the website waits for it. (Many at once is what the public
+  // nodes refuse.)
   const head = Number((await api("/chain-rpc/status")).result.sync_info.latest_block_height);
-  const params = (await api("/chain-api/productscience/inference/inference/params")).params;
+  const [paramsAnswer, blockNow, supplyNowAnswer] = await Promise.all([
+    api("/chain-api/productscience/inference/inference/params"),
+    api("/chain-rpc/block"),
+    api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka")
+  ]);
+  const params = paramsAnswer.params;
   const epochLen = Number(params.epoch_params.epoch_length);
+  const [blockPrev, supplyPrevAnswer] = await Promise.all([
+    api("/chain-rpc/block?height=" + (head - epochLen)),
+    api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka", head - epochLen)
+  ]);
 
   // Real elapsed time, not the nominal block count: epochs drift.
-  const tNow = new Date((await api("/chain-rpc/block")).result.block.header.time).getTime();
-  const tPrev = new Date((await api("/chain-rpc/block?height=" + (head - epochLen))).result.block.header.time).getTime();
+  const tNow = new Date(blockNow.result.block.header.time).getTime();
+  const tPrev = new Date(blockPrev.result.block.header.time).getTime();
   const epochHours = (tNow - tPrev) / 3.6e6;
 
-  const supplyNow = BigInt((await api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka")).amount.amount);
-  const supplyPrev = BigInt((await api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka", head - epochLen)).amount.amount);
+  const supplyNow = BigInt(supplyNowAnswer.amount.amount);
+  const supplyPrev = BigInt(supplyPrevAnswer.amount.amount);
   const mintedGnk = Number(supplyNow - supplyPrev) / 1e9;
 
   // Rewards do not land in one piece: each epoch's award is cut into slices
@@ -616,10 +659,35 @@ async function chainFacts(seed) {
     vestingEpochs = Number(sv.params.reward_vesting_period) || vestingEpochs;
   } catch (_) { /* the tokenomics param above is the same number */ }
 
-  const egd = (await api("/chain-api/productscience/inference/inference/current_epoch_group_data")).epoch_group_data;
+  const [egdAnswer, activeAnswer] = await Promise.all([
+    api("/chain-api/productscience/inference/inference/current_epoch_group_data"),
+    api("/v1/epochs/current/participants")
+  ]);
+  const egd = egdAnswer.epoch_group_data;
   const totalWeight = Number(egd.total_weight);
   const memberWeight = new Map((egd.validation_weights || []).map((m) => [m.member_address, Number(m.weight)]));
-  const active = (await api("/v1/epochs/current/participants")).active_participants;
+  const active = activeAnswer.active_participants;
+
+  // Every paid host's hardware. Asked host by host it was most of the reading's time (26 hosts, one after another).
+  // Now three are asked at a time, each starting at a different public node, and a refused question is still asked
+  // again of the next node after a pause (see `api`). Not more than three: six readings run back to back at four
+  // at a time had the nodes refusing by the fourth (the figures stayed right, the reading got slow again). And the
+  // moment a node refuses anything, the reading goes back to one host after another for the rest of its way. (The chain's list of every host's hardware in one answer is
+  // 5 MB and takes as long to arrive.) What a host answered is kept by its address for the pass below.
+  const paidHosts = (active.participants || []).filter((p) => memberWeight.get(p.index) &&
+    (p.ml_nodes || []).some((g) => (g.ml_nodes || []).some((n) => Number(n.poc_weight || 0) > 0)));
+  const hardwareOf = new Map();
+  let nextHost = 0;
+  await Promise.all(Array.from({ length: Math.min(3, paidHosts.length) }, async (_, lane) => {
+    for (;;) {
+      if (refused && lane > 0) return;       // the nodes are refusing: the first lane goes on alone, one host after another, as before
+      const i = nextHost++;
+      if (i >= paidHosts.length) return;
+      const a = paidHosts[i].index;
+      try { hardwareOf.set(a, { answer: await api("/chain-api/productscience/inference/inference/hardware_nodes/" + a, undefined, lane) }); }
+      catch (e) { hardwareOf.set(a, { error: e }); }
+    }
+  }));
 
   // Per node, not pooled: a few stragglers (a node that joined mid-epoch, or
   // spent part of it failing validation) drag a pooled average well below what
@@ -656,7 +724,9 @@ async function chainFacts(seed) {
 
     let answer = null;
     try {
-      answer = await api("/chain-api/productscience/inference/inference/hardware_nodes/" + p.index);
+      const got = hardwareOf.get(p.index);
+      if (got && got.error) throw got.error;
+      answer = got ? got.answer : await api("/chain-api/productscience/inference/inference/hardware_nodes/" + p.index);
     } catch (e) {
       if (/ -> 404$/.test(e.message)) continue;   // no published hardware: it just isn't counted
       // Not one public node would say: figures without this host would be wrong, so none are given.
@@ -777,8 +847,9 @@ async function typicalShare(facts) {
       .sort((a, b) => b.e - a.e).slice(0, 3);
     const decay = Number(bp.decay_rate && bp.decay_rate.value) * Math.pow(10, Number(bp.decay_rate && bp.decay_rate.exponent));
     const ratios = [], epochs = [];
-    for (const ep of done) {
-      const g = await facts.api(`/chain-api/productscience/inference/inference/epoch_group_data/${ep.e}`);
+    const groups = await Promise.all(done.map((ep) => facts.api(`/chain-api/productscience/inference/inference/epoch_group_data/${ep.e}`)));
+    for (const [k, ep] of done.entries()) {
+      const g = groups[k];
       const vws = (g && g.epoch_group_data && g.epoch_group_data.validation_weights) || [];
       const all = vws.reduce((a, v) => a + Math.max(0, Number(v.weight) || 0), 0);
       const minted = Number(bp.initial_epoch_reward) / 1e9 * Math.exp(decay * (ep.e - Number(bp.genesis_epoch)));
@@ -1015,8 +1086,8 @@ async function estimate(seed, { force = false } = {}) {
 }
 
 module.exports = { estimate, gnkPrice };
-// For the website's function (scripts/build-website-rentals.js): the same price code.
-module.exports._parts = { getJson, gnkPrice };
+// For the website's own function: the same price code.
+module.exports._parts = { getJson, gnkPrice, chainFacts };
   return module.exports;
 })();
 // ---- the app's src/services/rentals.js, as it is ----
@@ -1035,8 +1106,8 @@ const Rentals = (() => {
  * least 1.5 × the GPUs' memory (5% leeway, as the health check allows), the
  * disk Gonka asks for, and a system image with an NVIDIA driver new enough for
  * Gonka's ML node images (CUDA 12.9 or newer; knowledge.requirements). The
- * app works this out live; the website's function is built from this
- * very code (scripts/build-website-rentals.js), and the data job publishes the
+ * app works this out live; the website's own function is built from this
+ * very code, and the data job publishes the
  * same as a fallback (scripts/rentals-snapshot.js). Same code, same numbers.
  *
  * Spheron first: its documented GET /api/gpu-offers needs no key
@@ -1277,7 +1348,7 @@ async function estimate(earnings, { force = false } = {}) {
 }
 
 module.exports = { estimate, compare, compareOwn, spheron, shortOf };
-// The pieces the website's function is built from (scripts/build-website-rentals.js),
+// The pieces the website's own function is built from,
 // so the website compares with exactly this code.
 module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, spheron, PROVIDERS, shortOf, compare, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };
   return module.exports;
@@ -1399,7 +1470,11 @@ Deno.serve(async (req) => {
   let body = {};
   if (req.method === "POST") { try { body = await req.json(); } catch (_) { /* no body */ } }
   try {
-    // One reading a minute; visitors asking at the same moment share it.
+    // One reading a minute; visitors asking at the same moment share it. A visitor never gets figures that were not
+    // read live while a public node answers: the first one after a quiet spell waits for the reading (about three
+    // seconds since the reading asks three hosts at a time; it was about ten). Answering with the data job's last
+    // file instead was tried on Nov 29, 2026 and taken back the same day: that file is hours old more often than
+    // not, and here a reading started after an answer was sent never finishes.
     if (!kept || Date.now() - kept.at >= 60 * 1000) {
       if (!pending) pending = reading().finally(() => { pending = null; });
       try { kept = await pending; } catch (e) { if (!kept) throw e; /* the last reading stands */ }

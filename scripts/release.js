@@ -131,7 +131,9 @@ async function buildOnGitHub() {
   sh("git", ["add", "-A"]);
   try { sh("git", ["commit", "-m", `Release ${tag}`]); } catch (_) { /* nothing new to commit */ }
   const commit = sh("git", ["rev-parse", "HEAD"]);
-  sh("git", ["push", "origin", "HEAD"]);
+  // To the public main branch, whatever this working copy's own branch is called. Not forced: it is refused
+  // unless this commit follows what is public now.
+  sh("git", ["push", "origin", "HEAD:refs/heads/main"]);
   sh("git", ["tag", "-f", tag]);
   sh("git", ["push", "-f", "origin", tag]);
   console.log(`pushed ${commit.slice(0, 7)} as ${tag}; waiting for the Mac build to start…`);

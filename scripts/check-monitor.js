@@ -83,11 +83,12 @@ const row = (address, rewarded, requests, missed, validated, invalidated, claime
   const quiet = [row(ME, 400e9, 99, 1, 99, 1), row(B, 300e9, 99, 1, 99, 1), row(C, 200e9, 99, 1, 99, 1)];
   const hist = () => [{ epoch: 8, rows: null }, { epoch: 9, rows: quiet }];
   const view = (change = {}) => {
-    const input = { address: ME, now, mem: mem(), hist: hist(), raw: healthyRaw() };
+    const input = { address: ME, now: { ...now, ...(change.now || {}) }, mem: mem(), hist: hist(), raw: healthyRaw() };
     if (change.raw) change.raw(input.raw);
     if (change.mem) change.mem(input.mem);
     if (change.hist) input.hist = change.hist;
     const v = M.summarise(input);
+    if (change.view) change.view(v);
     v.attention = M.attention(v);
     return v;
   };
@@ -110,8 +111,38 @@ const row = (address, rewarded, requests, missed, validated, invalidated, claime
   check("left out of the epoch, with the reason", view({ mem: (m) => { m.hosts = m.hosts.filter((h) => h.address !== ME); m.excluded = [{ address: ME, reason: "failed_confirmation_poc", height: 9 }]; } }).attention[0],
     { level: "bad", code: "excluded", reason: "failed_confirmation_poc" });
   check("registered but not in the epoch", codes(view({ mem: (m) => { m.hosts = m.hosts.filter((h) => h.address !== ME); } }))[0], "not-in-epoch");
-  check("a machine that is not working", view({ raw: (r) => { r.hardware.nodes.hardware_nodes.push({ local_id: "n2", status: "FAILED", models: [], hardware: [] }); } }).attention[0],
+  const FAR = { nextPocStart: 1500 + 4 * 720 };      // four hours to the next Proof of Compute
+  check("a machine that is not working", view({ now: FAR, raw: (r) => { r.hardware.nodes.hardware_nodes.push({ local_id: "n2", status: "FAILED", models: [], hardware: [] }); } }).attention[0],
     { level: "warn", code: "machines-down", machines: [{ id: "n2", status: "FAILED" }], of: 2 });
+  /* ---- seen coming: the Proof of Compute, and the re-measurements ---- */
+  const oneDown = (r) => { r.hardware.nodes.hardware_nodes.push({ local_id: "n2", status: "FAILED", models: [], hardware: [] }); };
+  const soon = view({ raw: oneDown }).attention[0];                                    // 2,500 seconds to go
+  check("under three hours before the Proof of Compute, a machine that is not working is a notice of its own", [soon.level, soon.code, soon.notify, soon.seconds, soon.machines, soon.of],
+    ["bad", "poc-soon", true, 2500, [{ id: "n2", status: "FAILED" }], 2]);
+  check("…said in place of the plain line, not beside it", codes(view({ raw: oneDown })), ["poc-soon"]);
+  check("…and with three hours and a minute to go it is the plain line still", codes(view({ now: { nextPocStart: 1500 + 2172 }, raw: oneDown })), ["machines-down"]);
+  check("every machine working: nothing is said before the Proof of Compute", codes(view()), []);
+  check("the mark of a list of machines does not depend on their order", [M._internal.sigOf(["b", "a"]) === M._internal.sigOf(["a", "b"]), M._internal.sigOf(["a"]) === M._internal.sigOf(["a", "b"])], [true, false]);
+  const again = (events, flagged, confirmed = 0.9) => ({ epoch: 10, running: 0, confirmed, events, machines: 4, flagged, unknown: [], worst: 0 });
+  const ev = (n, height, low, none) => ({ n, height, at: "2026-12-02T10:00:00.000Z", atEst: false, judged: true, held: 4 - low - none, low, kept: 0, none, unknown: 0, short: 0 });
+  const lowOne = again([ev(1, 100, 0, 0), ev(2, 200, 1, 1)], [{ id: "m1", w: 10, got: [{ state: "held", rel: 1 }, { state: "low", rel: 0.4 }] }, { id: "m2", w: 10, got: [{ state: "held", rel: 1 }, { state: "none" }] }]);
+  const told = view({ view: (v) => { v.checkup = { now: null, remeasured: lowOne }; } }).attention.find((a) => a.code === "remeasure-low");
+  check("the newest re-measurement found machines low: which, when, and the weight confirmed so far", [told.level, told.notify, told.sig, told.n, told.low, told.none, told.of, told.confirmed], ["warn", true, "200", 2, ["m1"], ["m2"], 4, 0.9]);
+  const listedAs = (a, b) => M._internal.lowAgain(again([ev(1, 100, 1, 1)], [{ id: "m1", w: 10, got: [{ state: "low", rel: 0.4, said: a }] }, { id: "m2", w: 10, got: [{ state: "none", said: b }] }])).listed;
+  check("what the node reported about those machines then is said when it is the same for all of them, and not \"proving\"", [listedAs("FAILED", "FAILED"), listedAs("FAILED", "STOPPED"), listedAs("POC", "POC"), listedAs(undefined, undefined)], ["FAILED", "", "", ""]);
+  check("an earlier re-measurement that came out low is not said again once a later one held", M._internal.lowAgain(again([ev(1, 100, 2, 0), ev(2, 200, 0, 0)], [{ id: "m1", w: 10, got: [{ state: "low", rel: 0.4 }, { state: "held", rel: 1 }] }])), null);
+  check("the newest one is found by its height, whatever the order they come in", M._internal.lowAgain(again([ev(2, 200, 1, 0), ev(1, 100, 0, 0)], [{ id: "m1", w: 10, got: [{ state: "low", rel: 0.4 }, { state: "held", rel: 1 }] }])).low, ["m1"]);
+  check("no re-measurement yet: nothing", [M._internal.lowAgain(null), M._internal.lowAgain(again([], []))], [null, null]);
+  check("with machines found low, the confirmed weight is said once: not as a line of its own as well",
+    codes(view({ raw: (r) => { r.record.participant.current_epoch_stats.confirmationPoCRatio = { value: "9", exponent: -1 }; }, view: (v) => { v.checkup = { now: null, remeasured: lowOne }; } })), ["remeasure-low"]);
+  /* ---- what the newest epoch paid ---- */
+  const paid = (days, hist2) => { const v = view(hist2 ? { hist: hist2 } : {}); v.checkup = { host: days ? { days } : null }; return M._internal.paidLine(v); };
+  check("paid, and the Checkup has that epoch: what it was paid and what its weight was worth", paid([[8, 300, 0, 0, 0, 1], [9, 400, 0, 40, 60, 1]]), { epoch: 9, paid: 400, worth: 500, lost: 0 });
+  check("paid, and the Checkup does not have that epoch yet: the pay alone", paid([[8, 300, 0, 0, 0, 1]]), { epoch: 9, paid: 400, worth: null, lost: 0 });
+  const zero = [{ epoch: 9, rows: [row(ME, 0, 99, 1, 99, 1), row(B, 3, 99, 1, 99, 1), row(C, 2, 99, 1, 99, 1)] }];
+  check("paid nothing, and the Checkup knows the epoch was lost: said with what it was worth", paid([[9, 0, 500, 0, 0, 1]], zero), { epoch: 9, paid: 0, worth: 500, lost: 500 });
+  check("paid nothing and nothing says it was lost: not said yet, its pay may not have landed", [paid(null, zero), paid([[9, 0, 0, 0, 0, 1]], zero)], [null, null]);
+
   check("no fee allowance", codes(view({ raw: (r) => { r.allowances = { allowances: [] }; } })), ["no-allowance"]);
   check("fee allowance nearly used up", codes(view({ raw: (r) => { r.allowances.allowances[0].allowance.spend_limit[0].amount = "900000000"; } })), ["allowance-low"]);
   check("an allowance with no limit is not 'low'", codes(view({ raw: (r) => { r.allowances.allowances[0].allowance.spend_limit = []; } })), []);
@@ -259,6 +290,52 @@ const row = (address, rewarded, requests, missed, validated, invalidated, claime
   check("…and what went wrong is kept", M.recentTrouble().trouble.some((x) => /Cloudflare 521/.test(x.error)), true);
   check("when no node answers, it fails plainly", await ask([dead], "/kind-e/one").then(() => "answered", () => "failed"), "failed");
   for (const n of [good, broken, none, busy, cfDown]) n.close();
+
+  /* ---- one share of the network everywhere: the Checkup reads the running epoch live ----
+     Nov 28, 2026: the Checkup's "Share now" came from its kept file, worked out during epoch 471, while the "Every host"
+     table beside it read epoch 472: one host showed 4.8% in one and 15.9% in the other. */
+  const epochNode = (epochId, list) => node("epoch" + epochId, (url) => (/excluded_participants/.test(url) ? { status: 200, body: { items: [] } }
+    : /current_epoch_group_data/.test(url) ? { status: 200, body: { epoch_group_data: { validation_weights: [] } } }
+    : { status: 200, body: { active_participants: { epoch_id: epochId, participants: list.map(([index, weight]) => ({ index, weight: String(weight), models: [] })) } } }));
+  const keptHost = (shareThen, live, more = {}) => ({ share: shareThen, fullDay: shareThen * 1000, weight: shareThen * 100, epochs: 30, made: 100, lost: 0, confirmCut: 0, feesPaid: 0, worth: 100, zero: [], moves: [], live, ...more });
+  const keptFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gnot-kept-checkup-")), "checkup.json");
+  fs.writeFileSync(keptFile, JSON.stringify({ v: 2, asOf: new Date().toISOString(), epoch: 471, mintedNow: 1000, window: { from: 440, to: 469, epochs: 30 }, net: {}, epochs: {}, gone: [],
+    hosts: { [ME]: keptHost(0.3, { requests: 500, missed: 500, confirmation: 1, leftOut: "" }, { made: 80, lost: 20, zero: [455] }), [B]: keptHost(0.7, { requests: 1000, missed: 0, confirmation: 1, leftOut: "" }, { made: 95, confirmCut: 5 }) } }));
+  process.env.GNOT_CHECKUP_FILE = keptFile;
+  const e472 = await epochNode(472, [[ME, 60], [C, 40]]);
+  const n472 = await M.checkupNetwork([e472.url], { named: true });
+  const mine = n472.hosts.find((h) => h.address === ME), left = n472.hosts.find((h) => h.address === B);
+  check("the Checkup says which epoch is running, and that its kept file is from an earlier one", [n472.epoch, n472.fileEpoch, n472.behind], [472, 471, true]);
+  check("a host's share is this epoch's, read live: not the kept file's", mine.share, near(0.6));
+  check("…and what is at stake follows it", mine.fullDay, near(600));
+  check("a host that is not in the running epoch has no share now", left.share, null);
+  check("an earlier epoch's 'so far' is never shown as this epoch's", [mine.now, left.now], [null, null]);
+  check("the hosts stand in the order of this epoch's shares", n472.hosts.map((h) => h.address), [ME, B]);
+  const e471 = await epochNode(471, [[ME, 30], [B, 70]]);
+  const n471 = await M.checkupNetwork([e471.url], { named: true });
+  check("worked out in the running epoch: not behind, and its 'so far' shows", [n471.behind, n471.hosts.find((h) => h.address === ME).now.level], [false, 2]);
+  check("…with the same live shares", n471.hosts.map((h) => [h.address, Number(h.share.toFixed(3))]), [[B, 0.7], [ME, 0.3]]);
+  check("with the network out of reach, the kept shares stand in", (await M.checkupNetwork(null, { named: true })).hosts.map((h) => h.share), [0.7, 0.3]);
+
+  /* Every host, WITHOUT ITS NAME: what any screen is handed. A row says which part of the hosts it is by size and
+     what it missed, the most missed first; nothing in it says whose it is, unless it is the asker's own node. */
+  const plain = await M.checkupNetwork(null);
+  check("asked the usual way, the list names no host: not one address in it", [JSON.stringify(plain).includes("gonka1"), "hosts" in plain, "gone" in plain, "versions" in plain], [false, false, false, false]);
+  check("each row: its part by size, what it missed, of its worth, and nothing else", plain.rows, [
+    { band: "rest", epochs: 30, zero: 1, missed: 20, part: 0.2, lostPart: 0.2, cutPart: 0 },
+    { band: "top50all", epochs: 30, zero: 0, missed: 5, part: 0.05, lostPart: 0, cutPart: 0.05 }]);
+  check("the most missed stands first, whatever the host's size", plain.rows.map((r) => r.missed), [20, 5]);
+  check("how many hosts each part holds is said", [plain.bands, plain.hostsListed], [{ rest: 1, top50all: 1 }, 2]);
+  const withMine = await M.checkupNetwork(null, { mine: [ME] });
+  check("the asker's own node carries its address, and only that one", [withMine.rows.map((r) => r.mine || null), JSON.stringify(withMine).includes(B)], [[ME, null], false]);
+  check("a node that is not the asker's is never marked, whatever is handed in", (await M.checkupNetwork(null, { mine: "gonka1nobody" })).rows.some((r) => r.mine), false);
+  const partsOf = (n) => Array.from({ length: n }, (_, i) => M.sizeBand(i, n)).reduce((a, k) => { a[k] = (a[k] || 0) + 1; return a; }, {});
+  check("21 hosts: the top 10% are three, the next 15% three, the next 25% five, the smaller half ten", partsOf(21), { top10: 3, top25: 3, top50: 5, rest: 10 });
+  check("fewer hosts, wider parts", [partsOf(20), partsOf(12), partsOf(8)], [{ top25all: 5, top50: 5, rest: 10 }, { top25all: 3, top50: 3, rest: 6 }, { top50all: 4, rest: 4 }]);
+  check("no part ever points at one host or two (from six hosts up)", Array.from({ length: 295 }, (_, i) => i + 6).filter((n) => Object.values(partsOf(n)).some((k) => k < 3)), []);
+  check("the largest host is always in the first part, the smallest in the last", [M.sizeBand(0, 21), M.sizeBand(20, 21), M.sizeBand(0, 100), M.sizeBand(9, 100), M.sizeBand(10, 100), M.sizeBand(99, 100)], ["top10", "rest", "top10", "top10", "top25", "rest"]);
+  delete process.env.GNOT_CHECKUP_FILE;
+  e472.close(); e471.close();
 
   console.log(failed ? `\n${failed} FAILED` : "\nall good");
   process.exit(failed ? 1 : 0);

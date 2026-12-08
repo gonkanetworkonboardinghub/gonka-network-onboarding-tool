@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, screen, Tray, Menu, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, screen, Tray, Menu, nativeImage, safeStorage } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -494,6 +494,8 @@ ipcMain.handle("net:chainHeight", wrap(async ({ seed }) => netdata.chainHeight(s
 // Nothing here needs a key or a server; the seed is remembered for a while so
 // every refresh does not start by looking for one again.
 const monitorDir = () => path.join(app.getPath("userData"), "monitor");
+// The Checkup is worked out on this computer and kept here (src/services/checkup-build.js).
+monitor.setCheckupDir(path.join(app.getPath("userData"), "checkup"));
 // Gonka's public nodes do not all answer the same questions, so the tool is
 // given every one of them, the one that answers first in front.
 let monitorSeed = { url: null, at: 0 };
@@ -503,6 +505,37 @@ async function seedForMonitor() {
 }
 ipcMain.handle("monitor:network", wrap(async () => monitor.network(await seedForMonitor())));
 ipcMain.handle("monitor:networkOverview", wrap(async () => monitor.networkOverview(await seedForMonitor())));
+// Every host without its name; only the nodes that are this person's own carry their address (yoursBy, below).
+ipcMain.handle("monitor:checkupNetwork", wrap(async () => monitor.checkupNetwork(await seedForMonitor(),
+  { mine: [...new Set([...keys.keyringAddresses(), ...monitor.loadNodes(monitorDir()).map((n) => n.address)])].filter((a) => yoursBy(a)) })));
+ipcMain.handle("monitor:checkupState", wrap(async () => monitor.checkupState()));
+// The Checkup was looked at: counted at most once a day, with nothing about which node (src/services/usage.js).
+ipcMain.handle("usage:checkup", wrap(async () => usage.checkup().catch(() => ({ sent: false }))));
+/*
+ * The Checkup's one-page report, saved as a PDF (renderer/checkup.js chkShowReport). The window is showing the sheet
+ * and its print styles leave only the sheet, so what is saved is what the person sees. A normal Save window asks
+ * where; nothing is written anywhere else. Open and Show in folder only ever act on the file saved last.
+ */
+let reportSaved = "";
+ipcMain.handle("report:savePdf", wrap(async ({ name, title }) => {
+  if (!win || win.isDestroyed()) throw new Error("no window");
+  const base = String(name || "GNOT report").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "GNOT report";
+  const dir = reportSaved ? path.dirname(reportSaved) : app.getPath("documents");
+  const pick = await dialog.showSaveDialog(win, { title: String(title || "Save as PDF").slice(0, 80), defaultPath: path.join(dir, base + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  if (pick.canceled || !pick.filePath) return { saved: false };
+  const file = /\.pdf$/i.test(pick.filePath) ? pick.filePath : pick.filePath + ".pdf";
+  // One page: the sheet is laid out as on the screen (about 860 px wide), so it is printed a little smaller, and smaller still if it would spill onto a second page.
+  let data = null;
+  for (const scale of [0.8, 0.72, 0.64, 0.56]) {
+    data = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: "A4", scale });
+    if ((data.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length <= 1) break;
+  }
+  fs.writeFileSync(file, data);
+  reportSaved = file;
+  return { saved: true, path: file, name: path.basename(file) };
+}));
+ipcMain.handle("report:open", wrap(async () => { if (!reportSaved || !fs.existsSync(reportSaved)) return false; const err = await shell.openPath(reportSaved); return !err; }));
+ipcMain.handle("report:reveal", wrap(async () => { if (!reportSaved || !fs.existsSync(reportSaved)) return false; shell.showItemInFolder(reportSaved); return true; }));
 ipcMain.handle("monitor:hardwareSetups", wrap(async () => monitor.hardwareSetups()));
 ipcMain.handle("monitor:typicalFees", wrap(async () => monitor.typicalFees()));
 ipcMain.handle("monitor:modelChoices", wrap(async () => monitor.modelChoices(await seedForMonitor())));
@@ -514,13 +547,95 @@ ipcMain.handle("keys:setModelChoices", wrap(async (a) => keys.setModelChoices(a,
 // Whether each host's public address answers (monitor.answers), in the order asked.
 ipcMain.handle("monitor:answers", wrap(async ({ urls }) =>
   Promise.all((Array.isArray(urls) ? urls : []).slice(0, 300).map((u) => monitor.answers(u)))));
-ipcMain.handle("monitor:overview", wrap(async ({ address, epochs }) => {
+/*
+ * Whose node (src/services/proof.js). A node's own Checkup & Optimizer is for whoever runs it: the node whose wallet
+ * is on this computer, or one whose operator signed GNOT's sentence with the node's key and pasted the line here.
+ * Any other node gets what every followed node gets. The signed line is kept with the followed node; only this
+ * process writes it, after checking it against the keys the chain holds, and the window is never taken at its word.
+ */
+const proof = require("./src/services/proof");
+const proofGone = new Set();          // nodes whose kept line no longer stands (the node took its permissions from that key)
+const proofLooked = new Map();        // when each kept line was last held against the chain
+function yoursBy(address) {
+  if (keys.keyringAddresses().includes(address)) return "wallet";
+  return proofGone.has(address) ? "" : proof.yours(address, { nodes: monitor.loadNodes(monitorDir()) });
+}
+/** A line signed by a server's key: once a day, quietly, is that key still one the node works with? */
+async function proofLook(address) {
+  if (Date.now() - (proofLooked.get(address) || 0) < 24 * 3600 * 1000) return;
+  proofLooked.set(address, Date.now());
+  try {
+    const nodes = monitor.loadNodes(monitorDir()), n = nodes.find((x) => x.address === address);
+    if (!n || !n.proof || n.proof.by !== "server") return;
+    const now = await proof.keysFor(await seedForMonitor(), address);
+    if (proof.stands(n.proof, now)) return;
+    proofGone.add(address);
+    delete n.proof;
+    monitor.saveNodes(monitorDir(), nodes);
+  } catch (_) { proofLooked.delete(address); /* the network could not be read: asked again next time */ }
+}
+/** The list the window hands back, with the lines this process keeps: none is added, changed or dropped by the window. */
+function withProofs(nodes) {
+  const kept = new Map(monitor.loadNodes(monitorDir()).filter((n) => n.proof && proof.stands(n.proof)).map((n) => [n.address, n.proof]));
+  return (Array.isArray(nodes) ? nodes : []).map((n) => {
+    if (!n || typeof n !== "object") return n;
+    const { proof: _handed, ...rest } = n;
+    const mine = proofGone.has(n.address) ? null : kept.get(n.address) || null;
+    return mine ? { ...rest, proof: mine } : rest;
+  });
+}
+ipcMain.handle("monitor:overview", wrap(async ({ address, epochs, start }) => {
   if (!monitor.looksLikeAddress(address)) throw new Error("That is not a Gonka address.");
-  return monitor.overview(await seedForMonitor(), String(address).trim(),
-    { epochs: Math.min(180, Math.max(7, Number(epochs) || 30)) });
+  // `start`: the day this computer's user began changing things on the node (kept by the screen), for "before and after"
+  const from = start && typeof start === "object" && Number(start.epoch) > 0 && start.base && typeof start.base === "object" ? { epoch: Number(start.epoch), base: start.base, rows: Array.isArray(start.rows) ? start.rows.slice(-400) : [] } : null;
+  const a = String(address).trim(), by = yoursBy(a);
+  const view = await monitor.overview(await seedForMonitor(), a,
+    { epochs: Math.min(180, Math.max(7, Number(epochs) || 30)), start: from, own: !!by });
+  view.yours = by;                    // "wallet" | "line" | "": the screen offers the sentence to sign when it is ""
+  if (by === "line") proofLook(a);
+  return view;
 }));
 ipcMain.handle("monitor:nodes", wrap(async () => monitor.loadNodes(monitorDir())));
-ipcMain.handle("monitor:saveNodes", wrap(async ({ nodes }) => monitor.saveNodes(monitorDir(), nodes)));
+ipcMain.handle("monitor:saveNodes", wrap(async ({ nodes }) => monitor.saveNodes(monitorDir(), withProofs(nodes))));
+// The sentence to sign for a node, with the code this computer made for it (kept by the screen until the line comes).
+ipcMain.handle("proof:begin", wrap(async ({ address, code }) => {
+  const a = String(address || "").trim();
+  if (!proof.isAddress(a)) throw new Error("That is not a Gonka address.");
+  const c = proof.isCode(code) ? code : proof.newCode();
+  return { code: c, sentence: proof.sentence(a, c), commands: proof.commands(a, c) };
+}));
+// What was pasted, held against the keys the chain has for the node. Accepted: the line is kept and the node followed.
+ipcMain.handle("proof:check", wrap(async ({ address, code, pasted }) => {
+  const a = String(address || "").trim();
+  if (!proof.isAddress(a) || !proof.isCode(code)) throw new Error("That is not a Gonka address.");
+  const text = String(pasted || "").slice(0, 20000);
+  if (!proof.signaturesIn(text).length) return { ok: false, why: "nothing" };
+  const now = await proof.keysFor(await seedForMonitor(), a);
+  const r = proof.check({ address: a, code, pasted: text, keys: now });
+  if (!r.ok) return { ok: false, why: r.why };
+  const nodes = monitor.loadNodes(monitorDir());
+  let n = nodes.find((x) => x.address === a);
+  if (!n) { n = { address: a, name: "" }; nodes.unshift(n); }
+  n.proof = proof.record(a, code, r, now);
+  proofGone.delete(a);
+  proofLooked.set(a, Date.now());
+  return { ok: true, by: r.by, nodes: monitor.saveNodes(monitorDir(), nodes) };
+}));
+// Warnings to the phone, through the person's own Telegram bot or Discord/Slack channel (src/services/phone.js).
+// The key or link is sealed by the operating system and stays in this process: the window is only ever told the
+// bot's name and whether it is ready, and hands over the text to send.
+const phoneBox = () => require("./src/services/phone").make(path.join(app.getPath("userData"), "phone.json"), {
+  can: () => { try { return safeStorage.isEncryptionAvailable(); } catch (_) { return false; } },
+  shut: (text) => safeStorage.encryptString(text).toString("base64"),
+  open: (text) => safeStorage.decryptString(Buffer.from(text, "base64"))
+});
+ipcMain.handle("phone:status", wrap(async () => phoneBox().status()));
+ipcMain.handle("phone:telegram", wrap(async ({ key }) => phoneBox().useTelegram(key)));
+ipcMain.handle("phone:findChat", wrap(async () => phoneBox().findChat()));
+ipcMain.handle("phone:link", wrap(async ({ link, hello }) => phoneBox().useLink(link, String(hello || "").slice(0, 500))));
+ipcMain.handle("phone:send", wrap(async ({ text }) => phoneBox().send(String(text || "").slice(0, 20000))));
+ipcMain.handle("phone:paid", wrap(async ({ on }) => phoneBox().setPaid(on)));
+ipcMain.handle("phone:off", wrap(async () => phoneBox().off()));
 ipcMain.handle("monitor:proposals", wrap(async () => monitor.proposals(await seedForMonitor())));
 // The votes cast from this computer: the chain forgets a vote once voting ends.
 ipcMain.handle("monitor:myVotes", wrap(async () => monitor.loadVotes(monitorDir())));
@@ -615,6 +730,13 @@ ipcMain.handle("mine:run", wrap(async ({ command }) => {
   const r = await termCommand(d, mineCwd, command);
   mineCwd = r.cwd;
   return r;
+}));
+// What the connected server shows for the minutes around a re-measurement (src/services/machinelog.js): read-only.
+// The sentences go to the window with marks where a time belongs, and the window writes those in its own language.
+ipcMain.handle("mine:minute", wrap(async ({ at, machines }) => {
+  const L = require("./src/services/machinelog");
+  const r = await L.look(needMine(), { at, machines: (Array.isArray(machines) ? machines : []).map(String).slice(0, 40) });
+  return { ...r, said: L.describe(r, { when: (s) => `@@w${Math.round(s)}@@`, span: (s) => `@@s${Math.round(s)}@@` }) };
 }));
 ipcMain.handle("mine:vote", wrap(async (a) => keys.vote({ ...a, seedApiUrl: (await seedForMonitor())[0] })));
 ipcMain.handle("mine:shutdownStatus", wrap(async ({ address }) => {

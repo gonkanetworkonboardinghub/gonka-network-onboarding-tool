@@ -21,8 +21,8 @@ named under each part.
 - **Your server password and your SSH key's passphrase.** They are used to
   connect and never saved, on your computer or anywhere else.
 - **Anything about you.** The only thing the app reports is that it was
-  opened: a random number made for that computer, the app's version, and
-  whether it is Windows or Mac (see the README).
+  opened: a random number made for that computer, nothing else (see the
+  README).
 
 ## 1. Health check: reads only
 

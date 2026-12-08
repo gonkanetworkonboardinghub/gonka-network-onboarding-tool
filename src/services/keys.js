@@ -341,6 +341,19 @@ async function depositCollateral({ keyName, passphrase, amountNgonka, seedApiUrl
   return { ok: true, txhash: r.txhash, output: `txhash: ${r.txhash}\ncode: 0` };
 }
 
+/** Ask the network for collateral back, signed LOCALLY with the cold key. It arrives after the network's waiting time. */
+async function withdrawCollateral({ keyName, passphrase, amountNgonka, seedApiUrl, chainId }, onData) {
+  const amount = String(amountNgonka).replace(/[^\d]/g, "");
+  if (!amount || amount === "0") throw new Error("Enter an amount to take back.");
+  const key = unlock(keyName, passphrase);
+  const msg = wallet.Msg.withdrawCollateral(key.address, { denom: wallet.DENOM, amount });
+  const r = await wallet.signAndBroadcast({
+    seed: seedBase(seedApiUrl), chainId, priv: key.priv, messages: [msg],
+    gasAdjustment: 2.0, gasPrice: K.get().gasPriceNgonka, memo: GNOT_MEMO, onData, requireInclusion: false
+  });
+  return { ok: true, txhash: r.txhash, output: `txhash: ${r.txhash}\ncode: 0` };
+}
+
 /**
  * Bring a node's wallet onto this computer from its 24 words, for Monitor/Vote.
  * The words are checked against the node FIRST: nothing is saved unless they
@@ -526,7 +539,7 @@ function sshKeySave(text) {
 
 module.exports = {
   ensureCli, listKeys, createKey, importKey, showKey,
-  grantMlOps, manualRegister, depositCollateral, vote, setModelChoices, importForNode, accountSequence,
+  grantMlOps, manualRegister, depositCollateral, withdrawCollateral, vote, setModelChoices, importForNode, accountSequence,
   keyringDir, sshKeygen, sshKeyInfo, sshKeySave, keyringKeyNames, keyringAddresses, resetKeyring,
   _internal: { tidyPrivateKey }
 };

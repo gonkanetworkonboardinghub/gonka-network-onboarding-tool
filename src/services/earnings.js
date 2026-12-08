@@ -102,30 +102,44 @@ async function chainFacts(seed) {
   // refused or failed question is asked again of the next public node, after
   // a pause; only "not found" is an answer.
   const nodes = [base, ...K.get().seedNodes.map((s) => String(s).replace(/\/+$/, "")).filter((s) => s !== base)];
-  const api = async (p, height) => {
+  let refused = false;          // a node has refused a question during this reading: from then on, one question at a time
+  const api = async (p, height, first = 0) => {
     let last = null;
     for (let i = 0; i < nodes.length * 2; i++) {
-      try { return await getJson(nodes[i % nodes.length] + p, 20000, height ? { "x-cosmos-block-height": String(height) } : {}); }
+      try { return await getJson(nodes[(first + i) % nodes.length] + p, 20000, height ? { "x-cosmos-block-height": String(height) } : {}); }
       catch (e) {
         last = e;
         if (/ -> 404$/.test(e.message)) throw e;
+        refused = true;
         await new Promise((r) => setTimeout(r, i + 1 < nodes.length ? 300 : 2000));
       }
     }
     throw last;
   };
 
+  // Questions that do not wait for each other are asked two or three at a time, never more: the reading took seven
+  // seconds one question after another, and a visitor of the website waits for it. (Many at once is what the public
+  // nodes refuse.)
   const head = Number((await api("/chain-rpc/status")).result.sync_info.latest_block_height);
-  const params = (await api("/chain-api/productscience/inference/inference/params")).params;
+  const [paramsAnswer, blockNow, supplyNowAnswer] = await Promise.all([
+    api("/chain-api/productscience/inference/inference/params"),
+    api("/chain-rpc/block"),
+    api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka")
+  ]);
+  const params = paramsAnswer.params;
   const epochLen = Number(params.epoch_params.epoch_length);
+  const [blockPrev, supplyPrevAnswer] = await Promise.all([
+    api("/chain-rpc/block?height=" + (head - epochLen)),
+    api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka", head - epochLen)
+  ]);
 
   // Real elapsed time, not the nominal block count: epochs drift.
-  const tNow = new Date((await api("/chain-rpc/block")).result.block.header.time).getTime();
-  const tPrev = new Date((await api("/chain-rpc/block?height=" + (head - epochLen))).result.block.header.time).getTime();
+  const tNow = new Date(blockNow.result.block.header.time).getTime();
+  const tPrev = new Date(blockPrev.result.block.header.time).getTime();
   const epochHours = (tNow - tPrev) / 3.6e6;
 
-  const supplyNow = BigInt((await api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka")).amount.amount);
-  const supplyPrev = BigInt((await api("/chain-api/cosmos/bank/v1beta1/supply/by_denom?denom=ngonka", head - epochLen)).amount.amount);
+  const supplyNow = BigInt(supplyNowAnswer.amount.amount);
+  const supplyPrev = BigInt(supplyPrevAnswer.amount.amount);
   const mintedGnk = Number(supplyNow - supplyPrev) / 1e9;
 
   // Rewards do not land in one piece: each epoch's award is cut into slices
@@ -136,10 +150,35 @@ async function chainFacts(seed) {
     vestingEpochs = Number(sv.params.reward_vesting_period) || vestingEpochs;
   } catch (_) { /* the tokenomics param above is the same number */ }
 
-  const egd = (await api("/chain-api/productscience/inference/inference/current_epoch_group_data")).epoch_group_data;
+  const [egdAnswer, activeAnswer] = await Promise.all([
+    api("/chain-api/productscience/inference/inference/current_epoch_group_data"),
+    api("/v1/epochs/current/participants")
+  ]);
+  const egd = egdAnswer.epoch_group_data;
   const totalWeight = Number(egd.total_weight);
   const memberWeight = new Map((egd.validation_weights || []).map((m) => [m.member_address, Number(m.weight)]));
-  const active = (await api("/v1/epochs/current/participants")).active_participants;
+  const active = activeAnswer.active_participants;
+
+  // Every paid host's hardware. Asked host by host it was most of the reading's time (26 hosts, one after another).
+  // Now three are asked at a time, each starting at a different public node, and a refused question is still asked
+  // again of the next node after a pause (see `api`). Not more than three: six readings run back to back at four
+  // at a time had the nodes refusing by the fourth (the figures stayed right, the reading got slow again). And the
+  // moment a node refuses anything, the reading goes back to one host after another for the rest of its way. (The chain's list of every host's hardware in one answer is
+  // 5 MB and takes as long to arrive.) What a host answered is kept by its address for the pass below.
+  const paidHosts = (active.participants || []).filter((p) => memberWeight.get(p.index) &&
+    (p.ml_nodes || []).some((g) => (g.ml_nodes || []).some((n) => Number(n.poc_weight || 0) > 0)));
+  const hardwareOf = new Map();
+  let nextHost = 0;
+  await Promise.all(Array.from({ length: Math.min(3, paidHosts.length) }, async (_, lane) => {
+    for (;;) {
+      if (refused && lane > 0) return;       // the nodes are refusing: the first lane goes on alone, one host after another, as before
+      const i = nextHost++;
+      if (i >= paidHosts.length) return;
+      const a = paidHosts[i].index;
+      try { hardwareOf.set(a, { answer: await api("/chain-api/productscience/inference/inference/hardware_nodes/" + a, undefined, lane) }); }
+      catch (e) { hardwareOf.set(a, { error: e }); }
+    }
+  }));
 
   // Per node, not pooled: a few stragglers (a node that joined mid-epoch, or
   // spent part of it failing validation) drag a pooled average well below what
@@ -176,7 +215,9 @@ async function chainFacts(seed) {
 
     let answer = null;
     try {
-      answer = await api("/chain-api/productscience/inference/inference/hardware_nodes/" + p.index);
+      const got = hardwareOf.get(p.index);
+      if (got && got.error) throw got.error;
+      answer = got ? got.answer : await api("/chain-api/productscience/inference/inference/hardware_nodes/" + p.index);
     } catch (e) {
       if (/ -> 404$/.test(e.message)) continue;   // no published hardware: it just isn't counted
       // Not one public node would say: figures without this host would be wrong, so none are given.
@@ -297,8 +338,9 @@ async function typicalShare(facts) {
       .sort((a, b) => b.e - a.e).slice(0, 3);
     const decay = Number(bp.decay_rate && bp.decay_rate.value) * Math.pow(10, Number(bp.decay_rate && bp.decay_rate.exponent));
     const ratios = [], epochs = [];
-    for (const ep of done) {
-      const g = await facts.api(`/chain-api/productscience/inference/inference/epoch_group_data/${ep.e}`);
+    const groups = await Promise.all(done.map((ep) => facts.api(`/chain-api/productscience/inference/inference/epoch_group_data/${ep.e}`)));
+    for (const [k, ep] of done.entries()) {
+      const g = groups[k];
       const vws = (g && g.epoch_group_data && g.epoch_group_data.validation_weights) || [];
       const all = vws.reduce((a, v) => a + Math.max(0, Number(v.weight) || 0), 0);
       const minted = Number(bp.initial_epoch_reward) / 1e9 * Math.exp(decay * (ep.e - Number(bp.genesis_epoch)));
@@ -535,5 +577,5 @@ async function estimate(seed, { force = false } = {}) {
 }
 
 module.exports = { estimate, gnkPrice };
-// For the website's function (scripts/build-website-rentals.js): the same price code.
-module.exports._parts = { getJson, gnkPrice };
+// For the website's own function: the same price code.
+module.exports._parts = { getJson, gnkPrice, chainFacts };

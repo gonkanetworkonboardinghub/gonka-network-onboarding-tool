@@ -123,6 +123,14 @@ const overridable = {
   // What each host paid in network fees over about the last epoch, by size
   // (scripts/fees-snapshot.js), for Host Setup's fee card.
   feesUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/fees.json",
+  // Every host's Checkup: what it made, what it missed and to what, and what
+  // it can do today, for a node's page in Gonka Host Monitor. The app works it
+  // out on the computer it runs on, from public data
+  // (src/services/checkup-build.js); checkupLocal: false in the published
+  // manifest switches that off for every copy. checkupUrl, when set, names a
+  // ready-made file to read instead; it is empty, and nothing is published.
+  checkupLocal: true,
+  checkupUrl: "",
 
   // API paths (relative to a node base URL)
   api: {
@@ -324,6 +332,15 @@ const overridable = {
   // browser wallet of its own, often did not pay at all, and a node needs more
   // than that for its fees anyway.)
   setupNgonka: 10000000,
+
+  // How long a setup took when one was timed from start to finish, said next to "two to three hours before a Proof of
+  // Compute" so a person can judge a short window for themselves. A measurement, not a promise: a slower download or a
+  // server that needs more fixing takes longer. The published manifest can replace it when a newer one is timed.
+  setupTook: "For comparison, measured on Nov 29, 2026: on a rented 2x H200 server a setup took 1 h 37 min from the server's address to a node that was ready. The chain node catching up with the network was the longest part (about an hour).",
+
+  // What the first day of a node really took out of a wallet, the same day: registering, the permissions, three
+  // choices for the models it does not run and its first Proof of Compute. Said beside the fee figures.
+  firstDayCostGnk: 0.0095,
 
   // Where the app says it was opened (src/services/usage.js), which is how the
   // website's Impact page counts computers. Empty means nothing is ever sent;

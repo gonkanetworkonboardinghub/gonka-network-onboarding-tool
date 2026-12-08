@@ -633,6 +633,7 @@ const TIPS = {
   invalid: "Answers other hosts checked and found wrong. Wrong answers cost a host its reward and can cost part of its collateral.",
   share: "This host's weight as a part of all the weight in the epoch: the share of the epoch's reward it is paid.",
   lastEpochPaid: "What the host was paid for the last finished epoch.",
+  requestsMissed: "The share of its requests this host did not answer in the last finished epoch. Over about 10%, an epoch can pay a host nothing.",
   missedShare: "Answers the host missed in the last finished epoch, per AI session it served, as the chain recorded them when its sessions closed. Hosts that miss many more than others are paid less.",
   sessions: "The AI sessions this node served in that epoch. Users' AI requests reach hosts through these sessions, each shared by a few hosts.",
   dsMissed: "Answers this node did not give in time, per session it served, as the chain recorded them when its sessions closed. A host that misses many more than others is paid less, or nothing, for the epoch.",
@@ -1063,7 +1064,8 @@ RENDER.welcome = () => {
         </ul>
         <details class="more"><summary>${esc(t("What it does share"))}</summary><div class="more-body">
           <p>${t("One thing it does add: the transactions your wallet signs here carry a public note, <b>Set up with GNOT</b>, so anyone can count the nodes this app has helped bring into the network. The note says nothing about you.")}</p>
-          <p>${esc(t("And when the app opens, it tells our website so — a random number for this computer, the app's version and whether it is Windows or Mac, nothing else — so we can count exactly how many computers use it, instead of guessing from downloads."))}</p>
+          <p>${esc(t("And when the app opens, it tells our website so — a random number for this computer, nothing else — so we can count exactly how many computers use it, instead of guessing from downloads."))}</p>
+          <p>${esc(t("The same short note goes, at most once a day, when you open the Checkup & Optimizer. It never says which node you looked at or what the Checkup & Optimizer showed."))}</p>
         </div></details>
         <div class="check-links">${esc(t("Check it yourself:"))}
           ${link(S.K.docs.sourceCode, t("Source code"))} ·
@@ -3989,6 +3991,11 @@ function setLanguage(id) {
   renderRail();
   RENDER[STEPS[S.step].id]();   // re-render the current step in the new language, state intact
   if (document.body.classList.contains("on-home")) renderHome();
+  // Monitor/Vote, the bell and an open "Mine it or buy it?" are redrawn in the new language too.
+  if (document.body.classList.contains("on-monitor") && typeof monRenderTop === "function") { monRenderTop(); monRenderMain(); monRenderEpoch(); }
+  if (typeof paintBell === "function") paintBell();
+  if ($("#sheet") && $("#earn-body") && $("#sheet-x")) { $("#sheet-x").click(); openEarnings(); }
+  paintLook();
 }
 
 function setTheme(value) {
@@ -3996,7 +4003,37 @@ function setTheme(value) {
   $("#theme-pick").value = value;
   const h = $("#home-theme");
   if (h) h.value = value;
+  const l = $("#look-theme");
+  if (l) l.value = value;
 }
+
+/* ---- Language and colors, on every screen -------------------------------
+   One small button at the top right of every screen (beside the bell, when
+   there is one): the same two choices the home screen and Host Setup's
+   sidebar offer, so nobody has to go back to find them. */
+const LOOK = { open: false };
+const LOOK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.300 6.500-3.900 9c-2.600-2.500-3.900-5.500-3.900-9s1.300-6.500 3.900-9z"/></svg>`;
+function paintLook() {
+  let el = document.getElementById("gnot-look");
+  if (!el) { el = document.createElement("div"); el.id = "gnot-look"; document.body.appendChild(el); el.onclick = (e) => e.stopPropagation(); }
+  const label = t("Language and colors");
+  el.innerHTML = `
+    <button type="button" class="look-btn" id="look-btn" aria-expanded="${LOOK.open}" aria-label="${esc(label)}" title="${esc(label)}">${LOOK_ICON}<span>${esc(String(window.I18N.lang() || "en").toUpperCase())}</span></button>
+    ${LOOK.open ? `
+    <div class="look-panel" role="dialog" aria-label="${esc(label)}">
+      <label><span>${esc(t("Language"))}</span><select id="look-lang">${languageOptions()}</select></label>
+      <label><span>${esc(t("Colors"))}</span><select id="look-theme">${$("#theme-pick").innerHTML}</select></label>
+    </div>` : ""}`;
+  $("#look-btn").onclick = () => { LOOK.open = !LOOK.open; paintLook(); };
+  if (LOOK.open) {
+    $("#look-lang").onchange = (e) => setLanguage(e.target.value);
+    const lt = $("#look-theme");
+    lt.value = THEME.get();
+    lt.onchange = () => setTheme(lt.value);
+  }
+}
+document.addEventListener("click", () => { if (LOOK.open) { LOOK.open = false; paintLook(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && LOOK.open) { LOOK.open = false; paintLook(); } });
 
 /* ---- What a rig mines --------------------------------------------------
    A strip on the home screen, and a panel with every deployable rig, what it
@@ -4725,6 +4762,7 @@ function showHostSetup() {
 
   applyChrome();
   renderRail();
+  paintLook();
   await repairSession();
   let fresh = false;
   try { fresh = sessionStorage.getItem(FRESH_SETUP_KEY) === "1"; sessionStorage.removeItem(FRESH_SETUP_KEY); } catch (_) {}

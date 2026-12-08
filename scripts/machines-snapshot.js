@@ -58,54 +58,8 @@ const path = require("path");
 const GAP_MS = 800;              // one question every 0.8 s: a pace the nodes accept for ever
 const INF = "/chain-api/productscience/inference/inference";
 
-/**
- * One reading folded into an epoch's file. `prev` is that epoch's file as it
- * stands (or null), `reading` is { epoch, at, hosts: { address: { w, live, machines: [...] } } }.
- * A reading of another epoch is never mixed in: it starts that epoch's file.
- */
-function merge(prev, reading) {
-  const file = prev && Number(prev.epoch) === Number(reading.epoch) ? prev : { epoch: Number(reading.epoch), readings: 0, times: [], hosts: {} };
-  const n = file.readings;                       // this reading's number, from 0
-  file.readings = n + 1;
-  file.times.push(reading.at);
-  for (const [address, h] of Object.entries(reading.hosts || {})) {
-    const host = (file.hosts[address] = file.hosts[address] || { w: 0, live: [], m: {} });
-    host.w = h.w;
-    if (h.live) host.live.push([n, h.live.requests, h.live.missed, h.live.confirmation]);
-    for (const x of h.machines || []) {
-      const m = (host.m[x.id] = host.m[x.id] || { model: "", hw: "", gpus: 0, v: "", w: 0, seen: 0, st: {}, last: "" });
-      // what a machine is can change inside an epoch (a new version, another model): the newest reading stands
-      m.model = x.model || m.model; m.hw = x.hw || m.hw; m.gpus = x.gpus || m.gpus; m.v = x.v || m.v;
-      m.w = Math.max(m.w, x.w || 0);             // proved once, at the epoch's Proof of Compute
-      m.seen++;
-      const s = x.status || "none";
-      m.st[s] = (m.st[s] || 0) + 1;
-      m.last = s;
-    }
-  }
-  foldAgain(file, reading.again);
-  return file;
-}
-
-/**
- * Re-measurements folded into an epoch's file: [{ h, n, at, raw, kept }].
- * What machines proved in a finished one never changes, so it is written once;
- * the machines kept serving are added when they were not caught the first time.
- * Returns how many were new.
- */
-function foldAgain(file, again) {
-  let added = 0;
-  for (const ev of again || []) {
-    file.again = file.again || {};
-    const key = String(ev.h);
-    if (!file.again[key]) { file.again[key] = { n: ev.n, at: ev.at || null, raw: ev.raw || {}, kept: ev.kept || null }; added++; }
-    else {
-      if (!file.again[key].kept && ev.kept) file.again[key].kept = ev.kept;
-      if (!file.again[key].at && ev.at) file.again[key].at = ev.at;
-    }
-  }
-  return added;
-}
+// How a reading is folded into an epoch's file is kept in one place, for everything that writes these records down.
+const { merge, foldAgain } = require("../src/services/records");
 
 /** The index: which epochs are kept, and when the newest reading was taken. */
 function indexOf(folder, epoch, at) {
