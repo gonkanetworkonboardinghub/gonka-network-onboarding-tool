@@ -9,6 +9,8 @@
 #            it: the app must come back as The Gonka Network Onboarding Tool
 #            with shortcuts renamed and user data (wallets, progress) intact.
 #            Then install.ps1 is run the way people run it.
+#   skill    The Gonka Host Skill folder, zipped: its program passes its
+#            checks, and a fresh unzip starts both ways (./gnot and node).
 #
 # Triggered by scripts/release.js pushing a v<version> tag (or by hand from
 # the Actions tab). release.js downloads the "mac-build" and "windows-build"
@@ -19,6 +21,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "What to build when started by hand"
+        type: choice
+        default: all
+        options: [all, skill]
 
 # Every file this workflow builds is also signed by GitHub as having been built
 # here, from this commit ("build provenance"). Anyone can check a download:
@@ -40,6 +48,7 @@ env:
 jobs:
   mac:
     # macOS 14 runners retire on 2 November 2026 (brownouts before that).
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only != 'skill' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -194,6 +203,7 @@ jobs:
           retention-days: 14
 
   windows:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only != 'skill' }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -325,4 +335,62 @@ jobs:
         with:
           name: windows-checks
           path: ci/*.log
+          retention-days: 14
+
+  # The Gonka Host Skill, by GNOT: the folder a person hands to their own AI.
+  # It is put together here, on Linux, so that its launcher keeps the mark that
+  # lets Mac and Linux run it (a zip made on Windows loses it), and it is signed
+  # as built here, from this commit, like the app's own files. This machine is
+  # never counted: the folder's program sends nothing in an automated run.
+  skill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: The folder's program passes its checks
+        run: node scripts/check-folder.js
+
+      - name: Put the folder together and zip it
+        run: |
+          node scripts/build-folder.js "dist/skill/Gonka Host Skill"
+          test -x "dist/skill/Gonka Host Skill/gnot"
+          test ! -e "dist/skill/Gonka Host Skill/my-node"
+          cd dist/skill
+          zip -r -X -q ../Gonka-Host-Skill.zip "Gonka Host Skill"
+          ls -l ../Gonka-Host-Skill.zip
+
+      - name: A fresh unzip runs, both ways of starting it
+        run: |
+          mkdir -p "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP/try"
+          unzip -q "$GITHUB_WORKSPACE/dist/Gonka-Host-Skill.zip"
+          cd "Gonka Host Skill"
+          export GNOT_HOME="$RUNNER_TEMP/try/home" GNOT_DATA="$RUNNER_TEMP/try/data"
+          test -x gnot
+          ./gnot --help > "$RUNNER_TEMP/try/help-launcher.txt"
+          node program/gnot.js --help > "$RUNNER_TEMP/try/help-node.txt"
+          cmp "$RUNNER_TEMP/try/help-launcher.txt" "$RUNNER_TEMP/try/help-node.txt"
+          grep -q "Gonka Host Skill $(node -p "require('$GITHUB_WORKSPACE/package.json').version")" "$RUNNER_TEMP/try/help-node.txt"
+          for f in START-HERE.md AGENTS.md CLAUDE.md GONKA.md SAFETY.md program/LICENSE; do test -s "$f"; done
+
+      - name: Sign the zip as built here, from this commit
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/Gonka-Host-Skill.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-build
+          path: |
+            dist/Gonka-Host-Skill.zip
+            dist/skill/folder-files.json
+          if-no-files-found: error
           retention-days: 14
