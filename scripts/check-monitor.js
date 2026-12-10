@@ -322,18 +322,19 @@ const row = (address, rewarded, requests, missed, validated, invalidated, claime
   const plain = await M.checkupNetwork(null);
   check("asked the usual way, the list names no host: not one address in it", [JSON.stringify(plain).includes("gonka1"), "hosts" in plain, "gone" in plain, "versions" in plain], [false, false, false, false]);
   check("each row: its part by size, what it missed, of its worth, and nothing else", plain.rows, [
-    { band: "rest", epochs: 30, zero: 1, missed: 20, part: 0.2, lostPart: 0.2, cutPart: 0 },
-    { band: "top50all", epochs: 30, zero: 0, missed: 5, part: 0.05, lostPart: 0, cutPart: 0.05 }]);
+    { band: "h2", epochs: 30, zero: 1, missed: 20, part: 0.2, lostPart: 0.2, cutPart: 0 },
+    { band: "h1", epochs: 30, zero: 0, missed: 5, part: 0.05, lostPart: 0, cutPart: 0.05 }]);
   check("the most missed stands first, whatever the host's size", plain.rows.map((r) => r.missed), [20, 5]);
-  check("how many hosts each part holds is said", [plain.bands, plain.hostsListed], [{ rest: 1, top50all: 1 }, 2]);
+  check("how many hosts each part holds is said", [plain.bands, plain.hostsListed], [{ h2: 1, h1: 1 }, 2]);
   const withMine = await M.checkupNetwork(null, { mine: [ME] });
   check("the asker's own node carries its address, and only that one", [withMine.rows.map((r) => r.mine || null), JSON.stringify(withMine).includes(B)], [[ME, null], false]);
   check("a node that is not the asker's is never marked, whatever is handed in", (await M.checkupNetwork(null, { mine: "gonka1nobody" })).rows.some((r) => r.mine), false);
   const partsOf = (n) => Array.from({ length: n }, (_, i) => M.sizeBand(i, n)).reduce((a, k) => { a[k] = (a[k] || 0) + 1; return a; }, {});
-  check("21 hosts: the top 10% are three, the next 15% three, the next 25% five, the smaller half ten", partsOf(21), { top10: 3, top25: 3, top50: 5, rest: 10 });
-  check("fewer hosts, wider parts", [partsOf(20), partsOf(12), partsOf(8)], [{ top25all: 5, top50: 5, rest: 10 }, { top25all: 3, top50: 3, rest: 6 }, { top50all: 4, rest: 4 }]);
+  check("always four equal parts: 20 hosts are five, five, five and five; 21 are six, five, five and five", [partsOf(20), partsOf(21), partsOf(100)], [{ q1: 5, q2: 5, q3: 5, q4: 5 }, { q1: 6, q2: 5, q3: 5, q4: 5 }, { q1: 25, q2: 25, q3: 25, q4: 25 }]);
+  check("under twelve hosts, two halves", [partsOf(12), partsOf(11), partsOf(8)], [{ q1: 3, q2: 3, q3: 3, q4: 3 }, { h1: 6, h2: 5 }, { h1: 4, h2: 4 }]);
   check("no part ever points at one host or two (from six hosts up)", Array.from({ length: 295 }, (_, i) => i + 6).filter((n) => Object.values(partsOf(n)).some((k) => k < 3)), []);
-  check("the largest host is always in the first part, the smallest in the last", [M.sizeBand(0, 21), M.sizeBand(20, 21), M.sizeBand(0, 100), M.sizeBand(9, 100), M.sizeBand(10, 100), M.sizeBand(99, 100)], ["top10", "rest", "top10", "top10", "top25", "rest"]);
+  check("no part of its own for the very largest, however many hosts there are", Array.from({ length: 295 }, (_, i) => i + 6).filter((n) => Object.keys(partsOf(n)).some((k) => !/^(q[1-4]|h[12])$/.test(k))), []);
+  check("the largest host is always in the first part, the smallest in the last", [M.sizeBand(0, 21), M.sizeBand(20, 21), M.sizeBand(0, 100), M.sizeBand(24, 100), M.sizeBand(25, 100), M.sizeBand(99, 100), M.sizeBand(0, 8), M.sizeBand(7, 8)], ["q1", "q4", "q1", "q1", "q2", "q4", "h1", "h2"]);
   delete process.env.GNOT_CHECKUP_FILE;
   e472.close(); e471.close();
 

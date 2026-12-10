@@ -83,7 +83,13 @@ const PAGE_WORDS = {
   // an epoch's own breakdown opens with a click, which a page does not have: the page says what does work on it
   "click an epoch to open it": "point at an epoch to read it",
   "Click a column to open that epoch.": "",
-  // (the network's card needs no words of its own here: it names no host and offers nobody else's Checkup)
+  // the network's list: the way to one's own node. The app has a button for it; the folder has its command.
+  // (the rest of the network's card needs no words of its own here: it names no host and offers nobody else's Checkup)
+  "Connect my node": "",
+  "Go to My nodes": "",
+  "Connect it to see {what}.": `For your own node, tell your AI, or run ${RUN} checkup. It shows {what}.`,
+  "Open it under My nodes and press \"This is my node\". Then you see {what}.": `For your own node, tell your AI, or run ${RUN} checkup. It shows {what}.`,
+  "You follow it by its address, then show that it is yours: its wallet on this computer, or one signed sentence. GNOT asks for no recovery words and no passphrase for this.": "",
 };
 
 /*

@@ -89,8 +89,9 @@ const CHK_INFO = {
   "Not paid to them": [null, "Minted for hosts but not paid: epochs that paid a host nothing, weight confirmed lower, and fees for models not run."],
   "Hosts that lost a whole epoch": [null, "How many hosts had at least one epoch that paid them nothing."],
   "When much of the network was hit at once": [null, "Epochs in which half of the hosts or more had trouble.", "Trouble that hits so many hosts at once is probably not any one host's doing."],
-  "Every host, without its name": [null, "Each host over the same epochs, the one that missed the most first.", "No host is named. A row says only how large the host is among the others."],
-  "Host, by size": [null, "Which part of the hosts it belongs to, by its share of the network's weight in the epoch running now.", "A part always holds three hosts or more, so that it never points at one."],
+  "Every host, without its name": [null, "Each host over the same epochs, the one that missed the most first.", "Names and addresses are left out on purpose. A row says only which size group its host is in."],
+  "Size groups": [null, "Hosts are lined up by their share of the network's weight in the epoch running now, and cut into four equal groups. The 1st quarter holds the largest hosts, the 4th the smallest.", "\"Top 25% to 50%\" says where the group lies in that line, counted from the largest host.", "A group always holds three hosts or more, so that it never points at one. With very few hosts there are two halves instead."],
+  "Host, by size": [null, "Which size group the host is in, by its share of the network's weight in the epoch running now. The 1st quarter holds the largest hosts.", "The drawing under it: one bar for each group, from the smallest hosts at the left to the largest at the right. This host's group is filled.", "A group always holds three hosts or more, so that it never points at one."],
   "Took part in": [null, "In how many of these epochs it was a host."],
   "Whole epochs lost": [null, "Epochs that paid it nothing."],
   "Missed": [null, "What its weight was worth, minus what it was paid."],
@@ -1580,26 +1581,95 @@ function chkNetworkHtml(n) {
  * EVERY HOST, WITHOUT ITS NAME (his words, 2026-12-07: "one of the top 10% this much, one of the top 10% this much,
  * one between the top 10% and 25% this much…", from the biggest amount to the smallest). It shows that hosts of every
  * size miss, and points at nobody: a row has no address, no share and no pay. Only this person's own nodes are named.
+ *
+ * His notes of 2026-12-09, on a picture of the list:
+ *   - one way of naming a size group, with its numbers ("some with numbers some without lets make it one format and I
+ *     think with numbers"), and a small drawing under each that shows where in the sizes the group lies
+ *   - said plainly on the list itself that the names are left out on purpose, and why
+ *   - the way to one's own node, where the details are ("click here to connect it and view")
+ * And of the same evening, on the first try ("Smaller 50% by size" beside "Top 25% by size"):
+ *   - always four equal groups, each named the same way: which quarter, then where it lies ("1st quarter by size top
+ *     25% and then 2nd quarter by size top 25% to 50%"); never a bare "size group 1 of 4"
+ *   - the drawing goes from right to left: the largest hosts at the right
  */
 const CHK_BANDS = {
-  top10: "One of the top 10% of hosts",
-  top25: "Between the top 10% and 25%",
-  top50: "Between the top 25% and 50%",
-  rest: "In the smaller half",
-  // with few hosts the parts are wider, so that none points at one host or two (src/services/monitor.js sizeCuts)
-  top25all: "One of the top 25% of hosts",
-  top50all: "In the larger half"
+  q1: "1st quarter by size · top 25%",
+  q2: "2nd quarter by size · top 25% to 50%",
+  q3: "3rd quarter by size · top 50% to 75%",
+  q4: "4th quarter by size · top 75% to 100%",
+  // with few hosts there are two halves, so that no group points at one host or two (src/services/monitor.js sizeCuts)
+  h1: "1st half by size · top 50%",
+  h2: "2nd half by size · top 50% to 100%"
 };
-/** The same parts, as the line under the list names them, each with how many hosts it holds. */
-const CHK_BAND_PARTS = [["top10", "the top 10%"], ["top25all", "the top 25%"], ["top25", "the next 15%"], ["top50all", "the larger half"], ["top50", "the next 25%"], ["rest", "the smaller half"]];
+/** Where each group lies among the hosts, in percent counted from the largest: what the drawing is cut by. */
+const CHK_BAND_SPAN = { q1: [0, 25], q2: [25, 50], q3: [50, 75], q4: [75, 100], h1: [0, 50], h2: [50, 100] };
+/** The groups a list is cut into, the largest hosts first: every one that holds a host. */
+const chkBandsOf = (bands) => Object.keys(CHK_BAND_SPAN).filter((k) => bands && bands[k] > 0).sort((a, b) => CHK_BAND_SPAN[a][0] - CHK_BAND_SPAN[b][0]);
+/**
+ * The small drawing of a size group: one bar for each group, rising from the smallest hosts at the left to the largest
+ * at the right, this group's bar filled. Under it, the numbers at this group's edges, counted from the largest (none at
+ * the two ends). The words beside it say the same, so a screen reader passes over it.
+ */
+function chkSizeHtml(band, groups) {
+  const span = CHK_BAND_SPAN[band];
+  if (!span || groups.length < 2 || !groups.includes(band)) return "";
+  const shown = [...groups].reverse(), tall = (i) => Math.round(30 + 70 * i / (shown.length - 1));
+  const parts = shown.map((k, i) => `<i${k === band ? ` class="on"` : ""} style="flex:${CHK_BAND_SPAN[k][1] - CHK_BAND_SPAN[k][0]} 1 0;height:${tall(i)}%"></i>`).join("");
+  const mark = (p) => (p > 0 && p < 100 ? `<b style="left:${100 - p}%">${esc(monPct(p / 100, 0))}</b>` : "");
+  return `<span class="chk-size" aria-hidden="true"><span class="chk-size-bar">${parts}</span><span class="chk-size-nums">${mark(span[1])}${mark(span[0])}</span></span>`;
+}
+const CHK_NO_NAMES = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.6 8a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 0 1 7.2 0z"/><path d="M4.8 20c.6-3.8 3.5-6 7.2-6s6.6 2.2 7.2 6"/><path d="M3.5 3.5l17 17"/></svg>`;
+/**
+ * Above the list: that the names are left out on purpose and what a row does say, the size groups with how many hosts
+ * each holds, and the way to the details of one's own node. Who is asked what:
+ *   one of the rows is this person's own  → it is marked in the list; a link opens it
+ *   nodes are followed, none shown as theirs → "My nodes", where a node's card has "This is my node"
+ *   no node here yet                        → "Follow a node" (its address), then the same card
+ * A page made by the folder has no such buttons: it gets the same sentences with the folder's own way (folder/program/page.js).
+ */
+function chkNetAboveHtml(n, groups) {
+  const b = n.bands || {}, hosts = (k) => t(k === 1 ? "1 host" : "{n} hosts", { n: monNum(k || 0) });
+  // in the key a group's name stands on two lines, so that four of them fit side by side: which quarter, then where it lies and how many hosts
+  const named = (k) => { const [which, where] = t(CHK_BANDS[k]).split(" · "); return `<b>${esc(which)}</b><small>${esc([where, hosts(b[k])].filter(Boolean).join(" · "))}</small>`; };
+  const key = groups.length > 1 ? `
+      <div class="chk-key-head"><h4>${chkH("Size groups")}</h4><span>${esc(t("the 1st holds the largest hosts · in each drawing the largest are at the right"))}</span></div>
+      <div class="chk-key">${groups.map((k) => `<div>${chkSizeHtml(k, groups)}${named(k)}</div>`).join("")}</div>` : "";
+  const note = `
+    <div class="chk-anon">
+      <div class="chk-anon-note">${CHK_NO_NAMES}<div><b>${esc(t("No names here, on purpose"))}</b>
+        <p>${esc(t("This list shows how hosts of every size are doing, and points at nobody. A row has no name and no address: only the size group its host is in."))}</p></div></div>${key}
+    </div>`;
+  const what = t("what it missed, in which epochs and on which machines, what to do about it, and what else could add to its pay");
+  const own = [...new Set((n.rows || []).filter((r) => r.mine).map((r) => r.mine))];
+  let ask;
+  if (own.length) {
+    const name = (a) => { const kept = MON.nodes.find((x) => x.address === a); return kept && kept.name ? kept.name : `${a.slice(0, 10)}…${a.slice(-6)}`; };
+    ask = `<div><b>${esc(t(own.length === 1 ? "Your node is in this list" : "Your nodes are in this list"))}</b>
+        <p>${esc(t(own.length === 1 ? "It is marked \"Yours\". Its own Checkup & Optimizer has the details: {what}." : "They are marked \"Yours\". Each one's own Checkup & Optimizer has the details: {what}.", { what }))}</p></div>
+      <span class="chk-own-links">${own.slice(0, 4).map((a) => `<a href="#" data-go-node="${esc(a)}">${esc(t("Open {name}", { name: name(a) }))}</a>`).join("")}</span>`;
+  } else {
+    const followed = MON.nodes.length > 0;
+    const how = followed
+      ? t("Open it under My nodes and press \"This is my node\". Then you see {what}.", { what })
+      : t("Connect it to see {what}.", { what });
+    const small = followed ? "" : t("You follow it by its address, then show that it is yours: its wallet on this computer, or one signed sentence. GNOT asks for no recovery words and no passphrase for this.");
+    const go = followed ? t("Go to My nodes") : t("Connect my node");
+    ask = `<div><b>${esc(t("Want the details for your own node?"))}</b>
+        <p>${esc(how)}</p>${small ? `<p class="chk-own-how">${esc(small)}</p>` : ""}</div>
+      ${go ? `<button type="button" class="primary" data-go="${followed ? "mine" : "add"}">${esc(go)}</button>` : ""}`;
+  }
+  return `${note}
+    <div class="chk-own">${ask}</div>`;
+}
 function chkNetHostsHtml(n) {
   const rows = n.rows || [];
   if (!rows.length) return "";
+  const groups = chkBandsOf(n.bands);
   const who = (r) => {
-    const label = esc(t(CHK_BANDS[r.band] || CHK_BANDS.rest));
-    if (!r.mine) return label;
+    const label = esc(t(CHK_BANDS[r.band] || "")), drawn = chkSizeHtml(r.band, groups);
+    if (!r.mine) return `<span class="chk-band-name">${label}</span>${drawn}`;
     const kept = MON.nodes.find((x) => x.address === r.mine), name = kept && kept.name ? kept.name : `${r.mine.slice(0, 10)}…${r.mine.slice(-6)}`;
-    return `<a href="#" data-go-node="${esc(r.mine)}">${esc(name)}</a> <span class="pill ok mon-yours">${esc(t("Yours"))}</span><small class="chk-band">${label}</small>`;
+    return `<a href="#" data-go-node="${esc(r.mine)}">${esc(name)}</a> <span class="pill ok mon-yours">${esc(t("Yours"))}</span><small class="chk-band">${label}</small>${drawn}`;
   };
   // the bar says shares only: a nameless row carries no amount but the one in its "Missed" column
   const seg = (cls, v, label) => (v > 0.0005 ? `<i class="${cls}" style="flex:${v.toFixed(5)} 1 0" data-chk-tip="${esc(JSON.stringify([chkAbout(v, v < 0.1 ? 1 : 0), label]))}"></i>` : "");
@@ -1609,15 +1679,14 @@ function chkNetHostsHtml(n) {
     return `<div class="chk-bar" role="img" aria-label="${esc(t("Paid {made}, epochs that paid nothing {lost}, taken off the pay {cut}", { made: chkAbout(paid), lost: chkAbout(r.lostPart), cut: chkAbout(r.cutPart) }))}">`
       + seg("made", paid, t("Paid")) + seg("lost", r.lostPart, t("Epochs that paid nothing")) + seg("cut", r.cutPart, t("Taken off the pay")) + `</div>`;
   };
-  const b = n.bands || {}, hosts = (k) => t(k === 1 ? "1 host" : "{n} hosts", { n: monNum(k || 0) });
-  const parts = CHK_BAND_PARTS.filter(([k]) => b[k] > 0).map(([k, label]) => `${t(label)} (${hosts(b[k])})`).join(", ");
   return `
     <div class="chk-sub"><h4>${chkH("Every host, without its name")}</h4><span>${esc(t("the last {n} finished epochs · the most missed first", { n: n.window.epochs }))}</span></div>
+    ${chkNetAboveHtml(n, groups)}
     <div class="chk-table wide"><table>
       <tr><th>${chkH("Host, by size")}</th><th class="n">${chkH("Missed")}</th><th class="n">${chkH("Missed, of its worth")}</th><th class="n">${chkH("Whole epochs lost")}</th><th class="n">${chkH("Took part in")}</th><th class="bar">${chkH("Paid and missed")}</th></tr>
       ${rows.map((r) => `<tr${r.mine ? ` class="chk-mine"` : ""}><td>${who(r)}</td><td class="n"><b>${esc(chkGnk(r.missed))}</b></td><td class="n">${r.part === null ? "—" : esc(monPct(r.part, 1))}</td><td class="n">${r.zero > 0 ? esc(monNum(r.zero)) : "—"}</td><td class="n">${esc(t("{n} of {of} epochs", { n: monNum(r.epochs), of: monNum(n.window.epochs) }))}</td><td class="bar">${bar(r)}</td></tr>`).join("")}
     </table></div>
-    <p class="small">${esc(t("Hosts are told apart by size only, by their share of the network's weight in epoch {e}:", { e: monNum(n.epoch) }))} ${esc(parts)}. ${esc(t("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut."))}</p>`;
+    <p class="small">${esc(t("Size is a host's share of the network's weight in epoch {e}.", { e: monNum(n.epoch) }))} ${esc(t("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut."))}</p>`;
 }
 
 /* ---- clicks and the readout ------------------------------------------- */

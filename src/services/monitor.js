@@ -1119,21 +1119,23 @@ async function remeasuredFor(seeds, address, mem, now) {
 /**
  * Which part of the hosts one belongs to by size, for the list without names. rank counts from 0, the largest first
  * (by its share of the network's weight); a part holds whole hosts, rounded up.
- *   "top10"  one of the top 10%          "top25"  between the top 10% and 25%
- *   "top50"  between the top 25% and 50% "rest"   the smaller half
- * A part must never point at one host or two: every part holds three hosts or more. So with fewer hosts the parts are
- * wider: under 21 hosts the first is "top25all" (one of the top 25%), and under 9 hosts there are only "top50all"
- * (the larger half) and "rest". With 21 hosts the parts hold 3, 3, 5 and 10.
+ * Always four equal parts (his word, 2026-12-09: no lump for the smaller half, and no part of its own for the very
+ * largest, which with three well-known hosts in it would come close to pointing at them):
+ *   "q1"  the largest quarter, top 25%        "q2"  top 25% to 50%
+ *   "q3"  top 50% to 75%                      "q4"  the smallest quarter, top 75% to 100%
+ * A part must never point at one host or two: every part holds three hosts or more. So under 12 hosts there are two
+ * halves instead, "h1" (top 50%) and "h2". The words a screen shows for each are in renderer/checkup.js (CHK_BANDS)
+ * and folder/program/more.js: one way of naming them, with the numbers.
  */
 const BAND_LEAST = 3;
 function sizeCuts(of) {
   const at = (p) => Math.ceil(of * p), wide = (cuts) => cuts.every(([n], i) => n - (i ? cuts[i - 1][0] : 0) >= BAND_LEAST) && of - cuts[cuts.length - 1][0] >= BAND_LEAST;
-  const fine = [[at(0.10), "top10"], [at(0.25), "top25"], [at(0.50), "top50"]], mid = [[at(0.25), "top25all"], [at(0.50), "top50"]], two = [[at(0.50), "top50all"]];
-  return wide(fine) ? fine : wide(mid) ? mid : two;
+  const four = [[at(0.25), "q1"], [at(0.50), "q2"], [at(0.75), "q3"], [of, "q4"]], two = [[at(0.50), "h1"], [of, "h2"]];
+  return wide(four.slice(0, 3)) ? four : two;
 }
 function sizeBand(rank, of) {
-  const hit = sizeCuts(of).find(([n]) => rank + 1 <= n);
-  return hit ? hit[1] : "rest";
+  const cuts = sizeCuts(of), hit = cuts.find(([n]) => rank + 1 <= n);
+  return (hit || cuts[cuts.length - 1])[1];
 }
 /**
  * The network's Checkup & Optimizer: what all hosts were paid and missed over its epochs, and every host WITHOUT ITS

@@ -155,16 +155,19 @@ module.exports = function register(G) {
     out(`Hosts that lost a whole epoch: ${net.hostsHit} of ${net.hostsAll}\n`);
     // Every host WITHOUT ITS NAME (src/services/monitor.js checkupNetwork): which part of the hosts it belongs to by size,
     // and what it missed, the most first. Only the person's own nodes are named.
-    const BAND = { top10: "one of the top 10% of hosts", top25: "between the top 10% and 25%", top50: "between the top 25% and 50%", rest: "in the smaller half", top25all: "one of the top 25% of hosts", top50all: "in the larger half" };
-    const PARTS = [["top10", "the top 10%"], ["top25all", "the top 25%"], ["top25", "the next 15%"], ["top50all", "the larger half"], ["top50", "the next 25%"], ["rest", "the smaller half"]];
+    // One way of naming a size group, with its numbers, the same as in the app (renderer/checkup.js CHK_BANDS).
+    const BAND = { q1: "1st quarter by size · top 25%", q2: "2nd quarter by size · top 25% to 50%", q3: "3rd quarter by size · top 50% to 75%", q4: "4th quarter by size · top 75% to 100%", h1: "1st half by size · top 50%", h2: "2nd half by size · top 50% to 100%" };
+    const GROUPS = ["q1", "q2", "q3", "q4", "h1", "h2"];      // the largest hosts first
     const b = n.bands || {}, hostsOf = (k) => (k === 1 ? "1 host" : (k || 0) + " hosts");
     out(`EVERY HOST, WITHOUT ITS NAME: the last ${n.window.epochs} finished epochs, in GNK, the most missed first`);
-    out("  host, by size                       missed   missed, of its worth   whole epochs lost   took part");
+    out("No host is named here, on purpose: the list shows how hosts of every size are doing, and points at nobody. A row has no name and no address, only the size group its host is in.");
+    out("  host, by size                               missed   missed, of its worth   whole epochs lost   took part");
     for (const r of n.rows || []) {
-      const who = r.mine ? ((followed().find((x) => x.address === r.mine) || {}).name || short(r.mine)) + " (the person's own; " + BAND[r.band] + ")" : BAND[r.band];
-      out(`  ${who.padEnd(30)} ${num(Math.round(r.missed)).padStart(11)}   ${(r.part === null ? "-" : pct(r.part, 1)).padStart(20)}   ${String(r.zero || "-").padStart(17)}   ${(r.epochs + " of " + n.window.epochs).padStart(9)}`);
+      const band = BAND[r.band] || "";
+      const who = r.mine ? ((followed().find((x) => x.address === r.mine) || {}).name || short(r.mine)) + " (the person's own; " + band + ")" : band;
+      out(`  ${who.padEnd(38)} ${num(Math.round(r.missed)).padStart(11)}   ${(r.part === null ? "-" : pct(r.part, 1)).padStart(20)}   ${String(r.zero || "-").padStart(17)}   ${(r.epochs + " of " + n.window.epochs).padStart(9)}`);
     }
-    out(`\nHosts are told apart by size only, by their share of the network's weight in epoch ${n.epoch}: ${PARTS.filter(([k]) => b[k] > 0).map(([k, label]) => label + " (" + hostsOf(b[k]) + ")").join(", ")}.`);
+    out(`\nSize groups: hosts lined up by their share of the network's weight in epoch ${n.epoch} and cut into equal groups, the 1st holding the largest: ${GROUPS.filter((k) => b[k] > 0).map((k) => BAND[k].replace(" by size", "") + " (" + hostsOf(b[k]) + ")").join(", ")}. A group always holds three hosts or more.`);
     out("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut.");
     out("A node's own Checkup & Optimizer (what it missed to what, and what it can do now) is for whoever runs it: `gnot checkup` for the person's own node.");
   }

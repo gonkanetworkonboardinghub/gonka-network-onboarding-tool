@@ -1722,7 +1722,38 @@ button.chk-report-btn:hover { background: var(--wash-strong); }
 .chk-body > .small, .chk p.small { margin: 8px 0 0; line-height: 1.55; }
 /* every host without its name: this person's own node stands out, with its size under its name */
 .chk-table tr.chk-mine td { background: var(--wash); }
-.chk-table .chk-band { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.chk-table .chk-band { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.chk-table .chk-band-name { display: block; white-space: nowrap; }
+/* the small drawing of a size group: all hosts from the largest (left) to the smallest (right), this group filled, its edges numbered */
+.chk-size { display: block; width: 168px; max-width: 100%; margin-top: 5px; }
+.chk-size-bar { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
+.chk-size-bar i { display: block; min-width: 2px; border-radius: 2px 2px 1px 1px; background: var(--line-strong); opacity: 0.55; }
+.chk-size-bar i.on { background: var(--accent); opacity: 1; }
+.chk-size-nums { position: relative; display: block; height: 12px; margin-top: 2px; }
+.chk-size-nums b { position: absolute; top: 0; transform: translateX(-50%); font-family: var(--mono); font-size: 9.5px; font-weight: 400; line-height: 12px; color: var(--muted); white-space: nowrap; }
+/* above the list: the names are left out on purpose, the size groups, and the way to one's own node */
+.chk-anon { margin: 0 0 10px; padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); }
+.chk-anon-note { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 12px; align-items: start; }
+.chk-anon-note svg { width: 21px; height: 21px; margin-top: 1px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.chk-anon-note b { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.chk-anon .chk-anon-note p { margin: 3px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 860px; }
+.chk-key-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 0 34px; padding-top: 12px; border-top: 1px solid var(--line); }
+.chk-key-head h4 { margin: 0; font-size: 11px; color: var(--muted); font-weight: 500; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.14em; }
+.chk-key-head span { font-size: 12px; color: var(--muted); }
+.chk-key-head h4 .chk-i { text-transform: none; letter-spacing: 0; }
+.chk-key { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 8px 0 0 34px; }
+.chk-key > div { display: grid; gap: 1px; }
+.chk-key > div > b { font-size: 12.5px; font-weight: 500; color: var(--text); }
+.chk-key > div > small { font-size: 11.5px; color: var(--muted); }
+.chk-key .chk-size { margin-top: 0; }
+.chk-own { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-dim); }
+.chk-own > div { flex: 1 1 420px; min-width: 0; }
+.chk-own b { display: block; font-size: 14.5px; font-weight: 600; color: var(--text); }
+.chk-own p { margin: 3px 0 0; font-size: 13px; line-height: 1.55; color: var(--text); max-width: 780px; }
+.chk-own p.chk-own-how { font-size: 12px; color: var(--muted); }
+.chk-own button.primary { flex: none; margin: 0; white-space: nowrap; }
+.chk-own-links { display: flex; flex-wrap: wrap; gap: 6px 16px; flex: none; }
+.chk-own-links a { color: var(--link); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 /* "This is my node": the sentence to sign, in place of a Checkup that is not this person's to see */
 button.chk-yours-go { font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; margin: 0; }
 button.chk-yours-go:hover { transform: none; filter: brightness(1.06); }
