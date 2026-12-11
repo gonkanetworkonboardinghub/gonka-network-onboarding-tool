@@ -328,5 +328,20 @@ check("a host that took part in too few epochs has no place", C.place(hs, "d") =
   check("the one that came out low most often is first, and a machine with only missing readings comes after the ones that came out low", roll.map((x) => x.id).join() === "m1,m2,m3", roll.map((x) => x.id));
 }
 
+// The example of a node's own Checkup & Optimizer (a press on a row without a name): made-up, blurred in the picture
+// files, the same for every row.
+{
+  const fs = require("fs"), path = require("path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "renderer", "checkup.js"), "utf8");
+  const pics = [...src.matchAll(/\["(peek-[a-z0-9-]+\.png)"/g)].map((m) => m[1]);
+  check("the example has its seven pictures, and each is in the app", pics.length === 7 && pics.every((f) => fs.existsSync(path.join(__dirname, "..", "renderer", "peek", f))), pics);
+  check("the example is handed nothing about the row that was pressed", /function chkShowPeek\(\) \{/.test(src) && /tr\.onclick = \(e\) => \{ if \(!e\.target\.closest\("a, button"\)\) chkShowPeek\(\); \};/.test(src) && /function chkPeekHtml\(end\) \{/.test(src));
+  const list = src.slice(src.indexOf("function chkNetHostsHtml("), src.indexOf(" * AN EXAMPLE OF A NODE'S OWN CHECKUP & OPTIMIZER"));
+  const above = src.slice(src.indexOf("function chkNetAboveHtml("), src.indexOf("function chkNetHostsHtml("));
+  check("the list's own markup carries no press: the folder's page shares it and has none", list.length > 500 && above.length > 500 && !/peek/i.test(list) && !/peek/i.test(above));
+  const words = src.slice(src.indexOf("const CHK_PEEK ="), src.indexOf("function chkShowPeek("));
+  check("the example's words name no host and give no figure of one", words.length > 500 && !/gonka1/.test(words) && !/\d[\d,.]*\s*(GNK|%)/.test(words));
+}
+
 console.log(`check-checkup: ${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

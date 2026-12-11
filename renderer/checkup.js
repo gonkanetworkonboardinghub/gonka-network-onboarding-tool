@@ -1689,6 +1689,106 @@ function chkNetHostsHtml(n) {
     <p class="small">${esc(t("Size is a host's share of the network's weight in epoch {e}.", { e: monNum(n.epoch) }))} ${esc(t("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut."))}</p>`;
 }
 
+/*
+ * AN EXAMPLE OF A NODE'S OWN CHECKUP & OPTIMIZER, WITH EVERY FIGURE BLOCKED (his words, 2026-12-10: a press on a row of
+ * the nameless list "does open up something… what it actually looks like but the real numbers, stats, explanations,
+ * everything is blurred with quick short explanation what this part would've showed if it was yours and connected…
+ * really blocked and blurred so no one could do any tricks to somehow see it, maybe even not the real numbers and
+ * stats of the node they pressed just whatever one").
+ * So: seven pictures of a made-up node's card (scripts/fixtures/page-sample.json: no real host is in it), blurred in
+ * the picture files themselves (renderer/peek), each beside a few words on what that part shows for a node that is
+ * connected. It is the same whichever row is pressed and takes nothing from the row: there is nothing behind it.
+ * The website's Checkup & Optimizer page shows the same seven pictures with the same words.
+ */
+const CHK_PEEK = [
+  ["peek-1-paid-and-missed.png", "Paid, and missed", "Three figures for the last 30 epochs: what the node was paid, what it missed that was within its reach, and what it missed while much of the network was hit too."],
+  ["peek-2-right-now.png", "Right now", "What needs a look in the epoch that is running, while that epoch can still be saved: which machine, and what to do."],
+  ["peek-3-epoch-by-epoch.png", "Epoch by epoch", "One column for each epoch: paid, cut or lost. Pressing a column shows what happened in that epoch."],
+  ["peek-4-this-epoch.png", "This epoch, as it runs", "The running epoch as a line, with every re-check on it: which machines passed, which fell short, and what that has cost so far."],
+  ["peek-5-what-to-do.png", "What to do, biggest first", "A numbered list. Each line gives the GNK that was missed, names the epochs and the machines, and says what to do next."],
+  ["peek-6-what-else-could-add.png", "What else could add", "Changes that could add to the node's pay, such as a model it does not run or a machine that is slower than its others. These are estimates, and are marked as estimates."],
+  ["peek-7-machines.png", "Machines", "Every machine of the node, the one with the most trouble first, and what to try on it."]
+];
+const CHK_LOCK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>`;
+/** The example, as markup. `end` is the box that says how to get it for one's own node (the same box as above the list). */
+function chkPeekHtml(end) {
+  return `<div class="chk-peek">
+    <div class="chk-peek-top"><div><span class="chk-peek-label">${esc(t("For a node you run"))}</span><h3>${esc(t("Its own Checkup & Optimizer"))}</h3></div><button type="button" id="chk-peek-close">${esc(t("Close"))}</button></div>
+    <div class="chk-peek-note">${CHK_LOCK}<div><b>${esc(t("An example. The figures are blocked."))}</b>
+      <p>${esc(t("This is how a node's own Checkup & Optimizer is laid out. Nothing on this screen belongs to a real node: not to the host you pressed, and not to any other. A node's own figures are for whoever runs that node."))}</p></div></div>
+    <ol class="chk-peek-list">${CHK_PEEK.map(([pic, title, text], i) => `
+      <li><div class="chk-peek-txt"><span class="chk-peek-n">${i + 1}</span><b>${esc(t(title))}</b><p>${esc(t(text))}</p></div>
+        <div class="chk-peek-pic"><img src="peek/${pic}" alt="" draggable="false"><span>${CHK_LOCK}${esc(t("For your own node"))}</span></div></li>`).join("")}
+    </ol>
+    <p class="small">${esc(t("Also there: reminders on your desktop and on your phone, and a one-page report to save as a PDF."))}</p>
+    ${end ? `<div class="chk-own chk-peek-end">${end}</div>` : ""}
+  </div>`;
+}
+/** The example over the app's screen. The same for every row: it is handed nothing about the row that was pressed. */
+function chkShowPeek() {
+  if (typeof document === "undefined" || !document.body) return false;
+  chkClosePeek();
+  // the way to one's own node: the box that stands above the list, without the button that opened this
+  const box = document.querySelector("#mon-main .chk-own");
+  let end = "";
+  if (box) { const copy = box.cloneNode(true); copy.querySelectorAll("[data-chk-peek]").forEach((b) => b.remove()); end = copy.innerHTML; }
+  const layer = document.createElement("div");
+  layer.className = "chk-peek-layer";
+  layer.id = "chk-peek-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", t("A node's own Checkup & Optimizer: an example"));
+  layer.innerHTML = chkPeekHtml(end);
+  document.body.appendChild(layer);
+  layer.querySelector("#chk-peek-close").onclick = chkClosePeek;
+  layer.onclick = (e) => { if (e.target === layer) chkClosePeek(); };
+  layer.onkeydown = (e) => { if (e.key === "Escape") chkClosePeek(); };
+  // its buttons do what the same buttons above the list do
+  layer.querySelectorAll("[data-go], [data-go-node]").forEach((b) => {
+    b.onclick = (e) => {
+      e.preventDefault();
+      const same = box && (b.dataset.goNode ? box.querySelector(`[data-go-node="${b.dataset.goNode}"]`) : box.querySelector(`[data-go="${b.dataset.go}"]`));
+      chkClosePeek();
+      if (same) same.click();
+    };
+  });
+  layer.tabIndex = -1;
+  layer.focus({ preventScroll: true });
+  return true;
+}
+function chkClosePeek() {
+  const old = typeof document !== "undefined" && document.getElementById ? document.getElementById("chk-peek-layer") : null;
+  if (old && old.remove) old.remove();
+}
+/**
+ * In the app a row without a name can be pressed, and the box above the list says so. Done here, on the drawn page,
+ * and not in the markup: a page made by the folder shares the markup and has no such press.
+ */
+function chkWirePeek(main) {
+  const card = main.querySelector('[data-chk-fold="network"]');
+  if (!card) return;
+  const rows = [...card.querySelectorAll(".chk-table.wide tr")].filter((tr) => tr.querySelector("td") && !tr.classList.contains("chk-mine"));
+  rows.forEach((tr) => {
+    tr.classList.add("chk-peekable");
+    tr.tabIndex = 0;
+    tr.setAttribute("role", "button");
+    tr.setAttribute("aria-label", t("See how a node's own Checkup & Optimizer is laid out"));
+    tr.onclick = (e) => { if (!e.target.closest("a, button")) chkShowPeek(); };
+    tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chkShowPeek(); } };
+  });
+  const box = card.querySelector(".chk-own");
+  if (box && rows.length && !box.querySelector("[data-chk-peek]")) {
+    const words = box.querySelector("div");
+    if (words) { const p = document.createElement("p"); p.className = "chk-own-how"; p.setAttribute("data-chk-peek", ""); p.textContent = t("Press any row without a name to see how a node's own Checkup & Optimizer is laid out."); words.appendChild(p); }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("data-chk-peek", "");
+    b.textContent = t("See an example");
+    b.onclick = chkShowPeek;
+    box.appendChild(b);
+  }
+}
+
 /* ---- clicks and the readout ------------------------------------------- */
 
 let chkToldAt = 0;
@@ -1724,6 +1824,7 @@ function chkWire(main) {
   });
   if (typeof chkWireMinute === "function") chkWireMinute(main, d);
   chkWireYours(main, d);
+  chkWirePeek(main);
   main.querySelectorAll("[data-chk-report]").forEach((b) => { b.onclick = () => { if (d && d.checkup) chkShowReport(d); }; });
   // a folded section stays as it was left while the page is drawn again (a refresh, or a switch pressed inside it)
   main.querySelectorAll("details.chk-sec[data-chk-sec]").forEach((el) => { el.ontoggle = () => { if (el.open) chkSecOpen.add(el.dataset.chkSec); else chkSecOpen.delete(el.dataset.chkSec); }; });
