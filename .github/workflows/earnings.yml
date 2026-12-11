@@ -89,7 +89,7 @@ concurrency:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -179,16 +179,36 @@ jobs:
       # It is what the GNOT app shows under "The network", written by the app's own code, for the website's
       # Checkup & Optimizer page. The full working-out is done here and thrown away with the runner: only
       # network-checkup.json is published, and the script refuses to write an address.
+      # What the chain said about finished epochs does not change, so it is kept from one run to the next
+      # (in this repository's Actions cache, not on the data branch): a run then reads only the newest epochs.
+      - name: Bring back what earlier runs read about finished epochs
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/checkup
+          key: checkup-store-${{ github.run_id }}
+          restore-keys: |
+            checkup-store-
+
       - name: Work out the network's Checkup & Optimizer, no host named
         id: netcheckup
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: |
           ep="$RUNNER_TEMP/epochs.json"; [ -s "$ep" ] || ep="$RUNNER_TEMP/prev-epochs.json"
           nw="$RUNNER_TEMP/network.json"; [ -s "$nw" ] || nw="$RUNNER_TEMP/prev-network.json"
-          GNOT_EPOCHS_FILE="$ep" GNOT_NETWORK_FILE="$nw" node scripts/checkup-snapshot.js "$RUNNER_TEMP/checkup-store.json" "$RUNNER_TEMP/checkup-full.json" \
+          GNOT_EPOCHS_FILE="$ep" GNOT_NETWORK_FILE="$nw" node scripts/checkup-snapshot.js "$RUNNER_TEMP/checkup/store.json" "$RUNNER_TEMP/checkup-full.json" \
             && node scripts/network-checkup.js "$RUNNER_TEMP/checkup-full.json" "$RUNNER_TEMP/network-checkup.json" \
             || { rm -f "$RUNNER_TEMP/network-checkup.json"; exit 1; }
+
+      # also after a run that was cut short: what it had read by then is kept, and the next run goes on from there
+      - name: Keep what was read about finished epochs for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/checkup
+          key: checkup-store-${{ github.run_id }}
 
       - name: Add up what the proposals paid, and what the treasuries hold
         id: governance
