@@ -123,7 +123,7 @@ module.exports = function register(G) {
     const o = await M.networkOverview(sd);
     if (flags.has("--json")) return out(JSON.stringify({ epoch: o.epoch, totalWeight: o.totalWeight, gpus: o.gpus, hosts: o.hosts, excluded: o.excluded, supply: o.supply, communityPool: o.communityPool }, null, 2));
     const left = new Set((o.excluded || []).map((x) => x.address || x));
-    out(`THE GONKA NETWORK, epoch ${o.epoch && o.epoch.index}: ${o.hosts.length} hosts · total weight ${num(o.totalWeight)}` + (o.gpus && o.gpus.total ? ` · ${num(o.gpus.total)} GPUs reported` : ""));
+    out(`THE GONKA NETWORK, epoch ${o.epoch && o.epoch.index}: ${o.hosts.length} hosts · total weight ${num(o.totalWeight)}` + (o.gpus && o.gpus.total ? ` · ${num(o.gpus.total)} GPUs reported on the machines that worked in epoch ${o.gpus.epoch}` : ""));
     if (o.last && o.last.epoch) out(`Last finished epoch ${o.last.epoch}: ${o.last.rewards ? gnkOf(o.last.rewards) + " paid to " + o.last.hosts + " hosts" : ""}`);
     out("");
     out("   #  host                 share   GPUs  models                                   last epoch      requests missed");

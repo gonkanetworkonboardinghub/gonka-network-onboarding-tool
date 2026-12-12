@@ -50,7 +50,7 @@ const pick = {
     epoch: o.epoch.index,
     hosts: o.hosts.map((h) => `${h.address} ${h.weight} ${h.gpus} ${h.lastReward} ${h.excluded}`),
     last: o.last && `${o.last.epoch} ${o.last.rewards} ${o.last.hosts} ${o.last.payout && o.last.payout.minted} ${o.last.payout && o.last.payout.paid}`,
-    gpus: o.gpus && `${o.gpus.total} ${o.gpus.working} ${o.gpus.machines}`,
+    gpus: o.gpus && `${o.gpus.total} ${o.gpus.epoch} ${JSON.stringify(o.gpus.kinds)}`,
     models: o.models.map((m) => `${m.model} ${m.hosts}`),
     supply: o.supply, pool: o.communityPool,
     past: `${o.past.length} ${settled(o.past[o.past.length - 1])}`,

@@ -294,7 +294,7 @@ function monHubHtml() {
       ${door("mine", t("My nodes"), t("The nodes you follow, yours and anyone else's: how they are doing and what they earn."), mineFigure, mineSub)}
       ${door("network", t("The network"), t("Every host, its GPUs and what it is paid, epoch by epoch."),
         o ? t("{n} hosts", { n: monNum(o.hosts.length) }) : null,
-        o ? [o.gpus ? t("{n} GPUs reported", { n: monNum(o.gpus.total) }) : "", t("epoch {n}", { n: o.epoch.index })].filter(Boolean).join(" · ") : "")}
+        o ? [o.gpus && o.gpus.epoch === o.epoch.index ? t("{n} GPUs reported", { n: monNum(o.gpus.total) }) : "", t("epoch {n}", { n: o.epoch.index })].filter(Boolean).join(" · ") : "")}
       ${door("votes", t("Votes"), t("What the network is deciding, what each proposal asks for, and your vote."),
         open === null ? null : open === 0 ? t("No open votes") : open === 1 ? t("1 open vote") : t("{n} open votes", { n: open }),
         g && g.proposals ? t("{n} proposals so far", { n: monNum(g.proposals.length) }) : "")}
@@ -718,10 +718,11 @@ function monNetworkHtml() {
         <span class="mon-hbar-track"><i style="width:${Math.max(2, Math.round(r.n / top * 100))}%"></i></span>
         <span class="mon-hbar-n">${esc(r.text)}</span></div>`).join("")}</div>`;
   };
-  const kinds = g ? Object.entries(g.kinds).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => ({ label: k.replace(/^NVIDIA\s+/i, ""), n, text: monNum(n) })) : [];
+  // The same GPUs as the tile and the chart's last point, by kind: it adds up to that count.
+  const kinds = g ? monKindsGrouped(g.kinds).slice(0, 8).map(([k, n]) => ({ label: k, n, text: monNum(n) })) : [];
   const kindsCard = `
       <div class="card"><h3>${esc(t("What the hosts run"))}</h3>${kinds.length ? bars(kinds) : `<p class="small">—</p>`}
-        ${g ? `<p class="small">${esc(t("GPUs counted machine by machine at {when}.", { when: monDate(g.countedAt) }))}</p>` : ""}</div>`;
+        ${g ? `<p class="small">${esc(t("The GPUs on the machines that worked in epoch {n}, by kind.", { n: g.epoch }))}</p>` : ""}</div>`;
   const modelRows = o.models.map((m) => ({ label: monModel(m.model), n: m.hosts, text: t("{n} hosts", { n: m.hosts }) }));
   const runs = past.length
     ? `<div class="mon-two">${monGpusCard(o)}${kindsCard}</div>
@@ -757,8 +758,6 @@ function monUnderReported(o) {
 function monNetworkTop(o) {
   const g = o.gpus, l = o.last;
   const open = MON.gov && MON.gov.proposals ? MON.gov.proposals.filter((p) => p.status === "VOTING_PERIOD").length : null;
-  // GPUs by kind, a few at a time: a count alone treats an H100 and a B300 alike.
-  const kindsNow = g ? monKindsGrouped(g.kinds) : [];
   const tiles = `
     <div class="mon-tiles mon-tiles-net">
       <div class="mon-tile"><div class="mon-tile-label">${esc(t("GNK price"))}</div>
@@ -766,13 +765,12 @@ function monNetworkTop(o) {
         <div class="mon-tile-rest"><div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
         ${monPriceSources()}</div></div>
       ${monTile(t("Hosts"), monNum(o.hosts.length), t("in epoch {n}", { n: o.epoch.index }), TIPS.hosts)}
-      <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("GPUs hosts report, epoch {n}", { n: o.epoch.index }))}${tip(TIPS.gpusReported)}</div>
+      <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("GPUs hosts report, epoch {n}", { n: g ? g.epoch : o.epoch.index }))}${tip(TIPS.gpusReported)}</div>
         <div class="mon-tile-num">${g ? esc(monNum(g.total)) : "—"}</div>
-        <div class="mon-tile-rest"><div class="mon-tile-sub">${g ? esc(t("{n} working", { n: monNum(g.working) })) : "&nbsp;"}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${g ? esc(t("on the machines that worked in that epoch")) : "&nbsp;"}</div>
         ${g ? `<div class="mon-tile-unit">${esc(t("A count of GPUs, not H100 equivalents"))}</div>` : ""}</div>
-        ${(g && g.h100) || kindsNow.length ? `<div class="mon-tile-side">
-          ${g && g.h100 ? `<div class="mon-tile-h100">${esc(t("In H100 equivalents: about {n}", { n: monNum(g.h100.equivalent) }))}${tip(TIPS.h100Equivalent)}</div>` : ""}
-          ${kindsNow.length ? `<div class="mon-tile-kinds">${kindsNow.slice(0, 6).map(([k, n]) => `<span><b>${esc(monNum(n))}</b> ${esc(k)}</span>`).join("")}${kindsNow.length > 6 ? `<span>+${esc(monNum(kindsNow.slice(6).reduce((a, x) => a + x[1], 0)))} ${esc(t("other"))}</span>` : ""}</div>` : ""}
+        ${g && g.h100 ? `<div class="mon-tile-side">
+          <div class="mon-tile-h100">${esc(t("In H100 equivalents: about {n}", { n: monNum(g.h100.equivalent) }))}${tip(TIPS.h100Equivalent)}</div>
         </div>` : ""}</div>
       <button class="mon-tile mon-tile-link" data-go="votes"><div class="mon-tile-label">${esc(t("Open votes"))}</div>
         <div class="mon-tile-num">${open === null ? "—" : esc(monNum(open))}</div>
@@ -867,7 +865,7 @@ function monGpusCard(o) {
       tip: [t("{n} GPUs reported", { n: monNum(c.gpus) }), monKindsLine(c.kinds), monEpochWhen(c)]
     }))
   });
-  return `<div class="card">${head}${monNowLine(t("{n} GPUs took part", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))}</p>${plot}
+  return `<div class="card">${head}${monNowLine(t("{n} GPUs reported", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))}</p>${plot}
     <p class="small">${esc(t("{a} GPUs then, {b} in epoch {n}. Point at an epoch to see which kinds.", { a: monNum(cap[0].gpus), b: monNum(now.gpus), n: now.epoch }))}</p>
     ${more("What does this count?", `
       <p>${esc(t("Every card the hosts report on the machines that did work in that epoch. The hosts report their own hardware; the network does not check it. GPUs differ a great deal, so the mix matters as much as the number."))}</p>

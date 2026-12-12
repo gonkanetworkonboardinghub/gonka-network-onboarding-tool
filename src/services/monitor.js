@@ -1361,6 +1361,18 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
 
   const totals = (file && file.totals) || null;
   const lastRewards = lastRows.length ? sum(lastRows.map((r) => r.rewarded)) : null;
+  // The GPUs that took part, epoch by epoch (oldest first), and of what kind:
+  // measured by GNOT's data job while the epoch was on, or else Gonkascan's record.
+  const capacity = ((cap && cap.epochs) || []).filter((c) => c.e > now.index - epochs && (c.g != null || c.gs != null)).map((c) => ({
+    epoch: c.e, ...epochWhen(c.e, now), gpus: c.g != null ? c.g : c.gs, kinds: c.k || {}, measured: c.g != null
+  }));
+  // ONE count of the network's GPUs, wherever one is shown: the newest point of
+  // that record, so a tile, a headline and the end of the chart can never
+  // differ. It is the GPUs hosts report on the machines that took part in that
+  // epoch, and it carries its own epoch, so an earlier epoch's count is never
+  // passed off as this one's. Every GPU a host lists, on machines working or
+  // not, stays with that host (hosts[].gpus) and is not added up anywhere.
+  const took = capacity.length ? capacity[capacity.length - 1] : null;
   return {
     epoch: {
       index: now.index, phase: now.phase,
@@ -1373,18 +1385,14 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     totalWeight,
     // The GPUs hosts report — not checked by the network — and what is real: the
     // network's weight in H100s, and the hosts whose weight their GPUs cannot make.
-    gpus: totals ? { total: totals.gpus, working: totals.gpusWorking, machines: totals.machines, kinds: totals.kinds, countedAt: file.asOf, epoch: file.epoch,
-      h100: totals.h100 || null, underReported: totals.underReported || null } : null,
+    gpus: took ? { total: took.gpus, epoch: took.epoch, kinds: took.kinds, measured: took.measured,
+      h100: (totals && totals.h100) || null, underReported: (totals && totals.underReported) || null } : null,
     models: Object.entries(models).map(([model, n]) => ({ model, hosts: n })).sort((a, b) => b.hosts - a.hosts),
     last: lastEpoch ? { epoch: lastEpoch, rewards: lastRewards, hosts: lastRows.length, payout: await soft(epochPayout(seeds, lastEpoch, lastRows)) } : null,
     supply: file ? file.supply : null,
     communityPool: file ? file.communityPool : null,
     past,
-    // The GPUs that took part, epoch by epoch (oldest first), and of what kind:
-    // measured by GNOT's data job while the epoch was on, or else Gonkascan's record.
-    capacity: ((cap && cap.epochs) || []).filter((c) => c.e > now.index - epochs && (c.g != null || c.gs != null)).map((c) => ({
-      epoch: c.e, ...epochWhen(c.e, now), gpus: c.g != null ? c.g : c.gs, kinds: c.k || {}, measured: c.g != null
-    })),
+    capacity,
     // The network's total weight, epoch by epoch (oldest first). What users paid
     // for AI is in the file too but not passed on: an answer still running when
     // an epoch's books close is charged its whole reservation, so it says little.
