@@ -25,6 +25,20 @@
     "electron": "^44.12.2",
     "electron-builder": "^26.15.3"
   },
+  "overrides": {
+    "tar": "^8.1.7",
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.6",
+    "app-builder-lib": {
+      "minimatch": "^11.0.12",
+      "filelist": {
+        "minimatch": "^5.1.9"
+      }
+    },
+    "temp": {
+      "rimraf": "^6.1.4"
+    }
+  },
   "build": {
     "appId": "ai.gonka.setupwizard",
     "productName": "The Gonka Network Onboarding Tool",

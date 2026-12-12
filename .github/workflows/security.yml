@@ -6,8 +6,9 @@
 #
 #   1. the Electron we build with is supported and current
 #      (scripts/check-electron.js, against Electron's own release list);
-#   2. no package we ship, or build with, has a known serious hole
-#      (npm audit).
+#   2. no package the app ships has a known hole of any size, and no tool it
+#      is built with has a known serious one (npm audit). package.json keeps
+#      the build tool's own packages on their current versions ("overrides");
 #   3. the app's own guards still hold (scripts/check-safety.js).
 #
 # A failure here emails the repository owner. Nothing is published from this
@@ -34,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -42,13 +43,14 @@ jobs:
       - name: The Electron we ship still gets security fixes
         run: node scripts/check-electron.js
 
-      # What ends up inside the app people run.
+      # What ends up inside the app people run: a known hole of any size fails.
       - name: Nothing known-bad in what the app ships
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --omit=dev
 
-      # Build tools never reach anyone's computer, so only the worst matter.
+      # The tools the app is built with. They never reach anyone's computer; a
+      # known serious hole in them fails all the same.
       - name: Nothing known-bad in the build tools
-        run: npm audit --audit-level=critical
+        run: npm audit --audit-level=high
 
       # The app's own guards, tried against what they exist for: a hostile
       # manifest, a server that changes identity, links that are not web

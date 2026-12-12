@@ -179,14 +179,17 @@ The short version:
   build made on somebody's laptop cannot reach a release.
 - **Known holes are checked every week.** `.github/workflows/security.yml`
   fails if the Electron version the app ships stopped getting security fixes or
-  is behind on patches (`scripts/check-electron.js`), or if any package the app
-  ships has a known serious hole. `scripts/release.js` runs the Electron check
-  too, so a release can't quietly go out on an unsupported version.
+  is behind on patches (`scripts/check-electron.js`), if any package the app
+  ships has a known hole of any size, or if any tool it is built with has a
+  known serious one (`npm audit`). `package.json` keeps the build tool's own
+  packages on their current versions (`overrides`). `scripts/release.js` runs
+  the Electron check too, so a release can't quietly go out on an unsupported
+  version.
 - **Found a hole?** [SECURITY.md](SECURITY.md) says how to report it privately.
 
 ## Build and run it yourself
 
-Requires Node.js 20 or newer.
+Requires Node.js 22.12 or newer. The builds on GitHub use Node.js 24.
 
 ```bash
 npm ci
