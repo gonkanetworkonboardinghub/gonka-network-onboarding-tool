@@ -20,9 +20,20 @@ named under each part.
   as `ACCOUNT_PUBKEY`, as Gonka's guide does.
 - **Your server password and your SSH key's passphrase.** They are used to
   connect and never saved, on your computer or anywhere else.
-- **Anything about you.** The only thing the app reports is that it was
-  opened: a random number made for that computer, nothing else (see the
-  README).
+- **Anything about you.** The only things the app reports are that it was
+  opened, and that a Checkup & Optimizer was opened: each time a random number
+  made for that computer, nothing else (see the README).
+
+## Making sure it is your server
+
+The first time GNOT connects to a server, it writes down the fingerprint of
+the server's own key on your computer (an address, a fingerprint and a date).
+Every later connection to that address must show the same key. If it does not,
+GNOT sends the server nothing, not even your password, shows you both
+fingerprints and asks: that is expected after you installed the server again
+or were given a new one at the same address, and a warning sign otherwise.
+
+Code: `src/executor/index.js`.
 
 ## 1. Health check: reads only
 
@@ -141,6 +152,19 @@ the node's own local addresses on the server.
   containers (`docker compose ... down`).
 
 Code: `src/services/mynode.js`.
+
+## Where your server downloads from
+
+All of it is fetched by the server itself, by the commands above:
+
+- Gonka's repository on GitHub, and Gonka's container images from the places
+  Gonka's own compose files name
+- the model's weights from Hugging Face, at the version the network approved
+- only when you press that Fix: your system's own package source (`apt-get`),
+  Docker's install script (`get.docker.com`), NVIDIA's package source
+  (`nvidia.github.io`), and the Python package index for the Hugging Face tool
+- `api.ipify.org`, asked once for the server's public address
+- Gonka's public nodes, to sync the chain
 
 ## What stays on the server afterwards
 

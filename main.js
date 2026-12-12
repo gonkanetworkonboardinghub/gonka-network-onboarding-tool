@@ -20,7 +20,9 @@ app.on("second-instance", () => {
 });
 
 const K = require("./src/knowledge");
-const { LocalDriver, SshDriver, localMachine, shq } = require("./src/executor");
+const { LocalDriver, SshDriver, localMachine, shq, setKnownServersFile } = require("./src/executor");
+// Each server's identity is remembered here the first time, and a server that shows another one later is not talked to (src/executor).
+setKnownServersFile(path.join(app.getPath("userData"), "known-servers.json"));
 const scan = require("./src/services/scan");
 const fixes = require("./src/services/fixes");
 const keys = require("./src/services/keys");
@@ -47,6 +49,15 @@ let lastScanFacts = {};     // cached scan facts for fixes / config suggestions
 let updateState = { state: "ok", checked: false };   // set once at boot
 let confirmClose = true;    // ask before closing mid-setup (see createWindow)
 let updating = false;
+
+/** Open a link in the person's browser: a web address or a mail address, nothing else (src/outside.js says why). */
+const { outsideLink } = require("./src/outside");
+function openOutside(url) {
+  const s = outsideLink(url);
+  if (!s) return false;
+  shell.openExternal(s).catch(() => {});
+  return true;
+}
 
 function log(line, stream = "stdout") {
   if (win && !win.isDestroyed()) win.webContents.send("wizard:log", { line, stream });
@@ -94,6 +105,8 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
       // The countdown to the Proof of Compute and every "still working" clock
       // must keep the second, also while the window sits behind another one.
       backgroundThrottling: false,
@@ -129,10 +142,29 @@ function createWindow() {
     saveUi({ zoom: next });
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  // The window shows GNOT's own page and nothing else, ever. A link opens in the person's browser (when it is a web
+  // address: see openOutside), and nothing can take this window to another page: a page from the internet inside this
+  // window could ask the program for anything the app's own page can.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openOutside(url);
     return { action: "deny" };
   });
+  // (The app's own page loading again is not leaving it: "Start over" and a finished setup do that.)
+  const pageOf = (url) => { try { const u = new URL(url); u.hash = ""; u.search = ""; return u.toString(); } catch (_) { return ""; } };
+  let ownPage = pageOf(require("url").pathToFileURL(path.join(__dirname, "renderer", "index.html")).toString());
+  win.webContents.once("did-finish-load", () => { ownPage = pageOf(win.webContents.getURL()) || ownPage; });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (pageOf(url) === ownPage) return;
+    e.preventDefault();
+    openOutside(url);
+  });
+  win.webContents.on("will-redirect", (e) => { e.preventDefault(); });
+  win.webContents.on("will-attach-webview", (e) => { e.preventDefault(); });
+  // Of everything a page can ask the computer for, GNOT's page needs two: showing a notice, and copying text when a
+  // Copy button is pressed. Camera, microphone, location, screen and the rest are refused.
+  const ALLOWED = new Set(["notifications", "clipboard-sanitized-write"]);
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done) => done(ALLOWED.has(permission)));
+  win.webContents.session.setPermissionCheckHandler((_wc, permission) => ALLOWED.has(permission));
 
   // Guard against accidentally closing mid-setup and losing an SSH session /
   // progress. The renderer turns it off on the home screen (unless a server
@@ -323,7 +355,10 @@ ipcMain.handle("app:installUpdate", wrap(async () => {
   }
 }));
 ipcMain.handle("app:platform", wrap(async () => ({ platform: process.platform })));
-ipcMain.handle("app:openExternal", wrap(async ({ url }) => { shell.openExternal(url); return true; }));
+ipcMain.handle("app:openExternal", wrap(async ({ url }) => {
+  if (!openOutside(url)) throw new Error("That is not a web address, so GNOT did not open it.");
+  return true;
+}));
 // Is this the path of a file on this computer? A pasted "ssh -i KEY user@host" names
 // a key that is often only a placeholder; Connect uses it when it is real.
 ipcMain.handle("app:fileExists", wrap(async ({ path: p }) => {
@@ -354,7 +389,29 @@ async function openDriver(mode, ssh) {
     return { driver: d, kind: "local", info: probe.stdout.trim() };
   }
   const s = new SshDriver();
-  await s.connect(ssh);
+  try { await s.connect({ ...ssh, trustNewIdentity: false }); }
+  catch (e) {
+    if (!e || e.code !== "SERVER_IDENTITY_CHANGED" || !win || win.isDestroyed()) throw e;
+    const id = e.identity || {};
+    const pick = await dialog.showMessageBox(win, {
+      type: "warning",
+      buttons: ["Stop", "It is a new or reinstalled server: connect"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "GNOT",
+      message: `The server at ${id.host} looks different than last time`,
+      detail:
+        `When this computer first connected to ${id.host}${id.since ? " (" + id.since + ")" : ""}, the server identified itself with the fingerprint\n${id.before || "(not kept)"}\n\n` +
+        `Now it shows\n${id.now}\n\n` +
+        "Nothing was sent to it.\n\n" +
+        "This is expected if you installed the server again, or rented a new server that was given the same address. Then choose to connect, and GNOT remembers the new fingerprint.\n\n" +
+        "If you did neither, choose Stop: something between this computer and the server may be answering in its place. Check the server at your provider before you connect again."
+    });
+    if (pick.response !== 1) throw new Error(`GNOT did not connect: the server at ${id.host} shows another fingerprint than the one remembered, and you chose to stop. Nothing was sent to it.`);
+    await s.connect({ ...ssh, trustNewIdentity: true });
+  }
+  if (s.identity && s.identity.state === "first") log(`First connection to this server from this computer. GNOT remembered its fingerprint (${s.identity.fingerprint}) and will stop if a server at this address ever shows another one.\n`);
+  if (s.identity && s.identity.state === "replaced") log(`GNOT now remembers this server's new fingerprint (${s.identity.fingerprint}).\n`);
   const probe = await s.exec("uname -a && whoami");
   return { driver: s, kind: "ssh", info: probe.stdout.trim() };
 }

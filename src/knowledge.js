@@ -207,7 +207,7 @@ const overridable = {
   // Gonka adds hardware classes over time — B300 appeared with the DeepSeek
   // V4 configs. An unknown class isn't fatal any more (the UI is null-safe),
   // but until a class is listed here its config files can't be matched to a
-  // machine. Overridable via the remote manifest.
+  // machine. Changed with a release only: the published manifest cannot set it (see acceptRemote).
   gpuClasses: [
     { match: /B300/i, id: "B300" },
     { match: /B200/i, id: "B200" },
@@ -223,7 +223,7 @@ const overridable = {
   // complete, paste-ready node-config.json. A repo file for the same
   // model+GPU class always takes precedence over an entry here; entries whose
   // model leaves the live governance-approved list are hidden automatically.
-  // These are also overridable via the remote manifest.
+  // Changed with a release only: the published manifest cannot set them (see acceptRemote).
   curatedConfigs: [
     {
       model: "MiniMaxAI/MiniMax-M2.7", gpuClass: "A100", gpuCount: 4,
@@ -372,19 +372,143 @@ const overridable = {
 
 let merged = { ...overridable };
 
+/*
+ * What the published manifest may change, and how far.
+ *
+ * The manifest is one file on GitHub, read at every start. It exists so a
+ * Gonka fact that changed (an address, a fee, a version that is current) can
+ * reach every copy the same hour. It must never be a way to make a copy do
+ * something its public code does not show. So nothing is taken from it as it
+ * comes: every value is checked here, a value that does not pass is left out
+ * and the built-in one stays, and what is not named here cannot be set at all.
+ *
+ * In particular the manifest cannot:
+ *   - name another repository to put on a server than Gonka's own on GitHub
+ *   - add a permission for the server's key beyond Gonka's own node messages
+ *     (a permission to move coins can never arrive this way), or raise the fee
+ *     allowance above 100 GNK
+ *   - send the "opened" note anywhere but GNOT's own website
+ *   - point a link in the app, a data file or a download anywhere but Gonka's
+ *     site, GitHub, Discord and GNOT's own addresses
+ *   - change the ready-made node configurations or the list of DNS providers
+ */
+const OWN_MESSAGE = /^\/inference\.(inference|bls)\.Msg[A-Za-z0-9]+$/;
+const text = (max, re) => (v) => (typeof v === "string" && v.length <= max && (!re || re.test(v)) ? v : undefined);
+const number = (min, max) => (v) => (typeof v === "number" && isFinite(v) && v >= min && v <= max ? v : undefined);
+const bool = (v) => (typeof v === "boolean" ? v : undefined);
+const listOf = (item, min, max) => (v) => {
+  if (!Array.isArray(v) || v.length < min || v.length > max) return undefined;
+  const out = v.map(item);
+  return out.every((x) => x !== undefined) ? out : undefined;
+};
+/** Only the keys named, each through its own check; a key that fails is left out. */
+const shape = (fields) => (v) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out = {};
+  for (const k of Object.keys(fields)) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    const got = fields[k](v[k]);
+    if (got !== undefined) out[k] = got;
+  }
+  return out;
+};
+const noDots = (v) => (v !== undefined && !v.includes("..") ? v : undefined);
+const SAFE_PATH = /^[A-Za-z0-9._\/-]{1,160}$/;
+// GNOT's own places on GitHub, and GNOT's website.
+const ours = text(400, /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/gonkanetworkonboardinghub\/[A-Za-z0-9._\/%-]+$/);
+const oursOrOff = (v) => (v === "" ? "" : noDots(ours(v)));
+const ourWebsite = (v) => (v === "" ? "" : text(200, /^https:\/\/gonkanetworkonboardingtool\.com\/functions\/[a-z0-9-]{1,60}$/)(v));
+// A link the app opens in the browser: Gonka's site, GitHub, Discord, GNOT's website.
+const link = text(400, /^https:\/\/((www\.)?gonka\.ai|github\.com|discord\.com|discord\.gg|(www\.)?gonkanetworkonboardingtool\.com)(\/[A-Za-z0-9._~\/#?&=%+-]*)?$/);
+const sha256 = text(64, /^[0-9a-f]{64}$/);
+const version = text(20, /^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
+const release = text(400, /^https:\/\/github\.com\/gonkanetworkonboardinghub\/gonka-host-setup\/releases\/[A-Za-z0-9._\/%-]+$/);
+const build = shape({ url: (v) => noDots(release(v)), sha256 });
+const ngonkaUpTo = (max) => (v) => (typeof v === "string" && /^\d{1,15}$/.test(v) && BigInt(v) <= max ? v : undefined);
+
+const ACCEPT = {
+  chainId: text(40, /^[a-z0-9-]{3,40}$/),
+  repo: shape({
+    url: text(120, /^https:\/\/github\.com\/gonka-ai\/[A-Za-z0-9._-]{1,60}$/),
+    branch: (v) => noDots(text(80, /^[A-Za-z0-9._\/-]{1,80}$/)(v)),
+    joinDir: (v) => noDots(text(160, /^[A-Za-z0-9._-][A-Za-z0-9._\/-]{0,159}$/)(v))
+  }),
+  seedNodes: listOf(text(120, /^https?:\/\/[A-Za-z0-9.-]{1,100}(:\d{1,5})?$/), 1, 12),
+  seedP2P: text(120, /^tcp:\/\/[A-Za-z0-9.-]{1,100}:\d{1,5}$/),
+  mlOpsPermissions: listOf(text(120, OWN_MESSAGE), 8, 40),
+  mlOpsFeeAllowanceNgonka: ngonkaUpTo(100000000000n),          // at most 100 GNK
+  gasPriceNgonka: number(0, 1000),
+  feeStartGnk: number(0, 1000),
+  checkedAgainst: shape({
+    chain: text(30, /^v?[0-9][0-9A-Za-z.-]*$/), on: text(10, /^\d{4}-\d{2}-\d{2}$/), realRun: text(10, /^\d{4}-\d{2}-\d{2}$/),
+    feeGroups: listOf(text(20, /^[a-z]{1,20}$/), 0, 10)
+  }),
+  compatUrl: oursOrOff, epochsUrl: oursOrOff, networkUrl: oursOrOff, governanceUrl: oursOrOff,
+  capacityUrl: oursOrOff, usageUrl: oursOrOff, feesUrl: oursOrOff, checkupUrl: oursOrOff,
+  checkupLocal: bool,
+  api: shape(Object.fromEntries(Object.keys(overridable.api).map((k) => [k, (v) => noDots(text(160, /^\/[A-Za-z0-9._\/-]{1,159}$/)(v))]))),
+  requirements: shape({
+    cudaMin: text(10, /^\d{1,3}\.\d{1,3}$/), cudaMain: text(10, /^\d{1,3}\.\d{1,3}$/), cudaFloor: text(10, /^\d{1,3}\.\d{1,3}$/),
+    driverMain: number(300, 2000),
+    networkNode: shape({ cpuCores: number(1, 1024), ramGB: number(1, 8192), diskGB: number(1, 1000000) }),
+    mlNodeRamToVramRatio: number(0.1, 10)
+  }),
+  ports: shape({ public: listOf(number(1, 65535), 1, 20), internalOnly: listOf(number(1, 65535), 1, 20) }),
+  hfHome: (v) => noDots(text(160, /^\/[A-Za-z0-9._\/-]{1,159}$/)(v)),
+  modelRevisions: (v) => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    const out = {};
+    for (const k of Object.keys(v).slice(0, 60)) {
+      if (/^[A-Za-z0-9._-]{1,80}\/[A-Za-z0-9._-]{1,120}$/.test(k) && typeof v[k] === "string" && /^[0-9a-f]{40}$/.test(v[k])) out[k] = v[k];
+    }
+    return out;
+  },
+  collateralBufferX: number(1, 10),
+  setupNgonka: number(0, 10000000000),                         // at most 10 GNK
+  setupTook: text(600),
+  firstDayCostGnk: number(0, 1000),
+  usageEndpoint: ourWebsite,
+  docs: shape(Object.fromEntries(Object.keys(overridable.docs).map((k) => [k, link]))),
+  // The release channel (src/update.js). A download is only ever one of GNOT's own release files, with its fingerprint.
+  app: shape({
+    latest: version, minSupported: version, notes: text(4000), urgent: bool,
+    url: (v) => noDots(release(v)), installer: (v) => noDots(release(v)), sha256,
+    mac: shape({
+      latest: version, minSupported: version, notes: text(4000), urgent: bool,
+      page: (v) => noDots(ours(v)) || link(v), arm64: build, x64: build
+    })
+  }),
+  urgent: bool,
+  // The Gonka Host Skill's own files (folder/program/gnot.js, "update"): each one named, with its fingerprint, from GNOT's own places.
+  folder: shape({
+    version, asOf: text(10, /^\d{4}-\d{2}-\d{2}$/), notes: text(4000),
+    files: listOf(shape({ path: (v) => noDots(text(200, /^[\w.\-\/]{1,200}$/)(v)), url: (v) => noDots(ours(v)), sha256 }), 0, 3000)
+  })
+};
+/** The manifest as it came, reduced to what it may set. Never throws. */
+function acceptRemote(remote) {
+  try { return shape(ACCEPT)(remote) || {}; } catch (_) { return {}; }
+}
+
 async function loadRemoteManifest() {
   if (!REMOTE_MANIFEST_URL) return merged;
   try {
     const res = await fetch(REMOTE_MANIFEST_URL, { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
       const remote = await res.json();
-      merged = deepMerge({ ...overridable }, remote);
+      merged = deepMerge(JSON.parse(JSON.stringify(plain(overridable))), acceptRemote(remote));
+      // What the manifest cannot set is the built-in value itself (the GPU classes hold patterns, which a copy would lose).
+      merged.gpuClasses = overridable.gpuClasses;
+      merged.curatedConfigs = overridable.curatedConfigs;
+      merged.dnsProviders = overridable.dnsProviders;
     }
   } catch (e) {
     // Offline or manifest missing — built-in defaults are used.
   }
   return merged;
 }
+/** The built-in facts without the parts that are not plain data. */
+function plain(o) { const { gpuClasses, ...rest } = o; return rest; }
 
 /**
  * The manifest's `app` section read again, for an app that has been open a
@@ -398,12 +522,14 @@ async function fetchRemoteApp() {
     const res = await fetch(REMOTE_MANIFEST_URL, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (!res.ok) return null;
     const remote = await res.json();
-    return remote && remote.app ? remote.app : null;
+    const app = acceptRemote({ app: remote && remote.app }).app;
+    return app && Object.keys(app).length ? app : null;
   } catch (_) { return null; }
 }
 
 function deepMerge(base, over) {
   for (const k of Object.keys(over)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
     if (over[k] && typeof over[k] === "object" && !Array.isArray(over[k]) &&
         base[k] && typeof base[k] === "object" && !Array.isArray(base[k])) {
       base[k] = deepMerge(base[k], over[k]);
@@ -429,7 +555,6 @@ function deepMerge(base, over) {
  * and the correction would vanish the next day.
  */
 const COMPAT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const OWN_MESSAGE = /^\/inference\.(inference|bls)\.Msg[A-Za-z0-9]+$/;
 
 async function loadCompat() {
   if (!merged.compatUrl) return merged;
@@ -461,4 +586,4 @@ async function loadCompat() {
 
 function get() { return merged; }
 
-module.exports = { get, loadRemoteManifest, loadCompat, fetchRemoteApp, REMOTE_MANIFEST_URL };
+module.exports = { get, loadRemoteManifest, loadCompat, fetchRemoteApp, REMOTE_MANIFEST_URL, _internal: { acceptRemote, deepMerge, settable: Object.keys(ACCEPT) } };

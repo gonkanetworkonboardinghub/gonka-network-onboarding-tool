@@ -238,10 +238,33 @@ module.exports = function register(G) {
 
   /* ---- the server --------------------------------------------------------- */
 
-  async function withServer(fn, server) {
+  /**
+   * Every server's identity is remembered in my-node/known-servers.json the first time this folder connects to it
+   * (an address, a fingerprint, a date: nothing secret). A server that shows another identity later is not talked to:
+   * nothing is sent, and the message below says what to ask the person. Only the person knows whether they installed
+   * the server again or rented a new one at the same address, so only `gnot server use ... --new-server` replaces it.
+   */
+  function executor() {
+    const X = require(path.join(ROOT, "src", "executor"));
+    X.setKnownServersFile(path.join(G.HOME, "known-servers.json"));
+    return X;
+  }
+  function otherIdentity(e, sv) {
+    if (!e || e.code !== "SERVER_IDENTITY_CHANGED") return e;
+    const id = e.identity || {}, login = `${sv.username || "root"}@${sv.host}${(sv.port || 22) !== 22 ? " -p " + sv.port : ""}`;
+    const err = new Error(
+      `The server at ${sv.host} does not identify itself as it did when this folder first connected to it${id.since ? " (" + id.since + ")" : ""}. Nothing was sent to it.` + NL +
+      `   then: ${id.before || "(not kept)"}` + NL + `   now:  ${id.now}` + NL +
+      "Ask the person, do not decide this yourself: did they install the server again, or rent a new server that was given the same address?" + NL +
+      `   Yes: gnot server use ${login} --new-server   (the new identity is remembered, and the setup starts on it)` + NL +
+      "   No: stop here. Something between this computer and the server may be answering in its place. The person checks the server at their provider first.");
+    err.code = e.code;
+    return err;
+  }
+  async function withServer(fn, server, opts = {}) {
     const s = S(), sv = server || s.server;
     if (!sv || (sv.mode !== "local" && !sv.host)) throw new Error("No server yet. Run: gnot server use <user>@<the server's address>   (the login line the provider shows, for example root@203.0.113.7 or ubuntu@203.0.113.7)");
-    const { SshDriver, LocalDriver } = require(path.join(ROOT, "src", "executor"));
+    const { SshDriver, LocalDriver } = executor();
     let d;
     if (sv.mode === "local") {
       // this computer as "the server": for GNOT's own tests only, never offered to a person
@@ -250,7 +273,10 @@ module.exports = function register(G) {
       if (process.platform === "win32" && !(await d.exec("echo WSL_OK")).stdout.includes("WSL_OK")) throw new Error("This computer has no Linux to test with.");
     } else {
       d = new SshDriver();
-      await d.connect({ host: sv.host, port: sv.port || 22, username: sv.username || "root", privateKeyPath: sv.privateKeyPath || undefined });
+      try { await d.connect({ host: sv.host, port: sv.port || 22, username: sv.username || "root", privateKeyPath: sv.privateKeyPath || undefined, trustNewIdentity: !!opts.newServer }); }
+      catch (e) { throw otherIdentity(e, sv); }
+      if (d.identity && d.identity.state === "first") note(`First connection to ${sv.host} from this folder. Its identity (${d.identity.fingerprint}) is remembered in my-node/known-servers.json; a server at this address that shows another one later is not talked to.`);
+      if (d.identity && d.identity.state === "replaced") note(`The new identity of ${sv.host} (${d.identity.fingerprint}) is remembered from now on.`);
     }
     try { return await fn(d, s); } finally { try { d.dispose(); } catch (_) { /* closed */ } }
   }
@@ -326,7 +352,7 @@ module.exports = function register(G) {
       else {
         const at = rest.find((x) => /@/.test(x)) || "";
         const [username, host] = at.split("@");
-        if (!username || !host) throw new Error("Give it as the provider shows it, user and address: gnot server use root@203.0.113.7   (or ubuntu@203.0.113.7)   [-p 22] [-i path/to/private-key]");
+        if (!username || !host) throw new Error("Give it as the provider shows it, user and address: gnot server use root@203.0.113.7   (or ubuntu@203.0.113.7)   [-p 22] [-i path/to/private-key]   [--new-server, only when the person says the server at this address is a new or reinstalled one]");
         const p = rest.indexOf("-p"), i = rest.indexOf("-i");
         const made = keys().sshKeyInfo(), st = S();
         const key = i >= 0 ? rest[i + 1] : st.keyPath || (st.server && st.server.privateKeyPath) || (made && made.privatePath) || "";
@@ -336,10 +362,14 @@ module.exports = function register(G) {
       // only a server that answers is kept: a wrong address or key never sticks.
       // A server that was rented a minute ago is often still starting: its address answers and its SSH port does not
       // yet. That is waited out here (up to three minutes), instead of failing with a timeout nobody can read.
-      let info = null;
+      let info = null, replaced = false;
       for (let tries = 0; ; tries++) {
-        try { info = await withServer(async (d) => (await d.exec("uname -a && whoami")).stdout.trim(), sv); break; }
+        try {
+          info = await withServer(async (d) => { replaced = !!(d.identity && d.identity.state === "replaced"); return (await d.exec("uname -a && whoami")).stdout.trim(); }, sv, { newServer: flags.has("--new-server") });
+          break;
+        }
         catch (e) {
+          if (e && e.code === "SERVER_IDENTITY_CHANGED") throw e;
           const starting = sv.mode === "ssh" && /timed out|handshake|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ETIMEDOUT|connect/i.test(String(e && e.message)) && !/authentication|auth methods|permission denied|key/i.test(String(e && e.message));
           if (!starting || tries >= 8) throw starting ? new Error(`${sv.host} did not let this computer in after three minutes (${e.message}). Check with the person: is the server shown as running at the provider, is this its address, and is port 22 the SSH port the provider names? Then run the same command again.`) : e;
           note(tries === 0 ? "The server does not answer yet. A server that was just rented can take a few minutes to start: trying again every 20 seconds…" : "  not yet…");
@@ -347,7 +377,8 @@ module.exports = function register(G) {
         }
       }
       const before = S().server || null;
-      const other = !before || before.mode !== sv.mode || before.host !== sv.host;
+      // a server that shows a new identity, which the person confirmed, is another server, even at the address of the one before
+      const other = !before || before.mode !== sv.mode || before.host !== sv.host || replaced;
       let putAside = false;
       keep((s) => {
         s.setup = s.setup || {};
@@ -451,9 +482,11 @@ module.exports = function register(G) {
       out("   " + k.publicKey.trim() + NL);
       out("The password is used for this one login and kept nowhere.");
       const password = await askSecret(`Password of ${at} (it does not show as you type): `);
-      const { SshDriver } = require(path.join(ROOT, "src", "executor"));
+      const { SshDriver } = executor();
       const d = new SshDriver();
-      await d.connect({ host, port, username, password });
+      // The password goes only to a server that shows the identity remembered for this address (or to one never seen before).
+      try { await d.connect({ host, port, username, password }); }
+      catch (e) { throw otherIdentity(e, { host, port, username }); }
       try {
         const line = k.publicKey.trim().replace(/'/g, "");
         const r = await d.exec(`mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && (grep -qxF '${line}' ~/.ssh/authorized_keys || echo '${line}' >> ~/.ssh/authorized_keys) && echo KEY_IS_THERE`, { timeoutMs: 30000 });

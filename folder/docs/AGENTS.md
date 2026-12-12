@@ -137,6 +137,13 @@ it once, plainly, with the numbers. Do not say it again in every message.
   model the network does not pay for, a step on a node that is already
   running, switching a node off before its epoch has ended). Never add one on
   your own. Explain what was refused and let the person choose.
+- **`--new-server`** is the person's too. The folder remembers each server's
+  identity (the fingerprint of its key) the first time it connects. When a
+  server at that address shows another one, nothing is sent to it and the
+  program stops. That is normal after the person installed the server again
+  or rented a new one at the same address, and a warning sign otherwise: only
+  they know which. Show them both fingerprints and ask. Add `--new-server`
+  only when they say the server is new.
 - **`gnot node choices pick <model> <host | refuse>`** keeps a choice the
   person made, before they sign. Run it only for what the person themselves
   chose. After signing, changing a choice is their own step (`gnot node

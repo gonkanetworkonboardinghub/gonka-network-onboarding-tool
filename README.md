@@ -8,6 +8,9 @@ It checks your server against everything Gonka needs, fixes what's missing,
 creates your wallet on your own computer, sets up and registers the node, and
 then follows it: how it's doing, what it earns, voting, and a safe shutdown.
 
+GNOT is an independent tool. It is not made by Gonka's developers and does not
+speak for them. Gonka's own code and guide are at [gonka.ai](https://gonka.ai).
+
 ![Gonka Host Setup: choose a model and the GPUs your server has](docs/images/host-setup.webp)
 
 > **Source available for review.** This code is public so anyone can read it
@@ -88,28 +91,80 @@ The short version:
   never saves your server password or your passphrase on your computer, and
   your wallet's passphrase never goes to your server. Step
   by step: [docs/what-gnot-does-on-your-server.md](docs/what-gnot-does-on-your-server.md).
-- **No accounts, and nothing about you is collected.** The app talks to Gonka network nodes,
-  GitHub (the update manifest, releases, Gonka's official repository for
-  supported configurations, and this repository's `data` branch for the
-  network's figures), GitHub Container Registry (to check node images),
-  two public GNK price sources for "Mine it or buy it?" (CoinGecko and
-  CoinPaprika), your own server — and GNOT's
-  website, at most once an hour while it is open, to
-  say it was opened: a random number made for that computer, nothing else
-  (`src/services/usage.js`).
-  That is how the website counts the computers that use the app; the app says
-  so on its first screen.
+- **No accounts, and nothing about you is collected.** From your computer the
+  app talks to:
+  - Gonka network nodes: Gonka's own public nodes, for the chain's data and to
+    send what you sign, and the public address of a node you follow, to see
+    whether it answers;
+  - GitHub: the update manifest and the releases, Gonka's official repository
+    (supported configurations), this project's `data` branch (the network's
+    figures), and GitHub Container Registry (which node images exist);
+  - two public GNK price sources for "Mine it or buy it?" (CoinGecko and
+    CoinPaprika), and one GPU provider's public price list for the rental
+    estimate (Spheron);
+  - your own server, over SSH;
+  - only if you switch on warnings to your phone: Telegram, Discord or Slack,
+    with the bot or the channel link you made yourself
+    (`src/services/phone.js`);
+  - GNOT's website, to be counted: at most once an hour while the app is open,
+    and at most once a day when you open the Checkup & Optimizer. Each note is
+    a random number made for that computer and which of the two it is, nothing
+    else (`src/services/usage.js`). That is how the website counts the
+    computers that use the app; the app says so on its first screen.
+
+  That is the whole list. To see it for yourself, search `main.js` and `src`
+  for `https://`.
 - **One public note on the chain.** The transactions your wallet signs in the
   app (the permission grant, and the registration or collateral deposit when
   the app sends them) carry the memo `Set up with GNOT v<version>`
-  (`GNOT_MEMO` in `src/services/keys.js`). It says nothing about you. It exists
+  (`GNOT_MEMO` in `src/services/keys.js`; from the Gonka Host Skill the
+  version is followed by the word `folder`). It says nothing about you, and
+  the app says so on its first screen. It exists
   so anyone can count the nodes GNOT has helped bring into the network, straight
   from the chain: `scripts/onboarded-snapshot.js` finds those transactions and
   publishes the count per epoch, with every transaction hash as proof. A vote
   cast from Monitor/Vote carries `Voted with GNOT v<version>` instead, and is
-  not counted.
+  not counted; the app says so before the vote is sent.
 - **Updates and installs are verified.** The app and both install scripts
-  check each download's SHA-256 against `manifest.json` before running it.
+  check each download's SHA-256 against `manifest.json` before running it, and
+  the app downloads an update only over HTTPS, from this project's own releases.
+- **Every update is required.** When a new version is out, the app stops until
+  it is installed: Gonka changes often, and an out-of-date setup can cost a
+  host an epoch. It also means that with each update you trust this project
+  again. What makes that trust checkable: each version is a tag in this
+  repository, its build log is public, the file's SHA-256 is in
+  `manifest.json`, and GitHub's signed record (below) ties the file to the
+  commit it was built from.
+- **The builds carry no paid developer certificate.** Windows and macOS know a
+  publisher by a certificate bought under a legal name, and this project has
+  none. So Windows may show its "protected your PC" notice for the installer,
+  and macOS would refuse to open the app. The install commands deal with that
+  in the open: only after the SHA-256 matches, `install.ps1` takes the
+  "downloaded from the internet" mark off the installer, and `install.sh`
+  takes macOS's quarantine mark off the copied app. What stands in for the
+  certificate is the SHA-256 in `manifest.json` and GitHub's signed build
+  record, which anyone can check.
+- **The published settings cannot change what the app does.** `manifest.json`
+  lets a Gonka fact that changed (an address, a fee, which version is current)
+  reach every copy the same hour. Every value in it is checked before it is
+  used (`acceptRemote` in `src/knowledge.js`), and what is not on that list
+  cannot be set at all. It cannot name another repository to put on a server,
+  add a permission that moves coins, raise the fee allowance above 100 GNK, or
+  point a download, a link or the counting note anywhere but Gonka's and this
+  project's own addresses.
+- **Each server is remembered.** The first time the app connects to a server,
+  it writes down the fingerprint of the server's own key (`known-servers.json`
+  in the app's data folder; an address, a fingerprint and a date). If a server
+  at that address later shows another key, the app sends it nothing, not even
+  the password, and asks you first: that is expected after you installed the
+  server again, and a warning sign otherwise (`src/executor/index.js`).
+- **The app's window shows only the app.** The page runs sandboxed, loads
+  nothing from the internet and cannot be taken to another page. A link opens
+  in your own browser, and only when it is a web or mail address
+  (`main.js`, `src/outside.js`, `renderer/index.html`).
+- **These guards are tested.** `node scripts/check-safety.js` tries each of
+  them: a hostile manifest, a server that changes identity, links that are not
+  web addresses, a download over an unencrypted address.
 - **Every published build is signed by GitHub as coming from this source.**
   The builds are made by this repository's own workflow
   (`.github/workflows/build.yml`), and GitHub attaches a signed record of the
@@ -127,6 +182,7 @@ The short version:
   is behind on patches (`scripts/check-electron.js`), or if any package the app
   ships has a known serious hole. `scripts/release.js` runs the Electron check
   too, so a release can't quietly go out on an unsupported version.
+- **Found a hole?** [SECURITY.md](SECURITY.md) says how to report it privately.
 
 ## Build and run it yourself
 
@@ -162,7 +218,8 @@ what the code does.
 main.js, preload.js      Electron main process and the bridge to the UI
 renderer/                The interface (home screen, Gonka Host Setup, 11 languages)
 src/knowledge.js         Gonka network facts, overridable from manifest.json
-src/executor/            Local and SSH command runners
+src/executor/            Local and SSH command runners, and each server's remembered identity
+src/outside.js           Which links may leave the app
 src/services/            Health check, fixes, deployment, wallet, network data
 src/update.js            Is this copy up to date?
 src/updater.js           Download, verify and install an update

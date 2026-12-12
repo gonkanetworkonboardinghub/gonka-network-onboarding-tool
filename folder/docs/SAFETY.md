@@ -44,11 +44,30 @@ out of date.
   *Where to look:* `GONKA.md`, section 8, and `program/src/services/deploy.js`.
 - The SSH key this folder uses is made on your computer; only its public half
   goes to the provider.
+- The first time this folder connects to a server, it writes down the
+  fingerprint of the server's own key in `my-node/known-servers.json` (an
+  address, a fingerprint and a date). If a server at that address later shows
+  another key, nothing is sent to it, and the program tells the AI to ask you.
+  Only you know whether you installed the server again or rented a new one at
+  the same address; if you did neither, something may be answering in the
+  server's place.
+  *Where to look:* "Each server's identity" in
+  `program/src/executor/index.js`, and `otherIdentity` in `program/setup.js`.
 
 ## What it reads and what it sends
 
 - It reads public data: the Gonka chain, the data files GNOT publishes on
   GitHub, and providers' public price lists.
+- Who the program talks to from your computer, in full: Gonka network nodes
+  (Gonka's own, and the public address of a node you follow, to see whether it
+  answers); GitHub (GNOT's data files and file list, Gonka's own repository,
+  and GitHub's container registry, to read which node versions exist); two
+  public GNK price sources (CoinGecko and CoinPaprika) and one GPU provider's
+  public price list (Spheron); your server, over SSH; GNOT's website, for the
+  two notes below; and, only if you switch on warnings to your phone,
+  Telegram, Discord or Slack, with the bot or the channel link you made.
+  *Where to look:* search the folder `program` for `https://`. The addresses
+  that can change are in `program/src/knowledge.js`.
 - It sends two short notes to GNOT's website so GNOT can count how many
   computers use it: one when the program runs (at most once an hour), one
   when a Checkup & Optimizer is worked out (at most once a day). A note holds
@@ -60,13 +79,22 @@ out of date.
   `program/gnot.js`.
 - The Checkup & Optimizer and its page are worked out on your computer and
   sent nowhere.
-- Every address the program talks to is in `program/src/knowledge.js`.
+- The program signs your node's registration with a public note that anyone
+  can see on the chain: "Set up with GNOT", this folder's version number and
+  the word "folder". A vote carries "Voted with GNOT" in the same way. The
+  notes say nothing about you.
+  *Where to look:* `GNOT_MEMO` in `program/src/services/keys.js`.
 
 ## Updates
 
 - `node program/gnot.js update` asks a list GNOT publishes on GitHub which
   files are current, downloads the ones that changed, and keeps a file only if
   its fingerprint (SHA-256) matches the list.
+- The list can only name files inside this folder, from GNOT's own places on
+  GitHub. The same check keeps what GNOT publishes from changing the program
+  in other ways: it cannot name another repository to put on your server, or
+  add a permission that moves GNK.
+  *Where to look:* `acceptRemote` in `program/src/knowledge.js`.
 - That proves a file is the one GNOT published. It does not prove the change
   is good: an update can change the program and the AI's rules, so with
   updates you trust GNOT. Two things make that trust checkable:

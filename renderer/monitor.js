@@ -2250,7 +2250,8 @@ function monBallotHtml(p) {
         <span>${esc(t("The network accepts this vote. The fee is about {fee}.", { fee: monGnk(b.fee) }))}</span>
         <button class="primary" id="mon-b-send" ${b.stage === "sending" ? "disabled" : ""}>${b.stage === "sending" ? loadingInline(t("Sending…")) : esc(t("Send the vote: {option}", { option: monVoteWord(b.option) }))}</button>
         <button id="mon-b-cancel" ${b.stage === "sending" ? "disabled" : ""}>${esc(t("Cancel"))}</button>
-      </div>`;
+      </div>
+      <p class="small">${esc(t("Like every vote, it is public on the chain, and it carries the note \"Voted with GNOT\" with the app's version number."))}</p>`;
     else if (b && b.stage === "done") flow = `<div class="mon-ballot-flow ok">${esc(t("Voted {option}. You can change the vote until it ends; the last one counts.", { option: monVoteWord(b.option) }))}</div>`;
     if (b && b.error) flow += `<p class="small mon-err">${esc(b.error)}</p>`;
     return `

@@ -4,7 +4,8 @@
  *
  *   node scripts/onboarded-snapshot.js <previous.json> <earnings.json> <out.json> <epochs.json>
  *
- * Every transaction GNOT signs carries the public note "Set up with GNOT vX"
+ * Every transaction GNOT signs carries the public note "Set up with GNOT" and
+ * the version (from the folder: the version and the word "folder")
  * (src/services/keys.js): the permission grant every setup sends, plus the
  * registration fallback and collateral deposits. This finds those
  * transactions on the chain, takes the participant who signed each one, and

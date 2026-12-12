@@ -7,7 +7,11 @@
 #   1. reads manifest.json from this repository to learn the newest Mac version
 #   2. downloads that version for this Mac's chip (Apple silicon or Intel)
 #   3. checks the file's SHA-256 against the one published in manifest.json
-#   4. puts The Gonka Network Onboarding Tool in Applications and opens it
+#   4. puts The Gonka Network Onboarding Tool in Applications, takes macOS's
+#      "downloaded from the internet" mark (quarantine) off that copy, and
+#      opens it. The app carries no paid Apple developer certificate, so macOS
+#      would refuse to open it with the mark on; the SHA-256 check in step 3 is
+#      what this script goes by instead.
 # Nothing else is downloaded, changed or collected, and no password is asked.
 #
 # Everything lives inside main(), called on the last line: when this arrives

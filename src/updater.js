@@ -33,16 +33,26 @@ const { pipeline } = require("stream/promises");
  * is exactly what installing an update does. A crash there would strand
  * people, because the app makes updates compulsory. This path has no such
  * problem, and follows the redirect GitHub sends to its file storage.
+ *
+ * Only ever over HTTPS, the redirects too: an address that is not encrypted is
+ * refused, whatever the manifest says. The one exception is this computer
+ * itself (http://127.0.0.1), and only as the first address, never as a
+ * redirect: the build's own test serves the new version from the machine it
+ * runs on (.github/workflows/build.yml), and nothing outside a computer can
+ * answer at that address.
  */
-function openDownload(url, redirectsLeft = 5) {
+function openDownload(url, redirectsLeft = 5, first = true) {
   return new Promise((resolve, reject) => {
-    const lib = url.startsWith("http:") ? http : https;
-    const req = lib.get(url, { headers: { "User-Agent": "Gonka-Network-Onboarding-Tool" } }, (res) => {
+    let at;
+    try { at = new URL(String(url)); } catch (_) { return reject(new Error("The download address is not a web address.")); }
+    const thisComputer = first && at.protocol === "http:" && at.hostname === "127.0.0.1";
+    if (at.protocol !== "https:" && !thisComputer) return reject(new Error("The download address is not an encrypted one (https), so it was not used."));
+    const req = (thisComputer ? http : https).get(url, { headers: { "User-Agent": "Gonka-Network-Onboarding-Tool" } }, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();
         if (!redirectsLeft) return reject(new Error("The download server kept redirecting."));
-        return resolve(openDownload(new URL(res.headers.location, url).toString(), redirectsLeft - 1));
+        return resolve(openDownload(new URL(res.headers.location, url).toString(), redirectsLeft - 1, false));
       }
       if (code !== 200) { res.resume(); return reject(new Error(`The download server answered HTTP ${code}.`)); }
       resolve(res);
@@ -180,4 +190,4 @@ async function startMacUpdate(u, tmpDir, onProgress) {
   child.unref();
 }
 
-module.exports = { downloadVerified, canSelfUpdate, macBundlePath, startWindowsUpdate, startMacUpdate };
+module.exports = { downloadVerified, canSelfUpdate, macBundlePath, startWindowsUpdate, startMacUpdate, _internal: { openDownload } };

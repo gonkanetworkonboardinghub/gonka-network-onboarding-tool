@@ -157,8 +157,10 @@ an address, a key, a server, a name, anything you type, or anything the
 Checkup & Optimizer found. `node program/gnot.js count` shows both notes
 exactly.
 
-The program signs your node's registration with the same public note the GNOT
-app uses ("Set up with GNOT"), which anyone can see on the chain.
+The program signs your node's registration with the public note the GNOT app
+uses ("Set up with GNOT"), followed by this folder's version number and the
+word "folder". A vote carries "Voted with GNOT" in the same way. Anyone can see
+both on the chain; they say nothing about you.
 
 ## If you also use the GNOT app
 

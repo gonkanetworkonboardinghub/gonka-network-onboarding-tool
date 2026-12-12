@@ -5,8 +5,9 @@
  *   node scripts/publish-settings.js --confirm  → publishes it
  *
  * manifest.json on the public repo is read by every installed copy each time
- * it starts, and whatever it holds replaces the facts built into the app
- * (src/knowledge.js `overridable`). That is how a change at Gonka can be
+ * it starts, and what it holds replaces the facts built into the app
+ * (src/knowledge.js `overridable`), as far as the app's own check lets it
+ * (`acceptRemote`, same file: Gonka facts only, within fixed limits). That is how a change at Gonka can be
  * answered the same day: when the chain's v0.2.16 dropped a permission the app
  * granted, the corrected list went out this way.
  *
@@ -14,6 +15,7 @@
  *   - the `app` block (which version is current, its files and hashes) is
  *     untouched — that belongs to scripts/release.js and scripts/publish.js;
  *   - no setting the live file has is lost;
+ *   - every setting is one an installed copy would take (acceptRemote);
  *   - every permission is one of Gonka's own messages;
  *   - the live chain accepts, in a dry run, the grant an installed copy would
  *     send with these settings (nothing is signed, nothing is sent).
@@ -52,6 +54,11 @@ const DRY_RUN_ACCOUNT = "gonka1k5w0zarzz3maqh8t4y9cax6eqqfldy7kphzc74";
   const lost = Object.keys(live).filter((key) => !(key in staged));
   if (lost.length) die("The published file has settings this one lacks: " + lost.join(", "));
   const changed = Object.keys(staged).filter((key) => !same(staged[key], live[key]));
+  // An installed copy takes only what passes its own check. Better to hear it here than to publish a setting no copy uses.
+  const inOrder = (v) => (Array.isArray(v) ? v.map(inOrder) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, inOrder(v[k])])) : v);
+  const taken = K._internal.acceptRemote(JSON.parse(stagedText));
+  const refused = Object.keys(staged).filter((key) => !same(inOrder(taken[key]), inOrder(staged[key])));
+  if (refused.length) die("An installed copy would not take: " + refused.join(", ") + " (acceptRemote in src/knowledge.js). A change like that goes out with a release.");
 
   console.log("Settings that change for every installed copy at its next start:");
   for (const key of changed) {

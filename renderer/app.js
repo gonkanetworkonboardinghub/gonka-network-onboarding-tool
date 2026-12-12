@@ -1063,7 +1063,7 @@ RENDER.welcome = () => {
           <li>${t("Nothing gets installed on your server without showing you the exact commands first.")}</li>
         </ul>
         <details class="more"><summary>${esc(t("What it does share"))}</summary><div class="more-body">
-          <p>${t("One thing it does add: the transactions your wallet signs here carry a public note, <b>Set up with GNOT</b>, so anyone can count the nodes this app has helped bring into the network. The note says nothing about you.")}</p>
+          <p>${t("One thing it does add: the transactions your wallet signs here carry a public note, <b>Set up with GNOT</b>, so anyone can count the nodes this app has helped bring into the network. The note says nothing about you.")} ${t("The note ends with the app's version number.")}</p>
           <p>${esc(t("And when the app opens, it tells our website so — a random number for this computer, nothing else — so we can count exactly how many computers use it, instead of guessing from downloads."))}</p>
           <p>${esc(t("The same short note goes, at most once a day, when you open the Checkup & Optimizer. It never says which node you looked at or what the Checkup & Optimizer showed."))}</p>
         </div></details>

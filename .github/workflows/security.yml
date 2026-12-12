@@ -2,12 +2,13 @@
 #
 # The app is Electron, which is Chrome plus Node, so a Chrome hole is our hole.
 # Holes are found constantly and fixed in the newest three Electron versions
-# only, so being a year behind is the same as shipping known holes. Two checks:
+# only, so being a year behind is the same as shipping known holes. Three checks:
 #
 #   1. the Electron we build with is supported and current
 #      (scripts/check-electron.js, against Electron's own release list);
 #   2. no package we ship, or build with, has a known serious hole
 #      (npm audit).
+#   3. the app's own guards still hold (scripts/check-safety.js).
 #
 # A failure here emails the repository owner. Nothing is published from this
 # workflow; it only looks.
@@ -29,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: "20"
 
@@ -48,3 +49,9 @@ jobs:
       # Build tools never reach anyone's computer, so only the worst matter.
       - name: Nothing known-bad in the build tools
         run: npm audit --audit-level=critical
+
+      # The app's own guards, tried against what they exist for: a hostile
+      # manifest, a server that changes identity, links that are not web
+      # addresses, a download over an unencrypted address.
+      - name: The app's own guards hold
+        run: node scripts/check-safety.js

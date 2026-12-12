@@ -6,8 +6,10 @@
 #   1. reads manifest.json from this repository to learn the newest version
 #   2. downloads that version's installer from this repository's GitHub releases
 #   3. checks the file's SHA-256 against the one published in manifest.json
-#   4. runs the installer (installs for this user only, no admin rights) and
-#      deletes the downloaded file
+#   4. takes Windows' "downloaded from the internet" mark off the installer
+#      (it was just verified in step 3; the installer carries no paid
+#      developer certificate), runs it (installs for this user only, no admin
+#      rights) and deletes the downloaded file
 # Nothing else is downloaded, changed or collected.
 #
 # Kept ASCII-only on purpose: it is fetched as text and run with iex.

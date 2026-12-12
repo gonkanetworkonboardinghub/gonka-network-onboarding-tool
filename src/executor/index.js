@@ -117,9 +117,68 @@ function usableKey(file, passphrase) {
   return data;
 }
 
+/*
+ * Each server's identity, remembered.
+ *
+ * An SSH server proves who it is with a key of its own. The first time this
+ * computer connects to an address, that key's fingerprint is written down
+ * (trust on first use, as OpenSSH does). Every later connection to the same
+ * address must show the same key: if it does not, the connection stops before
+ * any password or command is sent, because something else may be answering in
+ * the server's place. A person who installed the server again, or was given
+ * the address of a new one, says so, and the new identity replaces the old.
+ *
+ * The file holds nothing secret: an address, a fingerprint and a date.
+ */
+let knownServersFile = null;
+/** Where the identities are kept. Unset (some of the checks in scripts/), nothing is remembered and nothing refused. */
+function setKnownServersFile(file) { knownServersFile = file || null; }
+function readKnownServers() {
+  try { const j = JSON.parse(fs.readFileSync(knownServersFile, "utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch (_) { return {}; }
+}
+function rememberServer(where, sha256) {
+  if (!knownServersFile) return;
+  try {
+    const all = readKnownServers();
+    all[where] = { sha256, since: new Date().toISOString().slice(0, 10) };
+    fs.mkdirSync(path.dirname(knownServersFile), { recursive: true });
+    fs.writeFileSync(knownServersFile, JSON.stringify(all, null, 2));
+  } catch (_) { /* asked again next time */ }
+}
+/** A key's fingerprint as OpenSSH prints it (ssh-keygen -lf): SHA256: and the hash in base64. */
+const fingerprint = (hex) => "SHA256:" + Buffer.from(String(hex || ""), "hex").toString("base64").replace(/=+$/, "");
+const serverKey = (host, port) => `${String(host || "").trim().toLowerCase()}:${Number(port) || 22}`;
+/**
+ * What to make of the key a server showed. Pure.
+ *   first     nothing was known for this address: connect, and remember it
+ *   same      the key known for this address: connect
+ *   replaced  another key, and the person said the server is new: connect, and remember the new one
+ *   changed   another key: do not connect
+ *   unkept    no file to remember in: connect
+ */
+function judgeIdentity(known, seen, trustNew) {
+  if (!/^[0-9a-f]{64}$/.test(seen)) return { state: "changed", ok: false, seen, before: known || null };
+  if (!known || !known.sha256) return { state: "first", ok: true, seen };
+  if (known.sha256 === seen) return { state: "same", ok: true, seen };
+  return trustNew ? { state: "replaced", ok: true, seen, before: known } : { state: "changed", ok: false, seen, before: known };
+}
+function identityChangedError(host, id) {
+  const before = id.before || {};
+  const e = new Error(
+    `The server at ${host} does not identify itself as it did when this computer first connected to it` +
+    (before.since ? ` (${before.since})` : "") + ". " +
+    (before.sha256 ? `Its fingerprint then: ${fingerprint(before.sha256)}. ` : "") + `Now: ${fingerprint(id.seen)}. ` +
+    "Nothing was sent to it. That is expected if you installed the server again or rented a new one at the same address. " +
+    "If you did not, do not go on: something between this computer and the server may be answering in its place.");
+  e.code = "SERVER_IDENTITY_CHANGED";
+  e.identity = { host, now: fingerprint(id.seen), before: before.sha256 ? fingerprint(before.sha256) : null, since: before.since || null };
+  return e;
+}
+
 class SshDriver {
   constructor() {
     this.kind = "ssh";
+    this.identity = null;     // what the last connection made of the server's key: { state, fingerprint }
     this.conn = null;
     this.cfg = null;          // how to connect, kept in memory only, to connect again
     this.reopening = null;
@@ -127,10 +186,13 @@ class SshDriver {
   }
 
   /**
-   * cfg: { host, port, username, password?, privateKeyPath?, passphrase? }
+   * cfg: { host, port, username, password?, privateKeyPath?, passphrase?, trustNewIdentity? }
+   * trustNewIdentity: the person said this address now belongs to a new or
+   * reinstalled server; the key it shows replaces the one remembered. It
+   * counts for this one connection only.
    */
   connect(cfg) {
-    this.cfg = cfg;
+    this.cfg = { ...cfg };      // a copy of its own: what the caller holds is never changed
     this.disposed = false;
     return this.open();
   }
@@ -170,10 +232,30 @@ class SshDriver {
         conn.on("keyboard-interactive", (n, i, il, prompts, finish) => finish(prompts.map(() => cfg.password)));
       }
       if (!connCfg.privateKey && !connCfg.password) return reject(new Error("Enter a password, or an SSH key file."));
+      // The server's own key is looked at before anything is sent to it (see "Each server's identity", above).
+      const where = serverKey(cfg.host, cfg.port);
+      let id = null;
+      connCfg.hostHash = "sha256";
+      connCfg.hostVerifier = (hashed) => {
+        const seen = String(hashed || "").toLowerCase();
+        id = knownServersFile ? judgeIdentity(readKnownServers()[where], seen, !!cfg.trustNewIdentity) : { state: "unkept", ok: true, seen };
+        return id.ok;
+      };
       const gone = () => { if (this.conn === conn) this.conn = null; };
       conn
-        .on("ready", () => { settled = true; this.conn = conn; resolve(); })
-        .on("error", (err) => { if (!settled) { settled = true; reject(err); } else gone(); })
+        .on("ready", () => {
+          settled = true; this.conn = conn;
+          if (id && (id.state === "first" || id.state === "replaced")) rememberServer(where, id.seen);
+          if (id) this.identity = { state: id.state, fingerprint: fingerprint(id.seen) };
+          // Said once: from here on the address is known, and a dropped connection opened again must show the same key.
+          delete cfg.trustNewIdentity;
+          resolve();
+        })
+        .on("error", (err) => {
+          if (settled) return gone();
+          settled = true;
+          reject(id && !id.ok ? identityChangedError(cfg.host, id) : err);
+        })
         .on("close", gone)
         .on("end", gone)
         .connect(connCfg);
@@ -186,7 +268,7 @@ class SshDriver {
     if (this.disposed || !this.cfg) throw new Error("Not connected to a server yet.");
     if (!this.reopening) this.reopening = this.open().finally(() => { this.reopening = null; });
     try { await this.reopening; }
-    catch (e) { throw new Error("The connection to your server dropped, and GNOT couldn't connect again: " + (e.message || e)); }
+    catch (e) { const err = new Error("The connection to your server dropped, and GNOT couldn't connect again: " + (e.message || e)); if (e && e.code) err.code = e.code; throw err; }
     onData && onData("(The connection to your server had dropped; GNOT connected again.)\n", "stdout");
     return this.conn;
   }
@@ -260,4 +342,4 @@ class SshDriver {
  */
 const localMachine = new LocalDriver();
 
-module.exports = { LocalDriver, SshDriver, localMachine, shq, _internal: { usableKey } };
+module.exports = { LocalDriver, SshDriver, localMachine, shq, setKnownServersFile, _internal: { usableKey, judgeIdentity, fingerprint, serverKey, identityChangedError } };

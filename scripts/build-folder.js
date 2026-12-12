@@ -50,12 +50,12 @@ for (const f of fs.readdirSync(path.join(root, "folder", "program"))) if (/\.js$
   if (cut === src || /GNOT_CHECK_AS_PERSON/.test(cut)) { console.error("build-folder: the check-only lines were not taken out of setup.js"); process.exit(1); }
   fs.writeFileSync(p, cut);
 }
-// The engine, without the three files that only the app uses (how the app updates and installs itself, and its
-// background window): the folder never loads them, and a person or an AI judging the folder should not have to read
+// The engine, without the four files that only the app uses (how the app updates and installs itself, its
+// background window, and which links its window may open): the folder never loads them, and a person or an AI judging the folder should not have to read
 // code that downloads and runs an installer and wonder whether the folder does that. It does not.
-const APP_ONLY = new Set(["update.js", "updater.js", "background.js"].map((n) => path.join(root, "src", n)));
+const APP_ONLY = new Set(["update.js", "updater.js", "background.js", "outside.js"].map((n) => path.join(root, "src", n)));
 copyDir(path.join(root, "src"), path.join(prog, "src"), (a) => APP_ONLY.has(a));
-for (const n of ["update.js", "updater.js", "background.js"]) if (fs.existsSync(path.join(prog, "src", n))) { console.error("build-folder: an app-only file was copied: " + n); process.exit(1); }
+for (const n of ["update.js", "updater.js", "background.js", "outside.js"]) if (fs.existsSync(path.join(prog, "src", n))) { console.error("build-folder: an app-only file was copied: " + n); process.exit(1); }
 copy(path.join(root, "renderer", "checkup.js"), path.join(prog, "renderer", "checkup.js"));
 copy(path.join(root, "LICENSE"), path.join(prog, "LICENSE"));
 const pkg = require(path.join(root, "package.json"));

@@ -52,9 +52,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: 20
 
@@ -181,7 +181,7 @@ jobs:
           if [ "$fail" = 0 ]; then echo "self-update swap OK"; fi
           exit $fail
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: always()
         with:
           name: mac-checks
@@ -191,11 +191,11 @@ jobs:
           retention-days: 14
 
       - name: Sign the zips as built here, from this commit
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be   # v2.4.0
         with:
           subject-path: dist/Gonka-Network-Onboarding-Tool-*-mac-*.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: mac-build
           path: dist/Gonka-Network-Onboarding-Tool-*-mac-*.zip
@@ -210,9 +210,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: 20
 
@@ -313,7 +313,7 @@ jobs:
           "install.ps1 OK"
 
       - name: Sign the installer as built here, from this commit
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be   # v2.4.0
         with:
           subject-path: |
             dist/Gonka-Network-Onboarding-Tool-Setup-*.exe
@@ -321,7 +321,7 @@ jobs:
 
       # This exact file is what gets published: release.js downloads it rather
       # than building its own, so the signature above covers what people run.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: windows-build
           path: |
@@ -330,7 +330,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: always()
         with:
           name: windows-checks
@@ -346,9 +346,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: 20
 
@@ -382,11 +382,11 @@ jobs:
           for f in START-HERE.md AGENTS.md CLAUDE.md GONKA.md SAFETY.md program/LICENSE; do test -s "$f"; done
 
       - name: Sign the zip as built here, from this commit
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be   # v2.4.0
         with:
           subject-path: dist/Gonka-Host-Skill.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: skill-build
           path: |

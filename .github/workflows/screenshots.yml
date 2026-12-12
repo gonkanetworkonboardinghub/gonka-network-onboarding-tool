@@ -7,6 +7,10 @@ name: App screenshots
 on:
   workflow_dispatch:
 
+# It only looks: nothing in this repository can be changed from here.
+permissions:
+  contents: read
+
 env:
   APP: The Gonka Network Onboarding Tool
 
@@ -76,7 +80,7 @@ jobs:
           Start-Sleep 20
           ShotApp "app-2-host-setup"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: always()
         with:
           name: app-shots
