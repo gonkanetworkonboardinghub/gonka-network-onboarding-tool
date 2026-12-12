@@ -515,6 +515,11 @@ const monWhenFull = (iso) => (iso ? new Date(iso).toLocaleString(monLang(), { ye
 const monEpochWhen = (p) => (p.at
   ? t(p.est ? "Epoch {n} · began about {when}" : "Epoch {n} · began {when}", { n: p.epoch, when: monWhenFull(p.at) })
   : t("Epoch {n}", { n: p.epoch }));
+/** Under a network chart's title: the chart's newest figure and the epoch it
+    belongs to. It says "now" only when that is the epoch the network is in, so
+    a figure from an earlier epoch is never shown as the present one. */
+const monNowLine = (figure, epoch, current) =>
+  `<div class="mon-now"><b>${esc(figure)}</b><span>${esc(t(epoch === current ? "Epoch {n} · now" : "Epoch {n}", { n: epoch }))}</span></div>`;
 
 function monDrawPlots(root) {
   if (!root) return;
@@ -692,10 +697,17 @@ function monNetworkHtml() {
   const past = o.past;
   // Cards stand in pairs of a like size, so a row has one height: the two plain
   // charts together, the GPU chart beside the GPU kinds, the few models across.
+  // The line ends at the epoch the network is in, as the GPU and weight charts
+  // do: the finished epochs, then the hosts in this one (the Hosts tile's number).
+  const cur = o.epoch.index;
+  const began = [...(o.usage || []), ...(o.capacity || [])].find((x) => x.epoch === cur) || {};
+  const hostsLine = past.length && past[past.length - 1].epoch < cur
+    ? [...past, { epoch: cur, at: began.at || null, est: !!began.est, hosts: o.hosts.length }] : past;
   const hostsCard = past.length ? `
       <div class="card"><h3>${esc(t("Hosts, epoch by epoch"))}</h3>
+        ${monNowLine(t("{n} hosts", { n: monNum(o.hosts.length) }), cur, cur)}
         ${monPlot("hosts", { label: t("Hosts, epoch by epoch"), kind: "line", fmt: (v) => monNum(v),
-          points: past.map((p) => ({ y: p.hosts, x: monDay(p.at) || String(p.epoch), tip: [t("{n} hosts", { n: monNum(p.hosts) }), monEpochWhen(p)] })) })}
+          points: hostsLine.map((p) => ({ y: p.hosts, x: monDay(p.at) || String(p.epoch), tip: [t("{n} hosts", { n: monNum(p.hosts) }), monEpochWhen(p)] })) })}
         <p class="small">${esc(t("{a} hosts then, {b} now.", { a: past[0].hosts, b: o.hosts.length }))}</p></div>` : "";
   const weightCard = monUsageCards(o);
   const charts = hostsCard ? `<div class="mon-two">${hostsCard}${weightCard}</div>` : weightCard;
@@ -855,7 +867,7 @@ function monGpusCard(o) {
       tip: [t("{n} GPUs reported", { n: monNum(c.gpus) }), monKindsLine(c.kinds), monEpochWhen(c)]
     }))
   });
-  return `<div class="card">${head}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))}</p>${plot}
+  return `<div class="card">${head}${monNowLine(t("{n} GPUs took part", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))}</p>${plot}
     <p class="small">${esc(t("{a} GPUs then, {b} in epoch {n}. Point at an epoch to see which kinds.", { a: monNum(cap[0].gpus), b: monNum(now.gpus), n: now.epoch }))}</p>
     ${more("What does this count?", `
       <p>${esc(t("Every card the hosts report on the machines that did work in that epoch. The hosts report their own hardware; the network does not check it. GPUs differ a great deal, so the mix matters as much as the number."))}</p>
@@ -877,6 +889,7 @@ function monUsageCards(o) {
   const wHead = `<h3>${esc(t("Total weight, epoch by epoch"))}</h3>`;
   const wLast = weight[weight.length - 1];
   const wCard = !weight.length ? `<div class="card">${wHead}${notYet}</div>` : `<div class="card">${wHead}
+    ${monNowLine(t("Total weight {n}", { n: monNum(wLast.weight) }), wLast.epoch, o.epoch.index)}
     ${monPlot("weight", { label: t("Total weight, epoch by epoch"), kind: "line", fmt: (v) => monShortNum(v),
       points: weight.map((u) => ({ y: u.weight, x: monDay(u.at) || String(u.epoch), tip: [t("Total weight {n}", { n: monNum(u.weight) }), monEpochWhen(u)] })) })}
     <p class="small">${esc(t("{a} then, {b} in epoch {n}.", { a: monShortNum(weight[0].weight), b: monShortNum(wLast.weight), n: wLast.epoch }))}</p>
