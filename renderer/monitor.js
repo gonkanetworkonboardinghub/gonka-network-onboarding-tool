@@ -743,15 +743,19 @@ function monNetworkHtml() {
 }
 
 /**
- * Hosts report their own hardware and the network does not check it. When
- * some report far fewer GPUs than their weight takes (scripts/network-snapshot.js),
- * the network page says so, with how much of the weight they hold, so nobody
- * takes the GPUs reported for the network's real size.
+ * Hosts report their own hardware and the network does not check it, so the
+ * GPU count is approximate; weight is what the network measures itself. The
+ * network page says so right under the figures. When some hosts report far
+ * fewer GPUs than their weight takes (scripts/network-snapshot.js), it says
+ * that too, with how much of the weight they hold, so nobody takes the GPUs
+ * reported for the network's real size.
  */
 function monUnderReported(o) {
-  const u = o.gpus && o.gpus.underReported;
-  if (!u || !u.hosts) return "";
-  return `<div class="warn-banner mon-under">${esc(t("Hosts that report far fewer GPUs than their weight takes: {n}, with {share} of the network's weight. So the network has many more GPUs than are reported. Hosts report their own hardware, and the network does not check it.", { n: u.hosts, share: monPct(u.weightShare, 0) }))}</div>`;
+  if (!o.gpus) return "";
+  const u = o.gpus.underReported;
+  const said = `<p>${esc(t("Hosts report their own GPUs and the network does not check them, so the GPU count is approximate. Weight is accurate: the network measures it itself in each epoch's Proof of Compute."))}</p>`;
+  if (!u || !u.hosts) return `<div class="info-banner mon-under">${said}</div>`;
+  return `<div class="warn-banner mon-under">${said}<p>${esc(t("Hosts that report far fewer GPUs than their weight takes: {n}, with {share} of the network's weight. So the network has many more GPUs than are reported.", { n: u.hosts, share: monPct(u.weightShare, 0) }))}</p></div>`;
 }
 
 /** The network page's figures: tiles, what hosts were paid, and GNK supply. */
@@ -865,7 +869,7 @@ function monGpusCard(o) {
       tip: [t("{n} GPUs reported", { n: monNum(c.gpus) }), monKindsLine(c.kinds), monEpochWhen(c)]
     }))
   });
-  return `<div class="card">${head}${monNowLine(t("{n} GPUs reported", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))}</p>${plot}
+  return `<div class="card">${head}${monNowLine(t("{n} GPUs reported", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))} ${esc(t("Hosts report these GPUs themselves, so the count is approximate."))}</p>${plot}
     <p class="small">${esc(t("{a} GPUs then, {b} in epoch {n}. Point at an epoch to see which kinds.", { a: monNum(cap[0].gpus), b: monNum(now.gpus), n: now.epoch }))}</p>
     ${more("What does this count?", `
       <p>${esc(t("Every card the hosts report on the machines that did work in that epoch. The hosts report their own hardware; the network does not check it. GPUs differ a great deal, so the mix matters as much as the number."))}</p>
@@ -888,6 +892,7 @@ function monUsageCards(o) {
   const wLast = weight[weight.length - 1];
   const wCard = !weight.length ? `<div class="card">${wHead}${notYet}</div>` : `<div class="card">${wHead}
     ${monNowLine(t("Total weight {n}", { n: monNum(wLast.weight) }), wLast.epoch, o.epoch.index)}
+    <p class="small mon-unit">${esc(t("Measured by the network itself in each epoch's Proof of Compute, so it is accurate."))}</p>
     ${monPlot("weight", { label: t("Total weight, epoch by epoch"), kind: "line", fmt: (v) => monShortNum(v),
       points: weight.map((u) => ({ y: u.weight, x: monDay(u.at) || String(u.epoch), tip: [t("Total weight {n}", { n: monNum(u.weight) }), monEpochWhen(u)] })) })}
     <p class="small">${esc(t("{a} then, {b} in epoch {n}.", { a: monShortNum(weight[0].weight), b: monShortNum(wLast.weight), n: wLast.epoch }))}</p>
