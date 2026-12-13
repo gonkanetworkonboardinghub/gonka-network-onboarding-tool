@@ -76,6 +76,12 @@ jobs:
           echo "build machine" > "$HOME/Library/Application Support/Gonka Host Setup/build-machine.txt"
           echo "build machine" > "$HOME/Library/Application Support/Gonka Host Setup/team-copy.txt"
 
+      # Every update is required, so its download must get through a connection
+      # that is cut in the middle: tried here against a made-up server on this
+      # machine, before anything is built.
+      - name: An update's download carries on after a cut connection
+        run: node scripts/check-update-download.js
+
       - name: Build ad-hoc signed zips for arm64 and x64
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -225,6 +231,12 @@ jobs:
           New-Item -ItemType Directory -Force "$env:APPDATA\Gonka Host Setup" | Out-Null
           Set-Content "$env:APPDATA\Gonka Host Setup\build-machine.txt" "build machine"
           Set-Content "$env:APPDATA\Gonka Host Setup\team-copy.txt" "build machine"
+
+      # Every update is required, so its download must get through a connection
+      # that is cut in the middle: tried here against a made-up server on this
+      # machine, before anything is built.
+      - name: An update's download carries on after a cut connection
+        run: node scripts/check-update-download.js
 
       - name: Build the Windows installer
         run: |
