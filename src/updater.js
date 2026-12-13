@@ -77,6 +77,7 @@ function openDownload(url, redirectsLeft = 5, first = true, from = 0) {
       if (code === 200 || (from > 0 && (code === 206 || code === 416))) return resolve(res);
       res.resume();
       const err = new Error(`The download server answered HTTP ${code}.`);
+      err.status = code;
       err.again = code >= 500 || code === 408 || code === 429;   // the server's own trouble is worth another go; a missing file is not
       reject(err);
     });
@@ -100,11 +101,27 @@ async function sha256Of(file) {
   return hash.digest("hex");
 }
 
-/** What the person is told when the connection kept being cut: what happened, how far it got, what to do. */
-function cutError(have, total, why) {
+const UNREACHABLE = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETDOWN", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"]);
+/**
+ * What the person is told when the goes are used up: what happened, how far it
+ * got, and what to do. It also says whose side it is on as far as that can be
+ * known. A server that answers with its own error, or that stops at the same
+ * byte each time, is the server; only a server that cannot be reached at all
+ * points at this computer's connection.
+ */
+function gaveUp(have, total, why) {
   const mb = (n) => Math.round(n / 1e6);
-  const where = !have ? "before anything arrived" : total ? `after ${mb(have)} of ${mb(total)} MB` : `after ${mb(have)} MB`;
-  const err = new Error(`The connection to the download server was cut ${where}, and trying again did not get further. Check this computer's internet connection, then press Update now again.`);
+  let text;
+  if (why && why.status) {
+    text = `The download server could not hand out the update: it answered HTTP ${why.status} every time it was asked. That is the server's trouble, not this computer's. Press Update now again in a few minutes.`;
+  } else if (have) {
+    text = `The download stopped after ${mb(have)}${total ? " of " + mb(total) : ""} MB, and carrying on from there did not get further. Press Update now again in a few minutes. If other downloads on this computer stop as well, check its internet connection.`;
+  } else if (why && UNREACHABLE.has(why.code)) {
+    text = "This computer could not reach the download server. Check its internet connection, then press Update now again.";
+  } else {
+    text = "The download server sent nothing, every time it was asked. Press Update now again in a few minutes. If other websites do not open either, check this computer's internet connection.";
+  }
+  const err = new Error(text);
   err.cause = why;
   return err;
 }
@@ -165,7 +182,7 @@ async function fetchWhole(url, dest, onProgress) {
       if (empty >= settings.emptyGoes) break;
     }
   }
-  throw cutError(have, total, lastErr);
+  throw gaveUp(have, total, lastErr);
 }
 
 /**

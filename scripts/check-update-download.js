@@ -58,6 +58,8 @@ const routes = {
   "/no-parts": (req, res, n) => send(res, 0, n === 1 ? MB : undefined, { asPart: false }),
   // Never a single byte.
   "/always-cut": (req) => req.socket.destroy(),
+  // The server's own error, every time (what a file server says when its storage does not answer).
+  "/always-503": (req, res) => { res.writeHead(503, { "Retry-After": "0" }); res.end("503 first byte timeout"); },
   // One good megabyte, then cut at that same place every time.
   "/cut-same-place": (req, res, n) => { const from = partOf(req) || 0; send(res, from, n === 1 ? MB : 0); },
   // Half a megabyte, then silence on an open connection; the next request gets the rest.
@@ -137,14 +139,26 @@ const server = http.createServer((req, res) => {
   /* ---- 2. a connection that keeps being cut ---------------------------- */
   console.log("\nA connection that keeps being cut ends with a plain sentence");
   r = await fetchIt(["/always-cut"]);
-  ok(!r.ok && /was cut before anything arrived/.test(r.err) && /press Update now again/.test(r.err) && !/aborted|ECONNRESET|socket hang up/.test(r.err),
+  ok(!r.ok && /sent nothing, every time it was asked/.test(r.err) && /Press Update now again in a few minutes/.test(r.err) && !/aborted|ECONNRESET|socket hang up/.test(r.err),
     "nothing ever arrives: it says so, and what to do, in plain words", r.err);
   ok(seen["/always-cut"].length === 3 && !fs.existsSync(dest), "after three goes that brought nothing, and no file is left", seen["/always-cut"]);
 
   r = await fetchIt(["/cut-same-place"]);
   s = seen["/cut-same-place"];
-  ok(!r.ok && /was cut after 1 of 3 MB/.test(r.err) && /internet connection/.test(r.err), "stuck at the same place: it says how far it got", r.err);
+  ok(!r.ok && /stopped after 1 of 3 MB/.test(r.err) && /Press Update now again in a few minutes/.test(r.err), "stuck at the same place: it says how far it got", r.err);
   ok(s.length === 4 && s[0] === null && s.slice(1).every((from) => from === s[1]) && s[1] > 0 && !fs.existsSync(dest), "one good go and three empty ones, each asking for the rest only", s);
+
+  r = await fetchIt(["/always-503"]);
+  ok(!r.ok && /answered HTTP 503 every time/.test(r.err) && /the server's trouble, not this computer's/.test(r.err) && seen["/always-503"].length === 3,
+    "the server answers with its own error every time: it says that it is the server, after three goes", r.err || seen["/always-503"]);
+  {
+    // A port on this computer where nothing listens: the one case that points at the computer's own connection.
+    const idle = http.createServer(); await new Promise((res) => idle.listen(0, "127.0.0.1", res));
+    const closedPort = idle.address().port; await new Promise((res) => idle.close(res));
+    let said = "";
+    try { await U.downloadVerified(["http://127.0.0.1:" + closedPort + "/setup.exe"], SHA, dest); } catch (e) { said = e.message; }
+    ok(/could not reach the download server/.test(said) && /Check its internet connection/.test(said), "a server that cannot be reached at all: it says to check the internet connection", said);
+  }
 
   /* ---- 3. what is not the connection ----------------------------------- */
   console.log("\nWhat is not the connection is not tried again and again");
@@ -164,7 +178,7 @@ const server = http.createServer((req, res) => {
   r = await fetchIt(["/always-cut", "/cut-twice"]);
   ok(r.ok && whole() && seen["/cut-twice"].length === 3, "the first address is cut every time: the second one is used, cuts and all", r.err);
   r = await fetchIt(["/always-cut", "/missing"]);
-  ok(!r.ok && /was cut before anything arrived/.test(r.err), "both fail: what is said is what happened at the first address, the exact file of this version", r.err);
+  ok(!r.ok && /sent nothing, every time it was asked/.test(r.err), "both fail: what is said is what happened at the first address, the exact file of this version", r.err);
 
   /* ---- 4. earlier installers ------------------------------------------- */
   console.log("\nThe installers of earlier updates");
