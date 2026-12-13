@@ -1,0 +1,87 @@
+# Can the files people fetch really be fetched?
+#
+# A few times a day this runs scripts/downloads-watch.js, which fetches every
+# published file whole (the Windows installer under both of its names, both Mac
+# files, the Gonka Host Skill folder, the update notice and the two install
+# commands) and compares each checksum with the published one.
+#
+# Why: on 13 December 2026 GitHub listed the files as present, with the right
+# checksums, and its file server did not hand out the big ones. Nobody could
+# install GNOT or update it, and nothing said so. This workflow exists for the
+# red mark, and for the email GitHub sends when a run fails. The run's summary
+# says which file, what the server answered and what to do.
+#
+# A check must never look like a person installing GNOT. GitHub counts each
+# check as one download of each file, so:
+#   - every ask is written down in asks.json on the `watch-data` branch, and
+#     scripts/stats-snapshot.js takes those off before any download figure is
+#     published;
+#   - the timer starts this every hour, because GitHub starts only some of the
+#     runs it is asked for, but the watch really checks at most once in four
+#     hours; a run that comes too soon asks nothing and ends;
+#   - a drill (Run workflow, tick "drill") fails on purpose to test the alarm,
+#     and fetches nothing.
+#
+# It only reads the published files, and writes only the tally.
+name: Downloads watch
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "A drill: fail on purpose to test the alarm. Nothing is fetched."
+        type: boolean
+        default: false
+
+permissions:
+  contents: write     # only for the tally on the watch-data branch
+
+concurrency:
+  group: downloads-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+
+      - name: Fetch the tally of what the watch has asked so far
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          ref: watch-data
+          path: tally
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: The watch still sees what it is there to see
+        run: node scripts/check-downloads-watch.js
+
+      - name: The download figures still leave the watch out
+        run: node scripts/check-stats-snapshot.js
+
+      - name: Fetch every published file, whole
+        id: fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          node scripts/downloads-watch.js
+          --report "$RUNNER_TEMP/report.md"
+          --asks tally/asks.json
+          ${{ github.event_name == 'schedule' && '--gap 4' || '' }}
+          ${{ inputs.drill && '--drill' || '' }}
+
+      - name: Write down what was asked
+        if: always() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure')
+        working-directory: tally
+        run: |
+          git config user.name "GNOT downloads watch"
+          git config user.email "noreply@gonkanetworkonboardingtool.com"
+          git add asks.json
+          git commit -q -m "Asked $(date -u +%Y-%m-%dT%H:%MZ)" || { echo "nothing new to write down"; exit 0; }
+          git push origin HEAD:watch-data

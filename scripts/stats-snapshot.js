@@ -19,6 +19,20 @@
  * https://api.github.com/repos/<repo>/releases — so every figure here can be
  * checked against the source without trusting us. They count downloads, not
  * people: one person who installs on two computers is two.
+ *
+ * One thing is taken off first: our own downloads watch. It checks a few times
+ * a day that every published file can still be fetched, and GitHub counts each
+ * check as a download of each file. The watch writes down every ask it makes
+ * (scripts/downloads-watch.js, asks.json on the `watch-data` branch, open to
+ * anyone), and those are taken off here, file by file and version by version,
+ * so that a check never looks like a person installing GNOT. If the tally
+ * cannot be read, nothing is written: no figure is better than a wrong one.
+ *
+ * GitHub shows a check in its counters only some minutes after it was made
+ * (6 to 11 minutes when measured). In between, the tally is ahead of the
+ * counters, and taking it off would hide a real download for a while. So the
+ * figures are not renewed until half an hour after the watch's last check;
+ * the job that runs this keeps the last figures until then.
  */
 const fs = require("fs");
 const path = require("path");
@@ -27,6 +41,25 @@ const REPO = process.env.GONKA_PUBLIC_REPO || "gonkanetworkonboardinghub/gonka-h
 const CONST_WIN = /^Gonka-(Network-Onboarding-Tool|Host-Setup)\.exe$/;
 const VERSIONED_WIN = /^Gonka-(Network-Onboarding-Tool|Host-Setup)-Setup-.*\.exe$/;
 const MAC = /-mac-(arm64|x64)\.zip$/;
+
+// Where the downloads watch keeps the tally of its own asks: the address for
+// people, and the one this program reads, which has no cache in between (a
+// tally five minutes old could miss a check GitHub has already counted).
+const WATCH_TALLY = "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/watch-data/asks.json";
+const WATCH_TALLY_FRESH = process.env.GNOT_WATCH_TALLY ||
+  "https://api.github.com/repos/gonkanetworkonboardinghub/gonka-network-onboarding-tool/contents/asks.json?ref=watch-data";
+const SETTLE_MINUTES = 30;
+
+/**
+ * How many minutes are left until GitHub's counters can be taken to show the
+ * watch's last check; 0 when the figures may be renewed.
+ */
+function minutesToSettle(tally, now = Date.now()) {
+  const at = Date.parse(tally && tally.last && tally.last.at);
+  if (!Number.isFinite(at) || at > now) return 0;
+  const left = at + SETTLE_MINUTES * 60000 - now;
+  return left > 0 ? Math.ceil(left / 60000) : 0;
+}
 
 // Downloads that were our own test robot, not people. Until October 2026 the
 // Windows build check downloaded the published 1.0.2 installer on every build
@@ -62,19 +95,23 @@ const AUDIT = {
   ledger: "https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/blob/main/docs/downloads-audit-2026-10-10.txt"
 };
 
-const out = process.argv[2];
-if (!out) {
-  console.error("Usage: node scripts/stats-snapshot.js <out.json>");
-  process.exit(1);
+/**
+ * How often our own watch (and the tests made by hand that its tally lists)
+ * asked for one file of one version. Each ask is a download GitHub counted
+ * that was not a person.
+ */
+function askedByUs(tally, version, name) {
+  const e = tally && tally.versions && tally.versions[version];
+  if (!e) return 0;
+  const n = (o) => Math.max(0, Math.floor(Number(o && o[name]) || 0));
+  return n(e.asks) + n(e.byHand && e.byHand.asks);
 }
 
-(async () => {
-  const headers = { Accept: "application/vnd.github+json", "User-Agent": "gonka-onboarding-hub" };
-  if (process.env.GITHUB_TOKEN) headers.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  const releases = await res.json();
-  if (!Array.isArray(releases)) throw new Error("unexpected answer from GitHub");
+/**
+ * The figures, from GitHub's list of releases and the watch's tally. Nothing
+ * is fetched here, so scripts/check-stats-snapshot.js can try it on made-up lists.
+ */
+function figures(releases, tally) {
 
   // Before 1.3.0 the install command and the updater fetched the SAME file, so
   // those downloads cannot be told apart and are not pretended to be. From
@@ -93,8 +130,12 @@ if (!out) {
   const versions = releases
     .filter((r) => !r.draft)
     .map((r) => {
-      const count = (re) => (r.assets || []).filter((a) => re.test(a.name)).reduce((n, a) => n + a.download_count, 0);
       const version = r.tag_name.replace(/^v/, "");
+      // A file's count never goes below zero: GitHub counts several asks made
+      // close together as fewer, so the tally can be a little ahead of it.
+      const ours = (a) => Math.min(a.download_count, askedByUs(tally, version, a.name));
+      const count = (re) => (r.assets || []).filter((a) => re.test(a.name)).reduce((n, a) => n + a.download_count - ours(a), 0);
+      const watch = (r.assets || []).filter((a) => CONST_WIN.test(a.name) || VERSIONED_WIN.test(a.name) || MAC.test(a.name)).reduce((n, a) => n + ours(a), 0);
       const robot = ROBOT[r.tag_name.replace(/^v/, "")] || 0;
       const tests = TEST_INSTALLS[r.tag_name.replace(/^v/, "")] || 0;
       const constName = Math.max(0, count(CONST_WIN) - tests), versioned = Math.max(0, count(VERSIONED_WIN) - robot), mac = count(MAC);
@@ -106,6 +147,7 @@ if (!out) {
         mac,
         downloads: constName + versioned + mac,
         ...(robot ? { robotLeftOut: robot } : {}),
+        ...(watch ? { watchLeftOut: watch } : {}),
         split,
         ...(split ? { installs: constName, updates: versioned } : {})
       };
@@ -120,6 +162,12 @@ if (!out) {
     latest: versions[0] ? { version: versions[0].version, published: versions[0].published } : null,
     releases: versions.length,
     audited: AUDIT,
+    // Our own downloads watch, taken off before anything else is added up.
+    watch: {
+      tally: WATCH_TALLY,
+      since: (tally && tally.since) || null,
+      leftOut: sum(versions, "watchLeftOut")
+    },
     // What the website shows. Exact where GitHub makes it exact, and labelled
     // as mixed where it cannot be split, never turned into a number of people.
     exact: {
@@ -178,12 +226,48 @@ if (!out) {
     note: "GitHub's own download counters, public at the address above. They count downloads, not people. " +
       "Versions before " + SPLIT_FROM + " used one file for both installing and updating, so those cannot be told apart; " +
       "from " + SPLIT_FROM + " the install command and the app's updater fetch different files, and the split is exact. " +
-      "Mac uses one file for both either way."
+      "Mac uses one file for both either way. " +
+      "Our own downloads watch checks a few times a day that every file can still be fetched, and GitHub counts each check; " +
+      "those are taken off, from the watch's own tally, so that a check is never shown as a download."
   };
+  return data;
+}
+
+module.exports = { figures, askedByUs, minutesToSettle, WATCH_TALLY, SETTLE_MINUTES };
+if (require.main !== module) return;
+
+const out = process.argv[2];
+if (!out) {
+  console.error("Usage: node scripts/stats-snapshot.js <out.json>");
+  process.exit(1);
+}
+
+(async () => {
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "gonka-onboarding-hub" };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const releases = await res.json();
+  if (!Array.isArray(releases)) throw new Error("unexpected answer from GitHub");
+
+  // The watch's tally. Without it the watch's checks would be counted as
+  // downloads, so a figure is only written when it could be read.
+  const ask = { "User-Agent": "gonka-onboarding-hub", Accept: "application/vnd.github.raw+json" };
+  if (process.env.GITHUB_TOKEN && WATCH_TALLY_FRESH.startsWith("https://api.github.com/")) ask.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
+  const t = await fetch(WATCH_TALLY_FRESH, { headers: ask, signal: AbortSignal.timeout(20000) })
+    .catch(() => { throw new Error("the downloads watch's tally could not be reached; nothing written, because the watch's checks would be counted as downloads"); });
+  if (!t.ok) throw new Error(`the downloads watch's tally could not be read (${t.status}); nothing written, because the watch's checks would be counted as downloads`);
+  const tally = await t.json();
+  if (!tally || typeof tally.versions !== "object" || !tally.versions) throw new Error("the downloads watch's tally is not readable; nothing written");
+  const wait = minutesToSettle(tally);
+  if (wait) throw new Error(`the downloads watch checked the files less than ${SETTLE_MINUTES} minutes ago, and GitHub's counters need a while to show a check; the last figures are kept, and new ones can be made in ${wait} minutes`);
+
+  const data = figures(releases, tally);
+  const versions = data.versions;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(data, null, 2) + "\n");
   console.log(`${out}: ${versions.length} releases, ${data.byOthers.downloads} downloads by other people ` +
     `(${data.totals.downloads} counted, less one per version for the build machine) ` +
-    `(${data.totals.mac} of them Mac); at least ${data.sinceFirstMessage.downloads} since ${FIRST_MESSAGE}; ` +
-    `installs vs updates separated from ${SPLIT_FROM}`);
+    `(${data.totals.mac} of them Mac); at least ${data.sinceFirstMessage.downloads} since ${data.sinceFirstMessage.date}; ` +
+    `installs vs updates separated from ${data.totals.splitFrom}; ${data.watch.leftOut} checks by our own watch left out`);
 })().catch((e) => { console.error("FAILED: " + e.message); process.exit(1); });
