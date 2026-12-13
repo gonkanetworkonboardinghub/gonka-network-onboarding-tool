@@ -27,6 +27,12 @@
  * anyone), and those are taken off here, file by file and version by version,
  * so that a check never looks like a person installing GNOT. If the tally
  * cannot be read, nothing is written: no figure is better than a wrong one.
+ *
+ * GitHub shows a check in its counters only some minutes after it was made
+ * (6 to 11 minutes when measured). In between, the tally is ahead of the
+ * counters, and taking it off would hide a real download for a while. So the
+ * figures are not renewed until half an hour after the watch's last check;
+ * the job that runs this keeps the last figures until then.
  */
 const fs = require("fs");
 const path = require("path");
@@ -36,9 +42,24 @@ const CONST_WIN = /^Gonka-(Network-Onboarding-Tool|Host-Setup)\.exe$/;
 const VERSIONED_WIN = /^Gonka-(Network-Onboarding-Tool|Host-Setup)-Setup-.*\.exe$/;
 const MAC = /-mac-(arm64|x64)\.zip$/;
 
-// Where the downloads watch keeps the tally of its own asks.
-const WATCH_TALLY = process.env.GNOT_WATCH_TALLY ||
-  "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/watch-data/asks.json";
+// Where the downloads watch keeps the tally of its own asks: the address for
+// people, and the one this program reads, which has no cache in between (a
+// tally five minutes old could miss a check GitHub has already counted).
+const WATCH_TALLY = "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/watch-data/asks.json";
+const WATCH_TALLY_FRESH = process.env.GNOT_WATCH_TALLY ||
+  "https://api.github.com/repos/gonkanetworkonboardinghub/gonka-network-onboarding-tool/contents/asks.json?ref=watch-data";
+const SETTLE_MINUTES = 30;
+
+/**
+ * How many minutes are left until GitHub's counters can be taken to show the
+ * watch's last check; 0 when the figures may be renewed.
+ */
+function minutesToSettle(tally, now = Date.now()) {
+  const at = Date.parse(tally && tally.last && tally.last.at);
+  if (!Number.isFinite(at) || at > now) return 0;
+  const left = at + SETTLE_MINUTES * 60000 - now;
+  return left > 0 ? Math.ceil(left / 60000) : 0;
+}
 
 // Downloads that were our own test robot, not people. Until October 2026 the
 // Windows build check downloaded the published 1.0.2 installer on every build
@@ -212,7 +233,7 @@ function figures(releases, tally) {
   return data;
 }
 
-module.exports = { figures, askedByUs, WATCH_TALLY };
+module.exports = { figures, askedByUs, minutesToSettle, WATCH_TALLY, SETTLE_MINUTES };
 if (require.main !== module) return;
 
 const out = process.argv[2];
@@ -231,11 +252,15 @@ if (!out) {
 
   // The watch's tally. Without it the watch's checks would be counted as
   // downloads, so a figure is only written when it could be read.
-  const t = await fetch(WATCH_TALLY, { headers: { "User-Agent": "gonka-onboarding-hub" }, signal: AbortSignal.timeout(20000) })
+  const ask = { "User-Agent": "gonka-onboarding-hub", Accept: "application/vnd.github.raw+json" };
+  if (process.env.GITHUB_TOKEN && WATCH_TALLY_FRESH.startsWith("https://api.github.com/")) ask.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
+  const t = await fetch(WATCH_TALLY_FRESH, { headers: ask, signal: AbortSignal.timeout(20000) })
     .catch(() => { throw new Error("the downloads watch's tally could not be reached; nothing written, because the watch's checks would be counted as downloads"); });
   if (!t.ok) throw new Error(`the downloads watch's tally could not be read (${t.status}); nothing written, because the watch's checks would be counted as downloads`);
   const tally = await t.json();
   if (!tally || typeof tally.versions !== "object" || !tally.versions) throw new Error("the downloads watch's tally is not readable; nothing written");
+  const wait = minutesToSettle(tally);
+  if (wait) throw new Error(`the downloads watch checked the files less than ${SETTLE_MINUTES} minutes ago, and GitHub's counters need a while to show a check; the last figures are kept, and new ones can be made in ${wait} minutes`);
 
   const data = figures(releases, tally);
   const versions = data.versions;

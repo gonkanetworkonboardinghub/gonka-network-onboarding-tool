@@ -9,7 +9,7 @@
  * lists of releases and made-up tallies.
  */
 "use strict";
-const { figures, askedByUs } = require("./stats-snapshot.js");
+const { figures, askedByUs, minutesToSettle, SETTLE_MINUTES } = require("./stats-snapshot.js");
 
 let passed = 0, failed = 0;
 const ok = (cond, what, seen) => {
@@ -78,6 +78,16 @@ v = version(d, "9.9.9");
 ok(v.updates === 10 && v.installs === 7 && v.mac === 6 - 2 + 5, "a count that is not a whole number above zero takes nothing off, or only its whole part", v);
 d = figures(RELEASES, null);
 ok(version(d, "9.9.9").downloads === 28 && d.watch.leftOut === 0 && d.watch.since === null, "no tally at all leaves GitHub's counts as they are (the program itself refuses to write then)");
+
+console.log("\nThe figures wait until GitHub has counted the last check");
+{
+  const now = Date.parse("2026-12-14T00:00:00Z");
+  const checked = (minutesAgo) => ({ versions: {}, last: { at: new Date(now - minutesAgo * 60000).toISOString() } });
+  ok(SETTLE_MINUTES === 30 && minutesToSettle(checked(3), now) === 27, "the watch checked 3 minutes ago: no new figures for another 27 minutes", minutesToSettle(checked(3), now));
+  ok(minutesToSettle(checked(29.5), now) === 1 && minutesToSettle(checked(30), now) === 0 && minutesToSettle(checked(500), now) === 0, "half an hour after the check they may be made again");
+  ok(minutesToSettle({ versions: {} }, now) === 0 && minutesToSettle({ versions: {}, last: null }, now) === 0 && minutesToSettle({ versions: {}, last: { at: "nonsense" } }, now) === 0, "a tally with no last check does not hold the figures back");
+  ok(minutesToSettle(checked(-600), now) === 0, "nor does one dated in the future");
+}
 
 console.log("\nWhat was taken off before the watch existed still is");
 d = figures([{ tag_name: "v1.0.2", draft: false, published_at: "2026-09-10T00:00:00Z", assets: [asset("Gonka-Host-Setup-Setup-1.0.2.exe", 20)] }], { versions: {} });
