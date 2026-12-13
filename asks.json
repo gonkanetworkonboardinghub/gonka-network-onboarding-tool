@@ -1,0 +1,51 @@
+{
+  "about": "How often the downloads watch asked GitHub where each published GNOT file is kept. GitHub adds one to a file's download counter for each ask, so these are downloads that were not people. scripts/stats-snapshot.js takes them off before any download figure is published.",
+  "since": "2026-12-13",
+  "versions": {
+    "1.9.2": {
+      "byHand": {
+        "note": "On 13 December 2026 GitHub's file server stopped handing out the four big files of 1.9.2. They were uploaded again (the same bytes), which restarted their counters from zero, and were then fetched by hand to prove that they come through. After that day's tests and the watch's first two runs GitHub's counters stood at: Setup exe 6, plain exe 5, Mac arm64 7, Mac x64 6, Skill folder 8. One Setup download was a real update, on the publisher's own computer, and two Skill downloads were there before the tests. All the rest were tests and checks, not people: the watch's two runs below, and the tests by hand listed here.",
+        "asks": {
+          "Gonka-Network-Onboarding-Tool-Setup-1.9.2.exe": 3,
+          "Gonka-Network-Onboarding-Tool.exe": 3,
+          "Gonka-Network-Onboarding-Tool-1.9.2-mac-arm64.zip": 5,
+          "Gonka-Network-Onboarding-Tool-1.9.2-mac-x64.zip": 4,
+          "Gonka-Host-Skill.zip": 4
+        }
+      },
+      "runs": 2,
+      "asks": {
+        "Gonka-Network-Onboarding-Tool-Setup-1.9.2.exe": 2,
+        "Gonka-Network-Onboarding-Tool.exe": 2,
+        "Gonka-Network-Onboarding-Tool-1.9.2-mac-arm64.zip": 2,
+        "Gonka-Network-Onboarding-Tool-1.9.2-mac-x64.zip": 2,
+        "Gonka-Host-Skill.zip": 2
+      }
+    },
+    "1.9.1": {
+      "byHand": {
+        "note": "On 13 December 2026, while finding out why 1.9.2 could not be fetched, one kilobyte of this version's installer was fetched by hand to compare. GitHub counted it as a download. It was a test, not a person.",
+        "asks": {
+          "Gonka-Network-Onboarding-Tool-Setup-1.9.1.exe": 1
+        }
+      },
+      "runs": 0,
+      "asks": {}
+    },
+    "1.9.0": {
+      "byHand": {
+        "note": "On 13 December 2026, while finding out why 1.9.2 could not be fetched, one kilobyte of this version's installer was fetched by hand to compare. GitHub counted it as a download. It was a test, not a person.",
+        "asks": {
+          "Gonka-Network-Onboarding-Tool-Setup-1.9.0.exe": 1
+        }
+      },
+      "runs": 0,
+      "asks": {}
+    }
+  },
+  "last": {
+    "at": "2026-12-13T23:27:21.060Z",
+    "version": "1.9.2",
+    "allCameThrough": true
+  }
+}
