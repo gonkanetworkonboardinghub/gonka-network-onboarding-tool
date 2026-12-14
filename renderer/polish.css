@@ -227,8 +227,16 @@ button.tool-card:hover { transform: translateY(-4px); border-color: rgba(var(--g
 }
 .tool-icon svg { width: 28px; height: 28px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 button.tool-card:hover .tool-icon { transform: scale(1.06) rotate(-3deg); border-color: rgba(var(--glow), 0.6); background: rgba(var(--glow), 0.12); }
-.tool-card .tool-kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; }
-.tool-card.big .tool-name { font-size: 27px; letter-spacing: -0.03em; line-height: 1.15; }
+/* A home card leads with the tool's NAME; what it does stands under it, smaller. The name keeps room for two
+   lines and sits at the bottom of it, so a short name and a long one leave the lines under them level; the cards
+   are the same height whatever the window makes of them. */
+.home-choices { grid-auto-rows: 1fr; }
+/* The texts start where the icon stands: at the right in a right-to-left language. */
+.tool-card.big { text-align: start; }
+.tool-card.big .tool-name { display: flex; align-items: flex-end; min-height: 2.32em; margin-top: 6px; font-size: 25px; letter-spacing: -0.03em; line-height: 1.16; }
+.tool-card .tool-tag { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); opacity: 0.78; }
+.tool-card.big .tool-desc { margin-top: 2px; }
+.tool-card.big .tool-badge { position: absolute; top: 28px; right: 28px; margin: 0; max-width: calc(100% - 132px); overflow: hidden; text-overflow: ellipsis; }
 .tool-card.big .tool-desc { font-size: 14.5px; line-height: 1.6; max-width: 40ch; }
 .tool-card .tool-go { display: inline-flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 14px; font-size: 14px; font-weight: 650; }
 .tool-card .tool-go i { font-style: normal; display: inline-block; transition: transform 0.2s var(--ease); }
@@ -366,7 +374,7 @@ button.rent-provider { padding: 14px 16px; border-radius: 12px; transition: bord
 button.rent-provider:hover { transform: translateY(-1px); box-shadow: var(--lift); }
 button.rent-provider:hover .rent-chev { transform: translateX(4px); color: var(--text); }
 
-/* ---------------- Monitor/Vote ---------------- */
+/* ---------------- Monitor/Vote/Optimize ---------------- */
 .mon-top, .mon-epoch { background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .mon-tabs2 { position: relative; }
 .mon-tab2 { transition: color 0.16s ease, background 0.22s var(--ease), box-shadow 0.22s ease; }

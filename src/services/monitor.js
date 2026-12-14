@@ -1,7 +1,7 @@
 /**
  * monitor.js — what the network says about a node somebody already runs.
  *
- * Gonka Host Monitor/Vote is for a node that is already up, whoever set it up.
+ * Gonka Host Monitor/Vote/Optimize is for a node that is already up, whoever set it up.
  * Everything here is read from the chain's public answers about an address: no
  * key, no password, no access to anybody's server. That is what lets a host
  * point the app at any node and trust it at once.

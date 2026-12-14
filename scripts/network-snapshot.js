@@ -3,7 +3,7 @@
  *
  *   node scripts/network-snapshot.js <out.json>
  *
- * Gonka Host Monitor/Vote shows everyone on the network: how many GPUs each
+ * Gonka Host Monitor/Vote/Optimize shows everyone on the network: how many GPUs each
  * host runs and of what kind, and the network's totals — GPUs, GNK in
  * existence, the community pool. The GPUs are only told host by host (one
  * question each), and a public node refuses a caller who asks too much at once,

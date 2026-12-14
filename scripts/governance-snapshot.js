@@ -1,6 +1,6 @@
 /**
  * governance-snapshot.js — where the network's shared money is, and where the
- * proposals sent it, for Gonka Host Monitor/Vote's Votes page.
+ * proposals sent it, for Gonka Host Monitor/Vote/Optimize's Votes page.
  *
  *   node scripts/governance-snapshot.js <out.json>
  *

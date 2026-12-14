@@ -148,7 +148,7 @@ async function dryRunRegister(seed) {
 }
 
 /**
- * Would the chain take the vote Monitor/Vote signs (keys.vote)? On the newest
+ * Would the chain take the vote Monitor/Vote/Optimize signs (keys.vote)? On the newest
  * proposal: while it is open the answer is the gas; once it has closed the
  * chain still has to read the vote to say "inactive proposal", which is just
  * as good a proof. Any other refusal means the message no longer fits.
@@ -285,7 +285,7 @@ function commandsIn(html) {
   else if (reg.unknown) unknown.push("dry run of the registration: " + reg.unknown);
   else registerFee = Math.floor(reg.gas * 2.0) * Number(k.gasPriceNgonka);
 
-  // The vote Monitor/Vote signs with a host's own wallet.
+  // The vote Monitor/Vote/Optimize signs with a host's own wallet.
   const vote = await dryRunVote(seed);
   if (vote.refused) problem("vote-refused", `The live chain refuses the vote the app signs with the wallet: "${vote.refused}"`);
   else if (vote.unknown) unknown.push("dry run of a vote: " + vote.unknown);

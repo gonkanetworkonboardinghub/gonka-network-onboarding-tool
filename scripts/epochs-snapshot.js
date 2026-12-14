@@ -3,7 +3,7 @@
  *
  *   node scripts/epochs-snapshot.js <previous.json> <out.json>
  *
- * Gonka Host Monitor/Vote shows a node's rewards epoch by epoch, and how it
+ * Gonka Host Monitor/Vote/Optimize shows a node's rewards epoch by epoch, and how it
  * did next to the other hosts. The chain has all of that, but it does not
  * hand it over easily, and both ways it has refused were found the hard way:
  *

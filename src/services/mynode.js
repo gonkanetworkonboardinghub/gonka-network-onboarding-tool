@@ -1,5 +1,5 @@
 /**
- * mynode.js — shutting your own node down safely, from Gonka Host Monitor/Vote.
+ * mynode.js — shutting your own node down safely, from Gonka Host Monitor/Vote/Optimize.
  *
  * The steps are Gonka's own ("How to stop your node", gonka.ai/host/quickstart):
  *

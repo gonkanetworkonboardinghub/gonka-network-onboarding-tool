@@ -1,6 +1,6 @@
 /**
  * check-website-monitor.js — does the website's gnot-monitor function answer
- * what the app's Gonka Host Monitor/Vote would?
+ * what the app's Gonka Host Monitor/Vote/Optimize would?
  *
  *   node scripts/check-website-monitor.js           runs docs/website/gnot-monitor.js here
  *   node scripts/check-website-monitor.js <url>     asks the deployed function

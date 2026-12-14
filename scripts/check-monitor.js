@@ -1,5 +1,5 @@
 /**
- * check-monitor.js — the figures Gonka Host Monitor/Vote shows, and how it asks.
+ * check-monitor.js — the figures Gonka Host Monitor/Vote/Optimize shows, and how it asks.
  *
  *   node scripts/check-monitor.js
  *

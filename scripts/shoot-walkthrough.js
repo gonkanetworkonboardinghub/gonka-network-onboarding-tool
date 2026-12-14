@@ -142,7 +142,7 @@ const W = 1360, H = 900;
     console.log(`${name.padEnd(18)} ${ok ? "ok" : "NOT READY"} ${errors.length > before ? "ERRORS " + errors.slice(before).join(" | ").slice(0, 300) : ""}`);
   }
 
-  // After setup: the node's place in Gonka Host Monitor/Vote.
+  // After setup: the node's place in Gonka Host Monitor/Vote/Optimize.
   await run("api = window.__real; await api('monitorSaveNodes', { nodes: [] }); showMonitor(); return 1;");
   await until("document.querySelector('.mon-doors') && !document.querySelector('.mon-door-figure .chain-mini')", 80);
   await sleep(1000);

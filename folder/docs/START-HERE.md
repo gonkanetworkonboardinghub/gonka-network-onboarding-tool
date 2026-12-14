@@ -166,6 +166,6 @@ both on the chain; they say nothing about you.
 
 You do not need the app for anything in this folder. If you have it: the app and
 this folder share one wallet store on your computer, and a node set up here
-shows in the app's Monitor/Vote too. That also means `wallet reset` in this
+shows in the app's Monitor/Vote/Optimize too. That also means `wallet reset` in this
 folder deletes the wallets the app keeps on this computer. GNOT's website:
 https://gonkanetworkonboardingtool.com

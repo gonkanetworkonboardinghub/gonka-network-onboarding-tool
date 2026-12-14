@@ -103,7 +103,7 @@ const overridable = {
   compatUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/compat.json",
 
   // Every host's results for the recent epochs, kept as one file by the same
-  // job (scripts/epochs-snapshot.js). Gonka Host Monitor/Vote draws a node's
+  // job (scripts/epochs-snapshot.js). Gonka Host Monitor/Vote/Optimize draws a node's
   // reward history from it; asking the chain for thirty epochs at once gets a
   // caller refused. Empty means the app asks the chain, a few epochs at a time.
   epochsUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/epochs.json",
@@ -112,7 +112,7 @@ const overridable = {
   // the same job (scripts/network-snapshot.js) for the network page.
   networkUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/network.json",
   // Where the shared money is and what each passed proposal paid
-  // (scripts/governance-snapshot.js), for Monitor/Vote's Votes page.
+  // (scripts/governance-snapshot.js), for Monitor/Vote/Optimize's Votes page.
   governanceUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/governance.json",
   // The GPUs that took part each epoch, and of what kind
   // (scripts/capacity-snapshot.js), for the network page's GPU chart.

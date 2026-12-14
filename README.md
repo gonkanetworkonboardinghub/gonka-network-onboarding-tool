@@ -31,7 +31,7 @@ GNOT opens on a home screen of tools:
   step: connect over SSH, health check and fixes, wallet, network and SSL,
   model and GPU configuration, model weights, launch and registration,
   collateral, and verification.
-- **Gonka Host Monitor/Vote** follows any node from public network data, shows
+- **Gonka Host Monitor/Vote/Optimize** follows any node from public network data, shows
   what the network is voting on and where its shared money went, and for your
   own node (one whose wallet is on this computer) votes with it, opens a
   command line on its server, and shuts it down the way Gonka's guide says to.
@@ -43,8 +43,8 @@ GNOT opens on a home screen of tools:
 | --- | --- |
 | ![The health check: what passed and what to fix, each with a Fix button](docs/images/health-check.webp) | ![Setup is done: the node is registered and the app watches it until it is ready](docs/images/setup-done.webp) |
 | **Health check.** Every requirement checked; anything missing gets a Fix button that shows its exact commands first. | **Setup is done.** The node is registered, and the app follows it until it is fully ready. |
-| ![Gonka Host Monitor/Vote: my nodes, the network, and votes](docs/images/monitor-vote.webp) | |
-| **Monitor/Vote.** Your nodes, every host on the network, and what the network is voting on. | |
+| ![Gonka Host Monitor/Vote/Optimize: my nodes, the network, and votes](docs/images/monitor-vote.webp) | |
+| **Monitor/Vote/Optimize.** Your nodes, every host on the network, and what the network is voting on. | |
 
 *Pictures from the app with a made-up example server and wallet.*
 
@@ -86,7 +86,7 @@ The short version:
   recovery phrase is shown once and never written to disk. Transactions are
   signed locally and sent to Gonka network nodes.
 - **Everything the app runs on your server** goes over your SSH connection.
-  The setup's commands appear in the Activity log; Monitor/Vote runs only the
+  The setup's commands appear in the Activity log; Monitor/Vote/Optimize runs only the
   ones you type and the shutdown steps in `src/services/mynode.js`. The app
   never saves your server password or your passphrase on your computer, and
   your wallet's passphrase never goes to your server. Step
@@ -123,7 +123,7 @@ The short version:
   so anyone can count the nodes GNOT has helped bring into the network, straight
   from the chain: `scripts/onboarded-snapshot.js` finds those transactions and
   publishes the count per epoch, with every transaction hash as proof. A vote
-  cast from Monitor/Vote carries `Voted with GNOT v<version>` instead, and is
+  cast from Monitor/Vote/Optimize carries `Voted with GNOT v<version>` instead, and is
   not counted; the app says so before the vote is sent.
 - **Updates and installs are verified.** The app and both install scripts
   check each download's SHA-256 against `manifest.json` before running it, and

@@ -355,7 +355,7 @@ async function withdrawCollateral({ keyName, passphrase, amountNgonka, seedApiUr
 }
 
 /**
- * Bring a node's wallet onto this computer from its 24 words, for Monitor/Vote.
+ * Bring a node's wallet onto this computer from its 24 words, for Monitor/Vote/Optimize.
  * The words are checked against the node FIRST: nothing is saved unless they
  * are that node's wallet. Saved like Host Setup's import (an encrypted key in
  * the keyring, under the keyring's passphrase; the words themselves are not

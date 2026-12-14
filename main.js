@@ -547,7 +547,7 @@ ipcMain.handle("net:payingModels", wrap(async ({ seed }) => netdata.payingModels
 ipcMain.handle("net:releaseArch", wrap(async ({ arch }) => netdata.releaseArchStatus(arch || "amd64")));
 ipcMain.handle("net:chainHeight", wrap(async ({ seed }) => netdata.chainHeight(seed)));
 
-// Gonka Host Monitor/Vote: public facts about a node somebody already runs.
+// Gonka Host Monitor/Vote/Optimize: public facts about a node somebody already runs.
 // Nothing here needs a key or a server; the seed is remembered for a while so
 // every refresh does not start by looking for one again.
 const monitorDir = () => path.join(app.getPath("userData"), "monitor");
@@ -759,7 +759,7 @@ ipcMain.handle("term:run", wrap(async ({ command }) => {
 }));
 
 /* ------------------------------------------------------------------ */
-/* IPC: your own node, from Gonka Host Monitor/Vote                    */
+/* IPC: your own node, from Gonka Host Monitor/Vote/Optimize                    */
 /* ------------------------------------------------------------------ */
 // The monitor reaches a node's server on a connection of its own, so using
 // it never disturbs a setup that is still running on another server.

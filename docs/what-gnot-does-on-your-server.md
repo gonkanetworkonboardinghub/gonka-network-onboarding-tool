@@ -143,7 +143,7 @@ containers are running, how far the chain node has synced, what the ML node
 reports (its state, GPUs and weights), and the node's fee budget, all from
 the node's own local addresses on the server.
 
-## 5. Monitor/Vote, for your own node
+## 5. Monitor/Vote/Optimize, for your own node
 
 - **A command line on your server.** It runs only what you type.
 - **Safe shutdown, in Gonka's own steps:** switches your ML nodes off for the

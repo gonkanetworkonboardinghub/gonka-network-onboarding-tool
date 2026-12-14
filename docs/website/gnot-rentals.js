@@ -474,7 +474,7 @@ async function probeUrl(url, timeout = 8000) {
  *   { found: false }                      the wallet gave no allowance
  *   { found: true, left, expires, over }  left in ngonka, null when unlimited;
  *                                         over when it has run out of time
- * With several, the one with the most left counts (as Monitor/Vote shows it).
+ * With several, the one with the most left counts (as Monitor/Vote/Optimize shows it).
  */
 function readAllowance(answer, now = Date.now()) {
   const list = ((answer && answer.allowances) || []).map((a) => {

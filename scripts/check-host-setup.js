@@ -13,7 +13,7 @@
  *     made-up but realistic answers for an 8 × H100 server (documentation IP
  *     203.0.113.7, a wallet made up on the spot), as scripts/shoot-walkthrough.js
  *     does for the website's pictures;
- *   - Monitor/Vote opens on the live network.
+ *   - Monitor/Vote/Optimize opens on the live network.
  *
  * A step fails when its page does not appear or the page throws. Nothing is
  * sent to any server and nothing is signed. This proves the app's pages still
@@ -150,11 +150,11 @@ async function findPage() {
       note(`Step: ${name}`, shown && !threw, !drew ? why : !shown ? "its page did not appear" : threw ? "page threw: " + thrown(from) : "");
     }
 
-    // 3. Monitor/Vote on the live network.
+    // 3. Monitor/Vote/Optimize on the live network.
     from = fresh();
     await run("api = window.__real; await api('monitorSaveNodes', { nodes: [] }); showMonitor(); return 1;");
     const mon = await until("document.querySelector('.mon-doors') && !document.querySelector('.mon-door-figure .chain-mini')", 90);
-    note("Monitor/Vote opens on the live network", mon && errors.length === from, !mon ? "it did not finish reading the network" : errors.length > from ? "page threw: " + thrown(from) : "");
+    note("Monitor/Vote/Optimize opens on the live network", mon && errors.length === from, !mon ? "it did not finish reading the network" : errors.length > from ? "page threw: " + thrown(from) : "");
     await run("clearSession(); doneSteps.clear(); return 1;").catch(() => {});
   } catch (e) {
     note("the walkthrough", false, String(e.message).split("\n")[0]);

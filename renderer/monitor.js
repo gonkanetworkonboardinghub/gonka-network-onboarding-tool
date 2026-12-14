@@ -1,4 +1,4 @@
-/* monitor.js — GNOT's "Gonka Host Monitor/Vote".
+/* monitor.js — GNOT's "Gonka Host Monitor/Vote/Optimize".
 
    Three places, one menu: My nodes (the nodes this person follows, locked
    until there is one), The network (everyone on it, with every host listed
@@ -120,7 +120,7 @@ const monTile = (label, num, sub, help) => `
 async function showMonitor(address) {
   document.body.classList.remove("on-home");
   document.body.classList.add("on-monitor");
-  document.title = "Gonka Host Monitor/Vote — GNOT";
+  document.title = "Gonka Host Monitor/Vote/Optimize — GNOT";
   window.gonka.setCloseGuard(!!S.connected && !S.setupFinished);
   $("#monitor").innerHTML = `
     <div class="mon-shell">
@@ -196,12 +196,12 @@ function monRenderTop() {
   const back = v === "hub" ? { label: t("All tools"), go: null }
     : v === "node" ? { label: MON.from === "network" ? t("The network") : t("My nodes"), go: MON.from === "network" ? "network" : "mine" }
     : v === "add" ? { label: t("My nodes"), go: "mine" }
-    : { label: "Monitor/Vote", go: "hub" };
+    : { label: "Monitor/Vote/Optimize", go: "hub" };
   const tab = (id, label) => `<button class="mon-tab2${section === id ? " on" : ""}" data-tab="${id}"${section === id ? ' aria-current="page"' : ""}>${esc(label)}</button>`;
   top.innerHTML = `
     <button class="mon-back" id="mon-back"><span aria-hidden="true">←</span> ${esc(back.label)}</button>
-    ${v === "hub" ? `<span class="mon-top-title">Gonka Host Monitor/Vote</span>`
-      : `<nav class="mon-tabs2" aria-label="Gonka Host Monitor/Vote">${tab("mine", t("My nodes"))}${tab("network", t("The network"))}${tab("votes", t("Votes"))}</nav>`}
+    ${v === "hub" ? `<span class="mon-top-title">Gonka Host Monitor/Vote/Optimize</span>`
+      : `<nav class="mon-tabs2" aria-label="Gonka Host Monitor/Vote/Optimize">${tab("mine", t("My nodes"))}${tab("network", t("The network"))}${tab("votes", t("Votes"))}</nav>`}
     <div class="mon-top-tools"><span class="fetched" id="mon-fetched" data-at="0"></span><button class="mon-quiet mon-top-refresh" id="mon-refresh">${esc(t("Refresh"))}</button></div>`;
   monShowFetched();
   $("#mon-back").onclick = () => (back.go ? monGo(back.go) : leaveMonitor());
@@ -287,7 +287,7 @@ function monHubHtml() {
   return `
     <div class="mon-hero">
       <div class="mon-eyebrow">GNOT</div>
-      <h1>Gonka Host Monitor/Vote</h1>
+      <h1>Gonka Host Monitor/Vote/Optimize</h1>
       <p>${esc(t("Follow your nodes, see the whole network, and vote on what it decides."))}</p>
     </div>
     <div class="mon-doors">

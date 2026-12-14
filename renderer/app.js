@@ -396,7 +396,7 @@ async function startOver() {
   const say = [t("Stop this setup and start over?"), "",
     t("GNOT forgets this setup's answers and goes back to the first step. Nothing on your server is removed or stopped by this: what is installed or running there stays as it is, and your wallet stays on this computer.")];
   if (S.consoleBusy) say.push("", t("A step is still running. Starting over ends GNOT's connection to your server; a download or command already under way there may carry on or stop partway."));
-  if (S.launched || doneSteps.has(STEP.deploy)) say.push("", t("Your node is already registered and running on your server, and starting over does not shut it down. To stop it for good, use \"Shut down safely\" on its page in Monitor/Vote."));
+  if (S.launched || doneSteps.has(STEP.deploy)) say.push("", t("Your node is already registered and running on your server, and starting over does not shut it down. To stop it for good, use \"Shut down safely\" on its page in Monitor/Vote/Optimize."));
   if (!confirm(say.join("\n"))) return;
   S.leaving = true;
   if (S.syncPoll) { clearInterval(S.syncPoll); S.syncPoll = null; }
@@ -588,7 +588,7 @@ function renderEpochBar(force) {
     : `⏱ ${t("Proof of Compute is starting")} · ${(frac * 100).toFixed(1)}%`;
   $("#epochbar").title = t("A new node can only join when this countdown reaches zero.");
   renderPocAdvice();   // the first step's "best time to start" (only there when it is shown)
-  if (typeof monRenderEpoch === "function") monRenderEpoch();   // and the same clock along the top of Monitor/Vote
+  if (typeof monRenderEpoch === "function") monRenderEpoch();   // and the same clock along the top of Monitor/Vote/Optimize
 }
 function header(eyebrow, title, lede) {
   // "Step N" eyebrows get the word translated; everything else goes through
@@ -2473,7 +2473,7 @@ RENDER.model = () => {
  *
  * The choice is made here, early, and sent in the launch sequence right after
  * registering (Gonka takes it only from a registered host, signed by its own
- * wallet). Verify checks it is on the chain; Monitor/Vote keeps watching it.
+ * wallet). Verify checks it is on the chain; Monitor/Vote/Optimize keeps watching it.
  */
 const CHOICE_RATES = { delegate: 0.05, refuse: 0.10, none: 0.15 };
 const niceModel = (m) => String(m || "").split("/").pop().replace(/-0731$/, "");
@@ -2590,7 +2590,7 @@ RENDER.choices = () => {
       $("#choices-card").innerHTML = `
         <span class="pill err">${esc(t("Couldn't read the network"))}</span> <span class="small">${esc(e.message)}</span>
         <div class="btn-row" style="margin-top:12px"><button class="primary" id="b-choices-retry">${esc(t("Try again"))}</button></div>
-        <p class="small" style="margin-top:8px">${esc(t("You can also go on without choosing now: once your node is registered, Verify and Monitor/Vote let you choose, and change it, at any time."))}</p>`;
+        <p class="small" style="margin-top:8px">${esc(t("You can also go on without choosing now: once your node is registered, Verify and Monitor/Vote/Optimize let you choose, and change it, at any time."))}</p>`;
       $("#b-choices-retry").onclick = () => { $("#choices-card").innerHTML = loadingHtml(t("Reading the models and the hosts from the network…")); load(); };
       // A network that does not answer must never hold the setup up.
       $("#b-next").disabled = false;
@@ -2653,7 +2653,7 @@ RENDER.choices = () => {
       </div>
       ${rows}
       ${more("What does this mean?", `<p>${t("Gonka runs several AI models, and every host helps check the work done on all of them. A node runs only one, so for each of the others it either lets a host that runs it do the checking (delegate), or says it takes no part (refuse). A host you delegate to receives {d} of your reward for doing that job, and your node's say in checking that model goes to it, so don't all pick the same few hosts. What is taken when you refuse, or don't choose, is not shared with other hosts: it goes to Gonka's community pool. Your choices are public on the network, like every host's.", { d: pct(rates.delegate) })}</p>
-        <p>${esc(t("GNOT sends your choices right after your node is registered, in the launch step, signed with your wallet on this computer. It costs about 0.0001 GNK. You can change them later in Monitor/Vote."))}</p>`)}`;
+        <p>${esc(t("GNOT sends your choices right after your node is registered, in the launch step, signed with your wallet on this computer. It costs about 0.0001 GNK. You can change them later in Monitor/Vote/Optimize."))}</p>`)}`;
     // Wire: delegate/refuse per model, the host picked, the safety net on the model it runs.
     document.querySelectorAll("#choices-card input[name^='mode-']").forEach((el) => el.onchange = () => {
       const model = el.name.slice(5), ch = S.choices.find((x) => x.model === model);
@@ -3191,9 +3191,9 @@ RENDER.verify = () => {
       <p class="small">${t("Your wallet address is your identity everywhere on Gonka. On every dashboard and list, this is the name to look for:")}</p>
       ${copyLine(S.wallet.address || "—", "v-addr")}
       <div class="btn-row" style="margin-top:6px">
-        <button id="b-dash-own">${t("Your node in Monitor/Vote")}</button>
+        <button id="b-dash-own">${t("Your node in Monitor/Vote/Optimize")}</button>
       </div>
-      ${more("Where can I follow it?", `<p>${t("Monitor/Vote, in this app, follows your node from here on: its weight, rewards, how well it worked each epoch and its GNK.")}</p>`)}
+      ${more("Where can I follow it?", `<p>${t("Monitor/Vote/Optimize, in this app, follows your node from here on: its weight, rewards, how well it worked each epoch and its GNK.")}</p>`)}
     </div>
     <div class="card" id="v-card">${loadingHtml(t("Checking…"))}</div>
     <div class="card" id="fee-card">${loadingHtml(t("Checking…"))}</div>
@@ -3520,7 +3520,7 @@ RENDER.verify = () => {
       if (pd && (pd.address || pd.status) && !urlStale) {
         S.registeredVisible = true;
         card.innerHTML = `
-          <p><span class="pill ok">REGISTERED</span> <span class="small">${t("Your address is on the chain. Monitor/Vote, above, shows it.")}</span></p>
+          <p><span class="pill ok">REGISTERED</span> <span class="small">${t("Your address is on the chain. Monitor/Vote/Optimize, above, shows it.")}</span></p>
           ${reachHtml}
           ${tiles([
             { label: "Address on the network", value: esc(pd.inferenceUrl || pd.inference_url || "—") },
@@ -3533,7 +3533,7 @@ RENDER.verify = () => {
         // Registered is not ready: the step is ticked, and Continue opens, only
         // once the node has caught up and its GPUs and model are ready (the meter below).
         // The node goes into My nodes now, though: someone who closes the app
-        // here, while it is still catching up, finds it in Monitor/Vote all the same.
+        // here, while it is still catching up, finds it in Monitor/Vote/Optimize all the same.
         if (!S.addedToMine) { S.addedToMine = true; addToMyNodes(); }
         // Registration can now land BEFORE the node is synced (the wizard signs
         // it with the cold wallet, which needs no local node). So the progress
@@ -3847,7 +3847,7 @@ RENDER.done = () => {
       : header("Complete", "Your node is ready", "Registration is done, permissions are granted, and your services are running. It joins the network at the next Proof of Compute — the countdown at the top — and is live once it has passed it.")}
     <div class="card after-setup">
       <h3>${esc(t("Your node is in My nodes"))}</h3>
-      <p class="small">${esc(t("It is in Gonka Host Monitor/Vote, linked to your wallet. Open it any time from the home screen to see how it is doing, vote with it, use a command line on its server, or shut it down safely."))}</p>
+      <p class="small">${esc(t("It is in Gonka Host Monitor/Vote/Optimize, linked to your wallet. Open it any time from the home screen to see how it is doing, vote with it, use a command line on its server, or shut it down safely."))}</p>
       <button class="primary" id="b-watch">${esc(t("Open your node"))}</button>
     </div>
     <div class="card">
@@ -3868,7 +3868,7 @@ source config.env && docker compose -f docker-compose.yml -f docker-compose.mlno
 # stop everything (read the "stopping your node" guide first!)
 docker compose -f docker-compose.yml -f docker-compose.mlnode.yml down</pre>
       <p>${t("Before stopping for good, follow the graceful shutdown guide so you don't lose rewards or reputation — see the {link}.", { link: `<a href="#" id="d-doc">${esc(t("official docs"))}</a>` })}</p>
-      <p>${esc(t("Or use Shut down safely on your node's page in Monitor/Vote, which takes those steps with you."))}</p>`)}
+      <p>${esc(t("Or use Shut down safely on your node's page in Monitor/Vote/Optimize, which takes those steps with you."))}</p>`)}
     </div>
     <div class="btn-row">
       <button id="b-back">Back</button>
@@ -3911,7 +3911,7 @@ docker compose -f docker-compose.yml -f docker-compose.mlnode.yml down</pre>
   };
 };
 
-/** Put the node just set up into Monitor/Vote's My nodes, linked to its wallet. */
+/** Put the node just set up into Monitor/Vote/Optimize's My nodes, linked to its wallet. */
 async function addToMyNodes() {
   if (!S.wallet.address) return;
   const server = S.mode === "local" ? { mode: "local" } : {
@@ -3931,7 +3931,7 @@ async function addToMyNodes() {
     if (i >= 0) nodes[i] = { ...nodes[i], ...mine, name: nodes[i].name || name }; else nodes.unshift({ ...mine, name });
     await api("monitorSaveNodes", { nodes });
     if (typeof watchSoon === "function") watchSoon();
-  } catch (e) { logLine("\nCouldn't add the node to Monitor/Vote: " + e.message + "\n", "stderr"); }
+  } catch (e) { logLine("\nCouldn't add the node to Monitor/Vote/Optimize: " + e.message + "\n", "stderr"); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3991,7 +3991,7 @@ function setLanguage(id) {
   renderRail();
   RENDER[STEPS[S.step].id]();   // re-render the current step in the new language, state intact
   if (document.body.classList.contains("on-home")) renderHome();
-  // Monitor/Vote, the bell and an open "Mine it or buy it?" are redrawn in the new language too.
+  // Monitor/Vote/Optimize, the bell and an open "Mine it or buy it?" are redrawn in the new language too.
   if (document.body.classList.contains("on-monitor") && typeof monRenderTop === "function") { monRenderTop(); monRenderMain(); monRenderEpoch(); }
   if (typeof paintBell === "function") paintBell();
   if ($("#sheet") && $("#earn-body") && $("#sheet-x")) { $("#sheet-x").click(); openEarnings(); }
@@ -4470,7 +4470,7 @@ function renderEarnBody(d) {
     $(".earn-calc").scrollIntoView({ behavior: "smooth", block: "start" });
     $("#earn-cost").focus({ preventScroll: true });
   };
-  // Every host on the network, in Gonka Host Monitor/Vote: close this panel and open its host list.
+  // Every host on the network, in Gonka Host Monitor/Vote/Optimize: close this panel and open its host list.
   $("#earn-hosts").onclick = async (e) => {
     e.preventDefault();
     if ($("#sheet-close")) $("#sheet-close").click();
@@ -4669,20 +4669,21 @@ function renderHome() {
         <button class="earn-strip" id="earn-strip" hidden></button>
       </div>
       <div class="home-epoch" id="home-epoch" hidden></div>
+      <!-- Each card leads with the tool's name; what it does stands under it. -->
       <div class="tool-grid home-choices">
         <button class="tool-card big" id="tool-host">
           <span class="tool-icon" aria-hidden="true">${HOME_ICONS.host}</span>
-          <span class="tool-kicker">Gonka Host Setup</span>
-          <span class="tool-name">${esc(t("Set up a node"))}</span>
+          <span class="tool-name"><span>Gonka Host Setup</span></span>
+          <span class="tool-tag">${esc(t("Set up a node"))}</span>
           ${progress ? `<span class="tool-badge live">${esc(t("In progress: {step}", { step: progress }))}</span>` : finished ? `<span class="tool-badge live">${esc(t("Your node is set up"))}</span>` : ""}
           <span class="tool-desc">${esc(t("From a rented GPU server to a registered, earning node. Step by step, no command line."))}</span>
           <span class="tool-go">${goLabel(progress || finished ? t("Continue →") : t("Start →"))}</span>
         </button>
         <button class="tool-card big" id="tool-monitor">
           <span class="tool-icon" aria-hidden="true">${HOME_ICONS.monitor}</span>
-          <span class="tool-kicker">Gonka Host Monitor/Vote</span>
-          <span class="tool-name">${esc(t("Watch nodes and vote"))}</span>
-          <span class="tool-desc">${esc(t("Your node, every host, the whole network and what it is voting on, at a glance."))}</span>
+          <span class="tool-name"><span>Gonka Host Monitor/<wbr>Vote/<wbr>Optimize</span></span>
+          <span class="tool-tag">${esc(t("Watch nodes, vote, optimize"))}</span>
+          <span class="tool-desc">${esc(t("Your node, every host, the whole network and what it is voting on, at a glance."))} ${esc(t("With the Checkup & Optimizer for your own node."))}</span>
           <span class="tool-go">${goLabel(t("Open →"))}</span>
         </button>
       </div>

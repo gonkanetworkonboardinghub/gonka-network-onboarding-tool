@@ -217,7 +217,7 @@ async function findPage() {
     const reg = await until("document.querySelector('#v-card .pill.ok') && document.querySelector('#sync-meter') && document.querySelector('#sync-meter').children.length > 1", 50);
     r = await run(`return { closed: document.querySelector("#b-next").disabled, done: doneSteps.has(STEP.verify), dash: !!document.querySelector("#b-dash-orig"), own: !!document.querySelector("#b-dash-own") };`);
     note("Verify: registered is not ready, so Continue stays closed and the step is not ticked", reg && r.closed && !r.done);
-    note("Verify: only Monitor/Vote is offered, no other dashboard", !r.dash && r.own);
+    note("Verify: only Monitor/Vote/Optimize is offered, no other dashboard", !r.dash && r.own);
     await run(`__sync = { height: 7030000, catchingUp: false, snapshot: null }; __ml = { gpuTotal: 2, gpuReady: 2, weightsReady: true, state: "INFERENCE" };
       if (S.syncPoll) { clearInterval(S.syncPoll); S.syncPoll = null; } document.querySelector("#b-re").click(); return 1;`);
     const ready = await until("S.verifyReady && document.querySelector('#b-next') && !document.querySelector('#b-next').disabled", 50);

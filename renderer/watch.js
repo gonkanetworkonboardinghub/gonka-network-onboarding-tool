@@ -2,7 +2,7 @@
 
    Every 15 minutes while GNOT runs (also hidden near the clock, when you chose
    that on closing it), each of your nodes is read the way its page in
-   Monitor/Vote reads it, and its chosen hosts are looked at. Anything worth a
+   Monitor/Vote/Optimize reads it, and its chosen hosts are looked at. Anything worth a
    look goes into the bell at the top right of every screen; the serious ones
    also as a desktop notice, once per thing per epoch. Same rules and the same
    words as the node's page: monitor.attention (src/services/monitor.js), and
