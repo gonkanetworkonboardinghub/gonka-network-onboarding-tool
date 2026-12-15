@@ -190,28 +190,44 @@ for (const f of repoFiles) console.log(`  repo file     ${f}`);
 console.log(`  Windows: latest ${app.latest}, minSupported ${app.minSupported}` + (mac ? ` | Mac: latest ${mac.latest}${mac.minSupported ? ", minSupported " + mac.minSupported : ""}` : " | Mac: unchanged"));
 if (!confirm) { console.log("\nDry run. Re-run with --confirm to publish."); process.exit(0); }
 
-// 1. The release and its files.
-let exists = true;
-try { gh(["release", "view", tag, "--repo", REPO, "--json", "tagName"]); } catch (_) { exists = false; }
-const paths = builds.map((b) => path.join(web, b.file));
-if (hasSkill) paths.push(skillPath);
-if (exists) {
-  console.log(`\nRelease ${tag} exists — replacing its files…`);
-  gh(["release", "upload", tag, ...paths, "--repo", REPO, "--clobber"]);
-} else {
-  console.log(`\nCreating release ${tag} and uploading ${paths.length} files…`);
-  gh(["release", "create", tag, ...paths, "--repo", REPO, "--title", `The Gonka Network Onboarding Tool ${version}`, "--notes", app.notes || `The Gonka Network Onboarding Tool ${version}`]);
+// 1. The release and its files. One file at a time, and only what GitHub does not hold already, so an upload that
+// the connection cuts carries on at the file it stopped at when this is run again (2026-12-15: two tries in a row lost
+// all five files, 510 MB, one to a stall and one to a dropped connection). A new release stays a draft, which nobody
+// but the account sees, until every file is there and matches; only then is it made public.
+const seen = () => { try { return JSON.parse(gh(["release", "view", tag, "--repo", REPO, "--json", "isDraft,assets"])); } catch (_) { return null; } };
+const wanted = builds.map((b) => ({ file: path.join(web, b.file), name: b.file, sha: b.sha }));
+if (hasSkill) wanted.push({ file: skillPath, name: SKILL_ZIP, sha: sha256Of(skillPath) });
+const holds = (r, w) => !!r && (r.assets || []).some((x) => x.name === w.name && x.state === "uploaded" && x.digest === `sha256:${w.sha}`);
+let rel = seen();
+if (!rel) {
+  console.log(`\nCreating release ${tag}, hidden until its ${wanted.length} files are there…`);
+  gh(["release", "create", tag, "--draft", "--repo", REPO, "--title", `The Gonka Network Onboarding Tool ${version}`, "--notes", app.notes || `The Gonka Network Onboarding Tool ${version}`]);
+  rel = seen();
+  if (!rel) die(`Release ${tag} could not be made.`);
+} else console.log(`\nRelease ${tag} exists${rel.isDraft ? " (not public yet)" : ""}: uploading what it lacks…`);
+for (const w of wanted) {
+  if (holds(rel, w)) { console.log(`  ${w.name}: GitHub holds it already`); continue; }
+  let done = false;
+  for (let go = 1; go <= 30 && !done; go++) {
+    // a pause before another try, longer each time: a connection that is away for a minute must not use up every try
+    if (go > 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(go - 1, 4) * 30000);
+    let why = "";
+    try { gh(["release", "upload", tag, w.file, "--repo", REPO, "--clobber"]); } catch (e) { why = String(e.stderr || e.message || "").split("\n").filter(Boolean)[0] || ""; }
+    done = holds(seen(), w);
+    if (!done) console.log(`  ${w.name}: try ${go} did not get through${why ? " (" + why.slice(0, 160) + ")" : ""}`);
+  }
+  if (!done) die(`${w.name} could not be uploaded in thirty tries. What GitHub holds stays; run this again to carry on.`);
+  console.log(`  ${w.name}: uploaded`);
 }
-const assets = JSON.parse(gh(["api", `repos/${REPO}/releases/tags/${tag}`, "--jq", "[.assets[] | {name, digest, state}]"]));
-for (const b of builds) {
-  const a = assets.find((x) => x.name === b.file);
-  if (!a || a.state !== "uploaded" || a.digest !== `sha256:${b.sha}`) die(`GitHub's copy of ${b.file} doesn't match (${a ? a.digest : "missing"}).`);
-}
-if (hasSkill) {
-  const a = assets.find((x) => x.name === SKILL_ZIP);
-  if (!a || a.state !== "uploaded" || a.digest !== `sha256:${sha256Of(skillPath)}`) die(`GitHub's copy of ${SKILL_ZIP} doesn't match (${a ? a.digest : "missing"}).`);
-}
+rel = seen();
+for (const w of wanted) if (!holds(rel, w)) die(`GitHub's copy of ${w.name} doesn't match.`);
 console.log("  all release files verified against GitHub's digests");
+if (rel.isDraft) {
+  gh(["release", "edit", tag, "--draft=false", "--latest", "--repo", REPO]);
+  const out = seen();
+  if (!out || out.isDraft) die(`Release ${tag} has its files, and could not be made public.`);
+  console.log(`  release ${tag} is public`);
+}
 
 // 2 + 3. Repo files through the contents API (commits as the logged-in account).
 for (const f of repoFiles) {
