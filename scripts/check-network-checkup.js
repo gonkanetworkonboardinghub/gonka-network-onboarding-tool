@@ -47,8 +47,11 @@ const text = fs.existsSync(outFile) ? fs.readFileSync(outFile, "utf8") : "{}";
 const out = JSON.parse(text);
 
 check("no address is in the file", /gonka1/.test(text), false);
-check("nothing that could name a host: no address, name, share, pay or worth", /"(address|mine|name|share|made|worth|weight|fullDay)"/.test(text), false);
-check("a row carries only these seven things", [...new Set((out.rows || []).flatMap((r) => Object.keys(r)))].sort(), ["band", "cutPart", "epochs", "lostPart", "missed", "part", "zero"]);
+check("nothing that names a host: no address, name, share or weight", /"(address|mine|name|share|made|worth|weight|fullDay)"/.test(text), false);
+check("a row carries only these nine things", [...new Set((out.rows || []).flatMap((r) => Object.keys(r)))].sort(), ["band", "cutPart", "epochs", "lost", "lostPart", "mined", "missed", "part", "zero"]);
+check("the row that missed the most: what it mined, what it missed, and how much of that was whole epochs", [(out.rows || [{}])[0].mined, (out.rows || [{}])[0].missed, (out.rows || [{}])[0].lost], [40, 60, 60]);
+check("what the rows mined in all is what their hosts were paid", (out.rows || []).reduce((s, r) => s + r.mined, 0), 80 + 95 + 100 + 40 + 90 + 100 + 70 + 99);
+check("in no row is more lost in whole epochs than was missed", (out.rows || []).every((r) => r.lost <= r.missed && r.mined >= 0), true);
 check("one row a host", (out.rows || []).length, 8);
 check("every row has a size group", (out.rows || []).every((r) => /^(q[1-4]|h[12])$/.test(r.band)), true);
 check("the size groups hold every host once", Object.values(out.bands || {}).reduce((s, n) => s + n, 0), 8);

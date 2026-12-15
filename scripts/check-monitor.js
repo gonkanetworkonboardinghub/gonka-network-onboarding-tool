@@ -321,9 +321,9 @@ const row = (address, rewarded, requests, missed, validated, invalidated, claime
      what it missed, the most missed first; nothing in it says whose it is, unless it is the asker's own node. */
   const plain = await M.checkupNetwork(null);
   check("asked the usual way, the list names no host: not one address in it", [JSON.stringify(plain).includes("gonka1"), "hosts" in plain, "gone" in plain, "versions" in plain], [false, false, false, false]);
-  check("each row: its part by size, what it missed, of its worth, and nothing else", plain.rows, [
-    { band: "h2", epochs: 30, zero: 1, missed: 20, part: 0.2, lostPart: 0.2, cutPart: 0 },
-    { band: "h1", epochs: 30, zero: 0, missed: 5, part: 0.05, lostPart: 0, cutPart: 0.05 }]);
+  check("each row: its part by size, what it mined and missed (and how much of that in whole epochs), and nothing else", plain.rows, [
+    { band: "h2", epochs: 30, zero: 1, mined: 80, missed: 20, lost: 20, part: 0.2, lostPart: 0.2, cutPart: 0 },
+    { band: "h1", epochs: 30, zero: 0, mined: 95, missed: 5, lost: 0, part: 0.05, lostPart: 0, cutPart: 0.05 }]);
   check("the most missed stands first, whatever the host's size", plain.rows.map((r) => r.missed), [20, 5]);
   check("how many hosts each part holds is said", [plain.bands, plain.hostsListed], [{ h2: 1, h1: 1 }, 2]);
   const withMine = await M.checkupNetwork(null, { mine: [ME] });

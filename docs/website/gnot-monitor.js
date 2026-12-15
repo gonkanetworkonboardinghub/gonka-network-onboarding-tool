@@ -1222,7 +1222,10 @@ function sizeBand(rank, of) {
  * NAME (decided 2026-12-07: the list should show that even the big ones miss, and point at nobody). A row says which
  * part of the hosts it belongs to by size and what it missed; the rows come with the most missed first. Size and
  * amount are of the same epochs: the size is what the host's weight was worth over them. A row carries
- * no address, no share of the network and no pay: nothing that stands beside a host's name anywhere else.
+ * no address and no share of the network. Since 2026-12-15 it does carry what the host was paid over the list's epochs
+ * ("mined": the same figure a node's own Checkup & Optimizer calls Paid), so that what it missed stands in proportion:
+ * 190,000 GNK missed reads differently beside 400,000 mined than beside 4,000,000. `lost` is the part of the missed
+ * that was whole epochs with no pay.
  *   mine:  the asker's own nodes (src/services/proof.js). Only their rows carry an address, so a person finds theirs.
  *   named: the rows as they are worked out, host by host. GNOT's own checks ask for it; no screen does.
  * null when there is no file yet.
@@ -1256,7 +1259,7 @@ async function checkupNetwork(seeds, { mine = [], named = false } = {}) {
   const bySize = new Map([...hosts].sort((a, b) => worthOf(b) - worthOf(a) || b.made - a.made).map((h, i) => [h.address, i]));
   const rows = hosts.map((h) => {
     const worth = worthOf(h);
-    const row = { band: sizeBand(bySize.get(h.address), hosts.length), epochs: h.epochs, zero: h.zero, missed: h.missed, part: worth > 0 ? h.missed / worth : null,
+    const row = { band: sizeBand(bySize.get(h.address), hosts.length), epochs: h.epochs, zero: h.zero, mined: h.made, missed: h.missed, lost: h.lost, part: worth > 0 ? h.missed / worth : null,
       lostPart: worth > 0 ? h.lost / worth : 0, cutPart: worth > 0 ? h.cut / worth : 0 };
     if (own.has(h.address)) row.mine = h.address;
     return row;

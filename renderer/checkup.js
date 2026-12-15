@@ -1580,7 +1580,7 @@ function chkNetworkHtml(n) {
 /*
  * EVERY HOST, WITHOUT ITS NAME (his words, 2026-12-07: "one of the top 10% this much, one of the top 10% this much,
  * one between the top 10% and 25% this much…", from the biggest amount to the smallest). It shows that hosts of every
- * size miss, and points at nobody: a row has no address, no share and no pay. Only this person's own nodes are named.
+ * size miss, and points at nobody: a row has no address and no share. Only this person's own nodes are named.
  *
  * His notes of 2026-12-09, on a picture of the list:
  *   - one way of naming a size group, with its numbers ("some with numbers some without lets make it one format and I
