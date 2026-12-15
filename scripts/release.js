@@ -11,7 +11,10 @@
  * platforms, and this downloads the Mac zips and the Windows installer it
  * made, with the Gonka Host Skill's zip (the folder people hand to their own
  * AI, built from the same commit). GitHub also signs each of those files as built from that commit, so
- * anyone can check a download came from the public source:
+ * anyone can check a download came from the public source. The same build puts the Skill's files, one by one, on the
+ * branch "skill" of the source repo, and the list of them goes into manifest.json (`folder`): that is what a copy of
+ * the folder brings itself up to date from (`gnot update`, folder/program/gnot.js; scripts/folder-list.js).
+ * To check a download:
  *
  *   gh attestation verify <file> --repo gonkanetworkonboardinghub/gonka-network-onboarding-tool
  *
@@ -43,6 +46,7 @@ const RELEASE_BASE = process.env.GONKA_RELEASE_BASE || "https://github.com/gonka
 const LIVE_MANIFEST = "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-host-setup/main/manifest.json";
 const MAC_WORKFLOW = "build.yml";
 const SKILL_ZIP = "Gonka-Host-Skill.zip";   // one constant name: /releases/latest/download/<name> is the website's link
+const SKILL_FILES = "skill-files.json";     // the build's list of the Skill's files, and the commit of the branch "skill" they sit at
 // The GitHub CLI: on PATH, or where it was unpacked for this machine's user.
 const GH = (() => {
   const local = path.join(process.env.LOCALAPPDATA || "", "Programs", "gh", "bin", "gh.exe");
@@ -164,6 +168,11 @@ async function buildOnGitHub() {
     sh(GH, ["run", "download", String(runId), "-n", artifact, "-D", dir]);
     out[key] = dir;
   }
+  // "skill-files" is the list of the Skill's files as they sit on the branch "skill". The job that makes it may fail
+  // without stopping a release (build.yml): then there is no list, and this release says so below.
+  out.filesDir = path.join(root, "dist", `skill-files-${version}`);
+  fs.rmSync(out.filesDir, { recursive: true, force: true });
+  try { sh(GH, ["run", "download", String(runId), "-n", "skill-files", "-D", out.filesDir]); } catch (_) { out.filesDir = null; }
   return out;
 }
 
@@ -185,9 +194,9 @@ async function buildOnGitHub() {
   // With --mac, GitHub builds both platforms and signs what it built. Without
   // it, Windows is built here and the Mac zips come from wherever --mac=<dir>
   // points (or the last release's Mac files stay live).
-  let macDir = null, winDir = null, skillDir = null;
+  let macDir = null, winDir = null, skillDir = null, filesDir = null;
   if (macArg === "--mac") {
-    try { ({ macDir, winDir, skillDir } = await buildOnGitHub()); }
+    try { ({ macDir, winDir, skillDir, filesDir } = await buildOnGitHub()); }
     catch (e) {
       restore();
       console.error("\nTHE GITHUB BUILD FAILED — version restored to " + previous.version + ". Nothing was staged.\n" + e.message);
@@ -259,6 +268,22 @@ async function buildOnGitHub() {
     if (prior) manifest.app.mac = prior;
   }
 
+  // The Gonka Host Skill's own files, each at the commit the build put them at: what a copy of the folder brings
+  // itself up to date from. Without a list from this build, whatever list is live stays (an earlier version's, or
+  // none), and copies of the folder are told to get the zip again.
+  const skillFiles = filesDir && fs.existsSync(path.join(filesDir, SKILL_FILES)) ? path.join(filesDir, SKILL_FILES) : null;
+  if (skillFiles) {
+    const made = JSON.parse(fs.readFileSync(skillFiles, "utf8"));
+    try {
+      if (made.version !== version) throw new Error(`the build's list is of version ${made.version}`);
+      manifest.folder = require("./folder-list").published(made.files, { version, asOf: made.asOf, notes: notes || "", repo: made.repo, commit: made.commit });
+    } catch (e) {
+      restore();
+      console.error("The list of the Gonka Host Skill's files cannot be published: " + e.message + "\nNothing was staged.");
+      process.exit(1);
+    }
+  }
+
   pkg.gonkaMinSupported = manifest.app.minSupported;
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
@@ -267,7 +292,7 @@ async function buildOnGitHub() {
   // Clear out the previous release's builds so the folder only ever holds
   // what needs uploading now.
   for (const f of fs.readdirSync(web)) {
-    if (/^(Gonka-Host-Setup|Gonka-Network-Onboarding-Tool)(-Setup-.*\.exe|-.*-mac-.*\.zip|\.exe)$/.test(f) || f === SKILL_ZIP) fs.rmSync(path.join(web, f));
+    if (/^(Gonka-Host-Setup|Gonka-Network-Onboarding-Tool)(-Setup-.*\.exe|-.*-mac-.*\.zip|\.exe)$/.test(f) || f === SKILL_ZIP || f === SKILL_FILES) fs.rmSync(path.join(web, f));
   }
   fs.copyFileSync(exePath, path.join(web, fileName));
   fs.copyFileSync(exePath, path.join(web, constName));
@@ -281,6 +306,8 @@ async function buildOnGitHub() {
     process.exit(1);
   }
   if (skillZip) fs.copyFileSync(skillZip, path.join(web, SKILL_ZIP));
+  // The build's own list, as GitHub signed it: publish.js checks the manifest's list against it. It is not uploaded.
+  if (skillFiles) fs.copyFileSync(skillFiles, path.join(web, SKILL_FILES));
   fs.writeFileSync(path.join(web, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   fs.copyFileSync(path.join(root, "scripts", "install.ps1"), path.join(web, "install.ps1"));
   fs.copyFileSync(path.join(root, "scripts", "install.sh"), path.join(web, "install.sh"));
@@ -293,6 +320,9 @@ async function buildOnGitHub() {
   for (const z of macZips) console.log(`              ${path.basename(z)}   ${(fs.statSync(z).size / 1e6).toFixed(1)} MB`);
   if (skillZip) console.log(`              ${SKILL_ZIP}   ${(fs.statSync(skillZip).size / 1e6).toFixed(1)} MB   (the Gonka Host Skill)`);
   else console.log(`              (no ${SKILL_ZIP}: it is built on GitHub, with --mac)`);
+  if (skillFiles) console.log(`              the Skill's files: ${manifest.folder.files.length} of GNOT's own, listed at ${manifest.folder.files[0].url.split("/").slice(3, 6).join("/").slice(0, 80)} (copies of the folder bring themselves up to date)`);
+  else if (skillZip) console.log("              NO LIST OF THE SKILL'S FILES from this build (the job \"skill-files\" failed: see the run on GitHub)." +
+    (manifest.folder ? ` The list of ${manifest.folder.version} stays.` : "") + "\n              Copies of the folder will be told to get the zip again. Nothing else is held up.");
   if (!macDir) console.log("              (Windows only — Mac users keep " + ((manifest.app.mac && manifest.app.mac.latest) || "no Mac release") + ")");
   console.log("\nSTAGED FOR UPLOAD in website/ — in this order:");
   console.log(`  1. GitHub → Releases → new release, tag EXACTLY ${tag}, attach:`);

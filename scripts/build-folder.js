@@ -7,13 +7,13 @@
  * (folder/program) with the app's own engine beside it (src, and the Checkup's
  * wording from renderer/checkup.js), and the few outside packages the engine
  * needs, copied from node_modules so the folder runs with nothing to install
- * but Node itself. It also writes <out-dir>/../folder-files.json: every file
- * with its SHA-256, the list `gnot update` checks a download against once the
- * folder is published.
+ * but Node itself. It also writes the folder's own list of itself, every file
+ * with its SHA-256 (program/files.json inside the folder, and the same list as
+ * <out-dir>/../folder-files.json for the release): what `gnot update` checks
+ * a download against (scripts/folder-list.js).
  */
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
 
 const root = path.join(__dirname, "..");
 const out = path.resolve(process.argv[2] || "");
@@ -83,11 +83,9 @@ for (const name of want) {
 fs.writeFileSync(path.join(out, "gnot"), "#!/bin/sh\nexec node \"$(dirname \"$0\")/program/gnot.js\" \"$@\"\n", { mode: 0o755 });
 fs.writeFileSync(path.join(out, ".gitignore"), "my-node/\n");
 
-// every file and its digest, for `gnot update`
-const files = [];
-const walk = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const a = path.join(dir, e.name); if (e.name === "my-node") continue; if (e.isDirectory()) walk(a); else files.push(a); } };
-walk(out);
-const list = files.sort().map((f) => ({ path: path.relative(out, f).split(path.sep).join("/"), sha256: crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex"), bytes: fs.statSync(f).size }));
+// Every file and its fingerprint, for `gnot update`: the folder's own list of itself goes inside it
+// (program/files.json), and the same list with the folder's version beside it, for the release (scripts/folder-list.js).
+const list = require("./folder-list").writeOwnList(out, pkg.version);
 fs.writeFileSync(path.join(out, "..", "folder-files.json"), JSON.stringify({ version: pkg.version, asOf: new Date().toISOString().slice(0, 10), files: list }, null, 2) + "\n");
 const total = list.reduce((s, f) => s + f.bytes, 0);
 console.log(`folder built: ${out}\n${list.length} files, ${(total / 1e6).toFixed(1)} MB; packages: ${[...want].join(", ")}`);

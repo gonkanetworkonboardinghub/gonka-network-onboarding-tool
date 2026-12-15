@@ -10,7 +10,11 @@
  *      Gonka Host Skill's zip (the folder people hand to their own AI);
  *   2. install.ps1, install.sh and README.md in the repo root;
  *   3. manifest.json — LAST, because the moment it changes every copy of the
- *      app and every install command starts using the new version.
+ *      app and every install command starts using the new version. It also
+ *      carries the list of the Gonka Host Skill's own files (`folder`), which
+ *      a copy of the folder brings itself up to date from: before it goes
+ *      live, that list is checked against the build's own signed list and
+ *      against what the branch "skill" of the source repo really holds.
  * Every build's SHA-256 is checked against the manifest before upload and
  * against GitHub's own digest after, so a wrong or truncated file never goes
  * live. Each build must also carry GitHub's signature saying it was built by
@@ -41,6 +45,8 @@ const GH = (() => {
 const gh = (args, input) => execFileSync(GH, args, { cwd: root, encoding: "utf8", input, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 const sha256Of = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const die = (msg) => { console.error("\n" + msg + "\nNothing further was published."); process.exit(1); };
+const K = require("../src/knowledge");
+const L = require("./folder-list");
 
 const manifest = JSON.parse(fs.readFileSync(path.join(web, "manifest.json"), "utf8"));
 const app = manifest.app || {};
@@ -113,6 +119,43 @@ if (hasSkill) {
   }
 }
 
+// The Gonka Host Skill's own files (the manifest's `folder` section): what a copy of the folder fetches when it brings
+// itself up to date. A copy checks every file against the fingerprint in this list, so a wrong list cannot put a wrong
+// file on anyone's computer; it would only make updates fail. That is still checked here, before the list goes live:
+//   - it is exactly the list GitHub's build made and signed (website/skill-files.json);
+//   - every entry is one the installed copies take (the Skill's own check of what GNOT publishes);
+//   - the source repo really holds every file, at its size, at that commit, and the commit is on the branch "skill".
+const SKILL_FILES = "skill-files.json";
+const folder = manifest.folder || null;
+const folderIsNew = !!(folder && folder.version === version);
+let folderVerified = false, folderAt = "";
+if (folderIsNew) {
+  const listPath = path.join(web, SKILL_FILES);
+  if (!fs.existsSync(listPath)) die(`manifest.json lists the Gonka Host Skill's files for ${version}, and website/${SKILL_FILES} (the build's own list) is missing.\n  \`node scripts/release.js <version> --mac\` stages both.`);
+  const made = JSON.parse(fs.readFileSync(listPath, "utf8"));
+  if (made.repo !== SOURCE_REPO) die(`The Skill's files are listed at ${made.repo}, not at the source repo (${SOURCE_REPO}).`);
+  let want;
+  try { want = L.published(made.files, { version, asOf: made.asOf, repo: made.repo, commit: made.commit }); } catch (e) { die("The build's list of the Skill's files cannot be published: " + e.message); }
+  if (made.version !== version || JSON.stringify(want.files) !== JSON.stringify(folder.files)) die("The list of the Skill's files in manifest.json is not the one the build made (website/" + SKILL_FILES + ").");
+  const took = (K._internal.acceptRemote({ folder }) || {}).folder || {};
+  if (!Array.isArray(took.files) || JSON.stringify(took.files) !== JSON.stringify(folder.files)) die("A copy of the folder would not take the list of the Skill's files as it stands in manifest.json (acceptRemote in src/knowledge.js).");
+  try { gh(["attestation", "verify", listPath, "--repo", SOURCE_REPO]); folderVerified = true; }
+  catch (e) {
+    const why = (e.stderr || e.stdout || "").toString().split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200);
+    if (!allowUnverified) die(`${SKILL_FILES} has no valid GitHub build signature, so nobody could check where the list of the Skill's files came from.\n  ${why}\n  To publish anyway: add --allow-unverified.`);
+  }
+  let tree;
+  try { tree = JSON.parse(gh(["api", `repos/${made.repo}/git/trees/${made.commit}?recursive=1`])); } catch (e) { die(`GitHub does not show the commit the Skill's files are listed at (${made.commit}).`); }
+  if (tree.truncated) die("GitHub gave only part of the Skill's files at that commit, so they cannot be checked.");
+  const held = new Map(tree.tree.filter((t) => t.type === "blob").map((t) => [t.path, t.size]));
+  const off = made.files.filter((f) => held.get(f.path) !== f.bytes).map((f) => f.path);
+  if (off.length) die(`The branch does not hold these files of the Skill as the build listed them: ${off.slice(0, 8).join(", ")}${off.length > 8 ? ` and ${off.length - 8} more` : ""}.`);
+  let where = "";
+  try { where = gh(["api", `repos/${made.repo}/compare/${made.commit}...skill`, "--jq", ".status"]); } catch (_) { /* said below */ }
+  if (!["identical", "ahead"].includes(where)) die(`The commit the Skill's files are listed at (${made.commit.slice(0, 12)}) is not on the branch "skill" of ${made.repo}, so GitHub may stop serving it.`);
+  folderAt = `${made.repo}@${made.commit.slice(0, 12)}`;
+}
+
 // Last line of defence for the settings the manifest carries besides the
 // release block. Publishing a manifest that has lost one would silently turn
 // off whatever it controls — for every copy of the app, at once.
@@ -140,6 +183,9 @@ for (const b of builds) console.log(`  release file  ${b.file}  (${(fs.statSync(
 if (hasSkill) console.log(`  release file  ${SKILL_ZIP}  (${(fs.statSync(skillPath).size / 1e6).toFixed(1)} MB, the Gonka Host Skill, ` +
   (skillVerified ? "built and signed by GitHub" : "NOT SIGNED — built outside GitHub") + ")");
 else console.log(`  (no ${SKILL_ZIP} in this release)`);
+if (folderIsNew) console.log(`  the Skill's files  ${folder.files.length} of GNOT's own, listed in manifest.json at ${folderAt} (` + (folderVerified ? "the list built and signed by GitHub" : "THE LIST IS NOT SIGNED") + "; the branch holds every file)");
+else console.log(folder ? `  the Skill's files  NO NEW LIST: manifest.json keeps the list of ${folder.version}. Copies of the folder will be told to get the zip again.`
+  : "  the Skill's files  no list: copies of the folder do not bring themselves up to date, and are told to get the zip again.");
 for (const f of repoFiles) console.log(`  repo file     ${f}`);
 console.log(`  Windows: latest ${app.latest}, minSupported ${app.minSupported}` + (mac ? ` | Mac: latest ${mac.latest}${mac.minSupported ? ", minSupported " + mac.minSupported : ""}` : " | Mac: unchanged"));
 if (!confirm) { console.log("\nDry run. Re-run with --confirm to publish."); process.exit(0); }

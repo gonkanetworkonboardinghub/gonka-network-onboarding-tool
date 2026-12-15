@@ -90,6 +90,21 @@ out of date.
 - `node program/gnot.js update` asks a list GNOT publishes on GitHub which
   files are current, downloads the ones that changed, and keeps a file only if
   its fingerprint (SHA-256) matches the list.
+- The list names GNOT's own files. The outside packages the program runs on
+  (`program/node_modules`) are named by the newer copy's own list of itself,
+  `program/files.json`. That list is one of GNOT's own files, so its
+  fingerprint comes from the published list, and every package file is
+  checked against it in the same way.
+- The files come from one place: the branch `skill` of GNOT's public
+  repository on GitHub, at one fixed commit for each release
+  (https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/tree/skill).
+  One commit there is one release, so what changed between two versions can
+  be read there, file by file.
+- Everything is downloaded and checked first, and only then put in place: a
+  cut connection or a wrong file changes nothing. A file that is no longer
+  part of the folder is moved to `my-node/previous`, not deleted. Nothing in
+  `my-node` is replaced, and a file of your own in the folder is left alone.
+  *Where to look:* the `update` command in `program/gnot.js`.
 - The list can only name files inside this folder, from GNOT's own places on
   GitHub. The same check keeps what GNOT publishes from changing the program
   in other ways: it cannot name another repository to put on your server, or

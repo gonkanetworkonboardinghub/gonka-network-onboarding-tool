@@ -63,3 +63,5 @@ A folder you hand to your own AI: Claude Code, Codex or a similar AI that can ru
 3. Say what you want. For example: "Read AGENTS.md. I want to set up a Gonka node."
 
 The folder's code is public in the same source repository, under [`folder`](https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/tree/main/folder), and GitHub builds and signs the zip like the app's files: `gh attestation verify Gonka-Host-Skill.zip --repo gonkanetworkonboardinghub/gonka-network-onboarding-tool`. `SAFETY.md` inside the folder says what it does and does not do, and how to check each point.
+
+The folder can also be read file by file, or taken with git, on the branch [`skill`](https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/tree/skill) of the source repository, one commit for each release. A copy of the folder brings itself up to date from there (`node program/gnot.js update`, and its every-day run), so the zip is downloaded once. It takes a file only when its fingerprint matches the list GNOT publishes, and it keeps the files as they were.

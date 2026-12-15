@@ -65,6 +65,16 @@ puts the folder together, and the `skill` job of the build workflow builds,
 checks and signs the zip, like the app's own files. `SAFETY.md` in the folder
 says what it does and does not do, and where to check each point.
 
+The same build puts the folder, file by file, on the branch
+[`skill`](https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/tree/skill)
+of this repository, one commit for each release. It can be read and compared
+there, or taken with git:
+`git clone --branch skill --single-branch https://github.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool "Gonka Host Skill"`.
+A copy of the folder brings itself up to date from that branch
+(`node program/gnot.js update`, and its every-day run): it takes a file only
+when its fingerprint matches the list in `manifest.json`, and it keeps the
+files as they were.
+
 ## Verifying what the app does
 
 Good places to start reading:

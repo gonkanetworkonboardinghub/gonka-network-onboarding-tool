@@ -10,7 +10,10 @@
 #            with shortcuts renamed and user data (wallets, progress) intact.
 #            Then install.ps1 is run the way people run it.
 #   skill    The Gonka Host Skill folder, zipped: its program passes its
-#            checks, and a fresh unzip starts both ways (./gnot and node).
+#            checks, an older copy brings itself up to date to a newer one,
+#            and a fresh unzip starts both ways (./gnot and node).
+#   skill-files  For a release only: the same folder, file by file, on the
+#            branch "skill", where a copy's own update fetches it.
 #
 # Triggered by scripts/release.js pushing a v<version> tag (or by hand from
 # the Actions tab). release.js downloads the "mac-build" and "windows-build"
@@ -370,6 +373,10 @@ jobs:
       - name: The folder's program passes its checks
         run: node scripts/check-folder.js
 
+      # Tried for real with a stand-in for GitHub on this machine: nothing is fetched and nothing is sent.
+      - name: An older copy of the folder brings itself up to date, and refuses what GNOT did not publish
+        run: node scripts/check-skill-update.js
+
       - name: Put the folder together and zip it
         run: |
           node scripts/build-folder.js "dist/skill/Gonka Host Skill"
@@ -391,7 +398,7 @@ jobs:
           node program/gnot.js --help > "$RUNNER_TEMP/try/help-node.txt"
           cmp "$RUNNER_TEMP/try/help-launcher.txt" "$RUNNER_TEMP/try/help-node.txt"
           grep -q "Gonka Host Skill $(node -p "require('$GITHUB_WORKSPACE/package.json').version")" "$RUNNER_TEMP/try/help-node.txt"
-          for f in START-HERE.md AGENTS.md CLAUDE.md GONKA.md SAFETY.md program/LICENSE; do test -s "$f"; done
+          for f in START-HERE.md AGENTS.md CLAUDE.md GONKA.md SAFETY.md program/LICENSE program/files.json; do test -s "$f"; done
 
       - name: Sign the zip as built here, from this commit
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be   # v2.4.0
@@ -404,5 +411,105 @@ jobs:
           path: |
             dist/Gonka-Host-Skill.zip
             dist/skill/folder-files.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # The Gonka Host Skill's files, one by one, where a copy's own update fetches
+  # them (`gnot update`, folder/program/gnot.js). The branch "skill" of this
+  # repository holds the folder exactly as it is zipped above, one commit for
+  # each release, so two versions can also be read and compared there file by
+  # file. A copy takes a file only when its fingerprint matches the list GNOT
+  # publishes, and that list names the commit made here.
+  #
+  # Only for a release (a v* tag): a build started by hand publishes nothing.
+  # The job that may write to this repository installs nothing and runs none of
+  # the app's code: it takes the zip the job above made, checks it file by file
+  # against that job's own list, and commits it. Never a forced push: a branch
+  # that moved in the meantime stops this job.
+  #
+  # If this job fails, the release still goes out (continue-on-error): the app's
+  # files do not wait for it. scripts/release.js then says that no list of the
+  # folder's files was made, and copies of the folder are told to get the zip
+  # again, as before there was a branch.
+  skill-files:
+    needs: skill
+    if: ${{ github.ref_type == 'tag' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: skill-files
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: skill-build
+          path: ${{ runner.temp }}/skill-build
+
+      - name: The zip the job above made is, file by file, what that job listed
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/unzipped"
+          unzip -q "$RUNNER_TEMP/skill-build/Gonka-Host-Skill.zip" -d "$RUNNER_TEMP/unzipped"
+          node scripts/skill-files.js same "$RUNNER_TEMP/unzipped/Gonka Host Skill" "$RUNNER_TEMP/skill-build/skill/folder-files.json"
+          test -x "$RUNNER_TEMP/unzipped/Gonka Host Skill/gnot"
+
+      - name: Commit the folder to the branch "skill"
+        run: |
+          set -e
+          SOURCE=$(git rev-parse HEAD)
+          VERSION=$(node -p "require('./package.json').version")
+          TREE="$RUNNER_TEMP/skill-branch"
+          git config user.name "GNOT release job"
+          git config user.email "noreply@gonkanetworkonboardingtool.com"
+          if git fetch -q --depth=1 origin "+refs/heads/skill:refs/remotes/origin/skill" 2>/dev/null; then
+            git worktree add -q -B skill "$TREE" origin/skill
+          else
+            # the first release that has the branch (if the branch is there and only the fetch failed, the push below is refused)
+            git worktree add -q --detach "$TREE"
+            git -C "$TREE" checkout -q --orphan skill
+          fi
+          cd "$TREE"
+          git rm -r -q -f --ignore-unmatch . > /dev/null
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/unzipped/Gonka Host Skill/." .
+          cp "$GITHUB_WORKSPACE/folder/github/README.md" README.md
+          # every file is kept byte for byte, on every system: a fingerprint is of the bytes
+          printf '* -text\n' > .gitattributes
+          # -f: an outside package may carry an ignore file of its own, and nothing of the folder may be left out
+          git add -A -f .
+          if git diff --cached --quiet; then
+            echo "The branch already holds this folder."
+          else
+            git commit -q -m "Gonka Host Skill $VERSION" -m "The folder as GNOT's build put it together from $SOURCE ($GITHUB_REF_NAME)."
+          fi
+          COMMIT=$(git rev-parse HEAD)
+          # what was committed, taken out again and compared with the build's list: the same files, the same bytes
+          mkdir -p "$RUNNER_TEMP/committed"
+          git archive "$COMMIT" | tar -x -C "$RUNNER_TEMP/committed"
+          node "$GITHUB_WORKSPACE/scripts/skill-files.js" same "$RUNNER_TEMP/committed" "$RUNNER_TEMP/skill-build/skill/folder-files.json" --but=README.md,.gitattributes
+          test "$(git ls-tree "$COMMIT" gnot | cut -c1-6)" = "100755"
+          git push origin skill
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p dist
+          node scripts/skill-files.js write "$RUNNER_TEMP/skill-build/skill/folder-files.json" "$GITHUB_REPOSITORY" "$COMMIT" "$SOURCE" dist/skill-files.json
+
+      - name: Sign the list as made here, from this commit
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be   # v2.4.0
+        with:
+          subject-path: dist/skill-files.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: skill-files
+          path: dist/skill-files.json
           if-no-files-found: error
           retention-days: 14

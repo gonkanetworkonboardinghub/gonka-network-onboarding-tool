@@ -527,7 +527,14 @@ async function watchOne(address) {
 }
 
 command("daily", "daily [--notify]", "The every-day run: bring the instructions up to date, make today's Checkup & Optimizer page (my-node/reports/checkup.html), and look at every followed node", async () => {
-  await COMMANDS.update.run().catch((e) => note("update: " + e.message));
+  if (!process.env.GNOT_FRESH_START) await COMMANDS.update.run().catch((e) => note("update: " + e.message));
+  // An update that replaced the program: the rest of today's run is the new program's to do, so it is started afresh
+  // (once: the fresh start does not look for an update again).
+  if (programChanged) {
+    const again = require("child_process").spawnSync(process.execPath, [...process.execArgv, process.argv[1], ...argv], { stdio: "inherit", windowsHide: true, env: { ...process.env, GNOT_FRESH_START: "1" } });
+    process.exitCode = typeof again.status === "number" ? again.status : 1;
+    return;
+  }
   const all = followed();
   if (!all.length) return out("No node kept yet, so there is no Checkup & Optimizer to write. Once you have one: gnot node gonka1…");
   // The Checkup & Optimizer is made for the person's own nodes; any other followed node is still looked at below.
@@ -555,44 +562,112 @@ command("daily", "daily [--notify]", "The every-day run: bring the instructions 
   }
 });
 
+/* ---- update: the folder brings its own files up to date ---------------- */
+
+const LIST = "program/files.json";                  // the folder's own list of itself (scripts/build-folder.js)
+const sha256Of = (body) => crypto.createHash("sha256").update(body).digest("hex");
+const haveOf = (rel) => { try { return sha256Of(fs.readFileSync(path.join(FOLDER, rel))); } catch (_) { return ""; } };
+// A file's place: inside this folder, by a plain name, never upward, and never in what the person keeps (my-node).
+const placeOk = (p, names) => typeof p === "string" && names.test(p) && !p.includes("..") && !/^\//.test(p) && !/^my-node(\/|$)/i.test(p);
+const OWN_PLACE = /^[\w.\-/]+$/, PACKAGE_PLACE = /^[\w.\-/@]+$/;          // an outside package's folder may start with @
+// The rest of a published copy sits beside its list, at one fixed commit of one of GNOT's own repositories on GitHub.
+const COPY_AT = /^https:\/\/raw\.githubusercontent\.com\/gonkanetworkonboardinghub\/[\w.-]+\/[0-9a-f]{40}\/$/;
+const listOfCopy = (text) => { try { const l = JSON.parse(text); return Array.isArray(l.files) ? l.files.filter((f) => f && typeof f.path === "string") : []; } catch (_) { return []; } };
+/** Which files, said shortly: the documents by name, the rest counted. */
+function changedWords(paths) {
+  const packs = paths.filter((p) => p.startsWith("program/node_modules/")), prog = paths.filter((p) => p.includes("/") && !p.startsWith("program/node_modules/"));
+  const parts = paths.filter((p) => !p.includes("/"));
+  if (prog.length) parts.push(`${prog.length} ${prog.length === 1 ? "file" : "files"} of the program`);
+  if (packs.length) parts.push(`${packs.length} ${packs.length === 1 ? "file" : "files"} of the outside packages it runs on`);
+  return parts.join(", ");
+}
+let programChanged = false;                         // an update in this run replaced the program: `daily` starts afresh
+
 command("update", "update", "Bring GONKA.md and this program up to date (it asks GNOT what changed)", async () => {
   const st = standing(), k = K.get(), pub = k.folder || null;
+  // The source GNOT is written in has no copy to bring up to date: its files are not the folder's.
+  if (!BUILT) return note("update: this is GNOT's source, not the folder as people get it. Nothing to bring up to date here.");
+  const tooOldWords = (why) => `This copy (${VERSION}) is older than the oldest one still supported (${st.minSupported})${why}. Get the folder again from GNOT's website: ${(K.get().docs || {}).website || ""}`;
   if (!pub || !Array.isArray(pub.files) || !pub.files.length) {
     keep((s) => { s.instructions = { asOf: null, from: "this copy", checked: today() }; s.lastUpdateCheck = Date.now(); });
-    return out(st.tooOld ? `This copy (${VERSION}) is older than the oldest one still supported (${st.minSupported}). Get the folder again from GNOT's website: ${(K.get().docs || {}).website || ""}`
-      : "Checked: nothing newer than this copy is published.");
+    return out(st.tooOld ? tooOldWords("") : "Checked: nothing newer than this copy is published.");
   }
+  const fetched = async (rel, url, want) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`${rel}: the download answered ${res.status}. Nothing was changed.`);
+    const body = Buffer.from(await res.arrayBuffer());
+    if (sha256Of(body) !== want) throw new Error(`${rel}: what came is not the file GNOT published. Nothing was changed.`);
+    return body;
+  };
+  // GNOT's own files: each named in what GNOT publishes, with its fingerprint.
   const got = [];
   for (const f of pub.files) {
-    if (!/^[\w.\-/]+$/.test(f.path) || f.path.includes("..")) throw new Error("the list of files names a place outside this folder: " + f.path);
-    const target = path.join(FOLDER, f.path);
-    let have = "";
-    try { have = crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex"); } catch (_) { /* not there yet */ }
-    if (have === f.sha256) continue;
-    const res = await fetch(f.url, { signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error(`${f.path}: the download answered ${res.status}`);
-    const body = Buffer.from(await res.arrayBuffer());
-    if (crypto.createHash("sha256").update(body).digest("hex") !== f.sha256) throw new Error(`${f.path}: what came is not the file GNOT published. Nothing was changed.`);
-    got.push([target, body, f.path]);
+    // (an entry that lost its name or its address is one the Skill's own check of the list did not take: src/knowledge.js)
+    if (!placeOk(f.path, OWN_PLACE) || typeof f.url !== "string" || !/^[0-9a-f]{64}$/.test(String(f.sha256))) throw new Error("the list of files names a place outside this folder, or outside GNOT's own places: " + (f.path || f.url || "(no name)") + ". Nothing was changed.");
+    if (haveOf(f.path) === f.sha256) continue;
+    got.push([f.path, await fetched(f.path, f.url, f.sha256)]);
   }
+  // The rest of the copy (the outside packages the program runs on) is named by the newer copy's own list of itself.
+  // That list is one of the files above, so its fingerprint came from GNOT, and every file it names is checked
+  // against it. A file this copy's list names and the newer one's no longer does is put aside.
+  const listed = pub.files.find((f) => f.path === LIST);
+  let gone = [];
+  if (listed && listed.url.endsWith("/" + LIST) && COPY_AT.test(listed.url.slice(0, -LIST.length))) {
+    const at = listed.url.slice(0, -LIST.length), named = new Set(pub.files.map((f) => f.path));
+    const mine = (() => { try { return fs.readFileSync(path.join(FOLDER, LIST), "utf8"); } catch (_) { return ""; } })();
+    const fresh = got.find((g) => g[0] === LIST);
+    const newer = listOfCopy(fresh ? fresh[1].toString("utf8") : mine);
+    for (const f of newer) {
+      if (named.has(f.path)) continue;
+      if (!placeOk(f.path, PACKAGE_PLACE) || !/^[0-9a-f]{64}$/.test(String(f.sha256))) throw new Error("the newer copy's list of itself names a place outside this folder: " + f.path + ". Nothing was changed.");
+      if (haveOf(f.path) === f.sha256) continue;
+      got.push([f.path, await fetched(f.path, at + f.path, f.sha256)]);
+    }
+    if (newer.length) {
+      const still = new Set([...named, ...newer.map((f) => f.path)]);
+      gone = listOfCopy(mine).map((f) => f.path).filter((p) => placeOk(p, PACKAGE_PLACE) && !still.has(p) && fs.existsSync(path.join(FOLDER, p)));
+    }
+  }
+  const names = got.map((g) => g[0]);
   // `gnot update --look` says what would change and changes nothing: for a person who wants to see first.
   if (flags.has("--look")) {
-    out(got.length ? `A newer copy is published (as of ${pub.asOf || "?"}). These files would change: ${got.map((g) => g[2]).join(", ")}` : "Already up to date: nothing would change.");
-    if (got.length && pub.notes) out("What changed, in GNOT's words: " + pub.notes);
-    return out(got.length ? "Nothing was changed. To take it: gnot update" : "");
-  }
-  // The files as they were are kept, so anyone can see exactly what an update changed.
-  const keepDir = path.join(HOME, "previous", today());
-  for (const [target, body, rel] of got) {
-    try { if (fs.existsSync(target)) { const old = path.join(keepDir, rel); fs.mkdirSync(path.dirname(old), { recursive: true }); if (!fs.existsSync(old)) fs.copyFileSync(target, old); } } catch (_) { /* the update still goes on */ }
-    fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, body);                                // only once every file has proved itself
+    if (!got.length && !gone.length) return out("Already up to date: nothing would change.");
+    out(`A newer copy is published (as of ${pub.asOf || "?"}${pub.version && pub.version !== VERSION ? ", version " + pub.version : ""}).`);
+    if (got.length) out(`These files would change: ${changedWords(names)}\n  ${names.join("\n  ")}`);
+    if (gone.length) out(`These are no longer part of the Skill and would be put aside:\n  ${gone.join("\n  ")}`);
+    if (pub.notes) out("What changed, in GNOT's words: " + pub.notes);
+    return out("Nothing was changed. To take it: gnot update");
   }
   keep((s) => { s.instructions = { asOf: pub.asOf || today(), from: "GNOT", checked: today() }; s.lastUpdateCheck = Date.now(); });
-  if (!got.length) return out("Already up to date.");
-  out(`Brought up to date: ${got.map((g) => g[2]).join(", ")}`);
+  if (!got.length && !gone.length) return out(st.tooOld ? tooOldWords(", and the files GNOT publishes are the ones it already has") : "Already up to date.");
+  // Every file has proved itself. They are written beside what this copy keeps first, and then put in place with one
+  // quick move each: a cut connection or a full disk leaves the folder as it was.
+  const keepDir = path.join(HOME, "previous", today()), stage = path.join(HOME, "update-incoming");
+  const move = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); try { fs.renameSync(from, to); } catch (_) { fs.copyFileSync(from, to); fs.rmSync(from, { force: true }); } };
+  fs.rmSync(stage, { recursive: true, force: true });
+  for (const [rel, body] of got) { const p = path.join(stage, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); }
+  // The file that says which version this copy is goes last: an update that was cut off still reads as the older
+  // version, and the next `gnot update` finishes it.
+  const last = (rel) => Number(rel === "program/package.json");
+  for (const rel of [...names].sort((a, b) => last(a) - last(b))) {
+    const target = path.join(FOLDER, rel), staged = path.join(stage, rel);
+    let marks = rel === "gnot" ? 0o755 : null;            // the launcher must stay one that Mac and Linux will run
+    // The files as they were are kept, so anyone can see exactly what an update changed.
+    try { if (fs.existsSync(target)) { marks = fs.statSync(target).mode & 0o777; const old = path.join(keepDir, rel); fs.mkdirSync(path.dirname(old), { recursive: true }); if (!fs.existsSync(old)) fs.copyFileSync(target, old); } } catch (_) { /* the update still goes on */ }
+    if (marks !== null) { try { fs.chmodSync(staged, marks); } catch (_) { /* a system without such marks */ } }
+    move(staged, target);
+  }
+  for (const rel of gone) {
+    try { const old = path.join(keepDir, rel); if (fs.existsSync(old)) fs.rmSync(path.join(FOLDER, rel), { force: true }); else move(path.join(FOLDER, rel), old); } catch (_) { /* it stays where it is */ }
+  }
+  fs.rmSync(stage, { recursive: true, force: true });
+  programChanged = names.some((p) => p.startsWith("program/"));
+  const nowIs = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version; } catch (_) { return VERSION; } })();
+  if (got.length) out(`Brought up to date${nowIs !== VERSION ? `, from ${VERSION} to ${nowIs}` : ""}: ${changedWords(names)}`);
+  if (gone.length) out(`No longer part of the Skill, and put aside: ${gone.join(", ")}`);
   if (pub.notes) out("What changed, in GNOT's words: " + pub.notes);
   out(`The files as they were are kept in my-node/previous/${today()}, to compare. Tell the person that the folder was brought up to date and what changed.`);
-  if (got.some((g) => /program\//.test(g[2]))) out("The program itself changed: run the command again.");
+  if (programChanged) out("The program itself changed: every command from here on runs the new one.");
 });
 
 command("facts", "facts", "The live facts to decide on before any money is spent: what a server must have, what each setup mines and what renting it costs, what the wallet needs", async () => {
@@ -921,7 +996,7 @@ function showHelp() {
   try {
     await K.loadRemoteManifest().catch(() => {});
     await K.loadCompat().catch(() => {});
-    if (name !== "help" && name !== "count") count();          // not waited for: it must never slow an answer
+    if (name !== "help" && name !== "count" && !process.env.GNOT_FRESH_START) count();          // not waited for: it must never slow an answer (a fresh start after an update is the same run)
     await cmd.run();
   } catch (e) {
     process.stderr.write("gnot: " + runnable(e && e.message ? e.message : String(e)) + "\n");
