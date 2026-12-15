@@ -1194,8 +1194,11 @@ async function remeasuredFor(seeds, address, mem, now) {
 }
 
 /**
- * Which part of the hosts one belongs to by size, for the list without names. rank counts from 0, the largest first
- * (by its share of the network's weight); a part holds whole hosts, rounded up.
+ * Which part of the hosts one belongs to by size, for the list without names. rank counts from 0, the largest first;
+ * a part holds whole hosts, rounded up. Size is what a host's weight was worth over the epochs the list covers: the
+ * same epochs as the amounts beside it (checkupNetwork below). Until 2026-12-15 it was the share of the one running
+ * epoch, and a host that had been among the largest for most of thirty epochs and was small that day stood in a low
+ * group beside a large amount.
  * Always four equal parts (his word, 2026-12-09: no lump for the smaller half, and no part of its own for the very
  * largest, which with three well-known hosts in it would come close to pointing at them):
  *   "q1"  the largest quarter, top 25%        "q2"  top 25% to 50%
@@ -1217,7 +1220,8 @@ function sizeBand(rank, of) {
 /**
  * The network's Checkup & Optimizer: what all hosts were paid and missed over its epochs, and every host WITHOUT ITS
  * NAME (decided 2026-12-07: the list should show that even the big ones miss, and point at nobody). A row says which
- * part of the hosts it belongs to by size and what it missed; the rows come with the most missed first. A row carries
+ * part of the hosts it belongs to by size and what it missed; the rows come with the most missed first. Size and
+ * amount are of the same epochs: the size is what the host's weight was worth over them. A row carries
  * no address, no share of the network and no pay: nothing that stands beside a host's name anywhere else.
  *   mine:  the asker's own nodes (src/services/proof.js). Only their rows carry an address, so a person finds theirs.
  *   named: the rows as they are worked out, host by host. GNOT's own checks ask for it; no screen does.
@@ -1246,9 +1250,13 @@ async function checkupNetwork(seeds, { mine = [], named = false } = {}) {
   const head = { asOf: file.asOf, epoch: live ? live.epoch : file.epoch, fileEpoch: file.epoch, behind, working: checkupState().working, liveShare: !!live, window: file.window, net: file.net };
   if (named) return { ...head, hosts, gone: file.gone || [], versions: file.versions || [] };
   const own = new Set(Array.isArray(mine) ? mine : []);
-  const rows = hosts.map((h, i) => {
-    const worth = h.worth > 0 ? h.worth : h.made + h.missed;
-    const row = { band: sizeBand(i, hosts.length), epochs: h.epochs, zero: h.zero, missed: h.missed, part: worth > 0 ? h.missed / worth : null,
+  // The size group: by what a host's weight was worth over the file's epochs, the same ones its missed amount is of.
+  // (The order of `hosts` above, by the share of the running epoch, stays as it is for the checks that ask by name.)
+  const worthOf = (h) => (h.worth > 0 ? h.worth : h.made + h.missed);
+  const bySize = new Map([...hosts].sort((a, b) => worthOf(b) - worthOf(a) || b.made - a.made).map((h, i) => [h.address, i]));
+  const rows = hosts.map((h) => {
+    const worth = worthOf(h);
+    const row = { band: sizeBand(bySize.get(h.address), hosts.length), epochs: h.epochs, zero: h.zero, missed: h.missed, part: worth > 0 ? h.missed / worth : null,
       lostPart: worth > 0 ? h.lost / worth : 0, cutPart: worth > 0 ? h.cut / worth : 0 };
     if (own.has(h.address)) row.mine = h.address;
     return row;

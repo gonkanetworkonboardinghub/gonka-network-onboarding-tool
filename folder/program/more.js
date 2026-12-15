@@ -167,7 +167,7 @@ module.exports = function register(G) {
       const who = r.mine ? ((followed().find((x) => x.address === r.mine) || {}).name || short(r.mine)) + " (the person's own; " + band + ")" : band;
       out(`  ${who.padEnd(38)} ${num(Math.round(r.missed)).padStart(11)}   ${(r.part === null ? "-" : pct(r.part, 1)).padStart(20)}   ${String(r.zero || "-").padStart(17)}   ${(r.epochs + " of " + n.window.epochs).padStart(9)}`);
     }
-    out(`\nSize groups: hosts lined up by their share of the network's weight in epoch ${n.epoch} and cut into equal groups, the 1st holding the largest: ${GROUPS.filter((k) => b[k] > 0).map((k) => BAND[k].replace(" by size", "") + " (" + hostsOf(b[k]) + ")").join(", ")}. A group always holds three hosts or more.`);
+    out(`\nSize groups: hosts lined up by what their weight was worth over the same epochs as the amounts (epochs ${n.window.from} to ${n.window.to}) and cut into equal groups, the 1st holding the largest: ${GROUPS.filter((k) => b[k] > 0).map((k) => BAND[k].replace(" by size", "") + " (" + hostsOf(b[k]) + ")").join(", ")}. A group always holds three hosts or more.`);
     out("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut.");
     out("A node's own Checkup & Optimizer (what it missed to what, and what it can do now) is for whoever runs it: `gnot checkup` for the person's own node.");
   }

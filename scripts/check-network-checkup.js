@@ -71,5 +71,20 @@ fs.writeFileSync(badFile, JSON.stringify({ ...full, net: { ...full.net, perEpoch
 const bad = run(badFile, badOut);
 check("an epoch that paid more than was minted is refused", [bad.status !== 0, fs.existsSync(badOut)], [true, false]);
 
+// The size group is of the same epochs as the amount beside it (2026-12-15). Twelve made-up hosts: the one with the
+// smallest share of the running epoch carried the most over the thirty epochs and missed the most; the one with the
+// largest share of the running epoch joined late and carried the least.
+const sized = {};
+[0.30, 0.15, 0.10, 0.09, 0.08, 0.07, 0.06, 0.05, 0.04, 0.03, 0.02, 0.01].forEach((share, i) => {
+  sized[addr(i)] = host(share, i === 11 ? { worth: 5000, made: 4000, lost: 1000, zero: [455, 456] } : i === 0 ? { worth: 10, made: 9, confirmCut: 1, epochs: 2 } : { worth: 100 + (12 - i), made: 100 + (12 - i) });
+});
+const sizedFile = path.join(dir, "sized-full.json"), sizedOut = path.join(dir, "sized.json");
+fs.writeFileSync(sizedFile, JSON.stringify({ ...full, hosts: sized }));
+const sizedRun = run(sizedFile, sizedOut);
+const sizedRows = sizedRun.status === 0 ? JSON.parse(fs.readFileSync(sizedOut, "utf8")).rows : [];
+check("twelve hosts make four groups of three", [sizedRun.status, sizedRows.length, ["q1", "q2", "q3", "q4"].map((k) => (JSON.parse(sizedRun.status === 0 ? fs.readFileSync(sizedOut, "utf8") : "{}").bands || {})[k])], [0, 12, [3, 3, 3, 3]]);
+check("a host that carried the most over the list's epochs is in the 1st quarter, however small it is in the running epoch", [sizedRows[0] && sizedRows[0].missed, sizedRows[0] && sizedRows[0].band], [1000, "q1"]);
+check("a host that carried the least over the list's epochs is in the 4th quarter, however large it is in the running epoch", (sizedRows.find((r) => r.missed === 1) || {}).band, "q4");
+
 console.log(failed ? `\n${failed} FAILED` : "\nall good");
 process.exit(failed ? 1 : 0);
