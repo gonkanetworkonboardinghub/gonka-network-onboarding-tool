@@ -21,20 +21,30 @@ async function getJson(url, timeout = 6000, headers = {}) {
 async function gnkPrice() {
   const tryOne = async (name, fn) => {
     try {
-      const usd = await fn();
-      return usd > 0 && isFinite(usd) ? { name, usd } : null;
+      const got = await fn();
+      const usd = Number(got && typeof got === "object" ? got.usd : got);
+      return usd > 0 && isFinite(usd) ? { name, usd, at: (got && got.at) || 0 } : null;
     } catch (_) { return null; }
   };
-  const sources = (await Promise.all([
-    tryOne("CoinGecko", async () =>
-      Number((await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd")).gonka.usd)),
-    tryOne("CoinPaprika", async () =>
-      Number((await getJson("https://api.coinpaprika.com/v1/tickers/gnk-gonka")).quotes.USD.price))
+  const read = (await Promise.all([
+    tryOne("SafeTrade", async () => {
+      // its own last trade, in USDT; shown as dollars (the two differ by about a tenth of a percent)
+      const ask = typeof appFetch === "function" ? appFetch : fetch;
+      const res = await ask("https://safe.trade/api/v2/trade/public/tickers/gnkusdt", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error("SafeTrade -> " + res.status);
+      return Number((await res.json()).last);
+    }),
+    tryOne("CoinGecko", async () => {
+      const g = (await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd&include_last_updated_at=true")).gonka;
+      return { usd: Number(g.usd), at: Number(g.last_updated_at) * 1000 || 0 };
+    })
     // Not here on purpose: crypto.com and Bitget publish a GNK price page but
-    // have no GNK market to quote, and SafeTrade — the one order book that does
-    // list it — answers 403 to anything that is not a browser. Its price reaches
-    // us through CoinGecko, which tracks that listing.
+    // have no GNK market to quote.
   ])).filter(Boolean);
+  const live = read.some((s) => s.name === "SafeTrade");
+  const sources = read
+    .filter((s) => !(live && s.name === "CoinGecko" && s.at && Date.now() - s.at > 60 * 60 * 1000))
+    .map((s) => ({ name: s.name, usd: s.usd }));
 
   if (!sources.length) return { usd: null, sources: [] };
   const sorted = sources.map((s) => s.usd).sort((a, b) => a - b);

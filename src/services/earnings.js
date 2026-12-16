@@ -61,30 +61,50 @@ async function getJson(url, timeout = 15000, headers = {}) {
   return res.json();
 }
 
+// SafeTrade turns plain programs away, but answers browsers and the app's own network requests. Inside the app
+// those are used; under plain node (the check scripts, the folder program) SafeTrade simply does not answer.
+const appFetch = (() => {
+  try { const e = require("electron"); return e && e.net && typeof e.net.fetch === "function" ? (url, opt) => e.net.fetch(url, opt) : null; }
+  catch (_) { return null; }
+})();
+
 /**
- * The GNK price, from as many independent places as answer in time; the median
- * is used, so one stale or odd source cannot swing it. Only markets for native
- * GNK are read (both of these track GNK/USDT on SafeTrade). The Ethereum token
- * is left out on purpose since the exploit of 18 November 2026: its price no
- * longer stands for GNK.
+ * The GNK price. GNK trades in one place, SafeTrade (GNK/USDT), so that market
+ * is read itself; CoinGecko, which follows the same market with a delay, is
+ * read beside it. The median is used. When SafeTrade answered and CoinGecko's
+ * own reading is more than an hour old, CoinGecko is left out: an old price is
+ * not the price now. (16 December 2026: CoinGecko had not looked at SafeTrade
+ * for 37 hours, and CoinPaprika had stopped listing GNK altogether.) The
+ * Ethereum token is left out on purpose since the exploit of 18 November 2026:
+ * its price no longer stands for GNK.
  */
 async function gnkPrice() {
   const tryOne = async (name, fn) => {
     try {
-      const usd = await fn();
-      return usd > 0 && isFinite(usd) ? { name, usd } : null;
+      const got = await fn();
+      const usd = Number(got && typeof got === "object" ? got.usd : got);
+      return usd > 0 && isFinite(usd) ? { name, usd, at: (got && got.at) || 0 } : null;
     } catch (_) { return null; }
   };
-  const sources = (await Promise.all([
-    tryOne("CoinGecko", async () =>
-      Number((await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd")).gonka.usd)),
-    tryOne("CoinPaprika", async () =>
-      Number((await getJson("https://api.coinpaprika.com/v1/tickers/gnk-gonka")).quotes.USD.price))
+  const read = (await Promise.all([
+    tryOne("SafeTrade", async () => {
+      // its own last trade, in USDT; shown as dollars (the two differ by about a tenth of a percent)
+      const ask = typeof appFetch === "function" ? appFetch : fetch;
+      const res = await ask("https://safe.trade/api/v2/trade/public/tickers/gnkusdt", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error("SafeTrade -> " + res.status);
+      return Number((await res.json()).last);
+    }),
+    tryOne("CoinGecko", async () => {
+      const g = (await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd&include_last_updated_at=true")).gonka;
+      return { usd: Number(g.usd), at: Number(g.last_updated_at) * 1000 || 0 };
+    })
     // Not here on purpose: crypto.com and Bitget publish a GNK price page but
-    // have no GNK market to quote, and SafeTrade — the one order book that does
-    // list it — answers 403 to anything that is not a browser. Its price reaches
-    // us through CoinGecko, which tracks that listing.
+    // have no GNK market to quote.
   ])).filter(Boolean);
+  const live = read.some((s) => s.name === "SafeTrade");
+  const sources = read
+    .filter((s) => !(live && s.name === "CoinGecko" && s.at && Date.now() - s.at > 60 * 60 * 1000))
+    .map((s) => ({ name: s.name, usd: s.usd }));
 
   if (!sources.length) return { usd: null, sources: [] };
   const sorted = sources.map((s) => s.usd).sort((a, b) => a - b);

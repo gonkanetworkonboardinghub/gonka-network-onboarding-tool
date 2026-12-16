@@ -1829,7 +1829,7 @@ async function publishedPrice() {
   return published.p;
 }
 // The markets the app reads, in its order (src/services/earnings.js gnkPrice).
-const MARKETS = ["CoinGecko","CoinPaprika"];
+const MARKETS = ["SafeTrade","CoinGecko"];
 function fillInPrice(live, published) {
   const have = new Map(((live && live.sources) || []).map((s) => [s.name, s]));
   const answered = have.size;
@@ -1852,9 +1852,11 @@ function marketsFrom(body) {
   return [...seen.values()];
 }
 function priceFrom(browser, own, published) {
+  // A browser that read SafeTrade itself has the price as it is now, and has already left out an old CoinGecko reading: nothing is filled in.
+  const live = browser.some((s) => s.name === "SafeTrade");
   const have = new Map(browser.map((s) => [s.name, s]));
-  for (const s of (own && own.sources) || []) if (!have.has(s.name)) have.set(s.name, { name: s.name, usd: s.usd });
-  const p = fillInPrice({ sources: [...have.values()] }, published);
+  if (!live) for (const s of (own && own.sources) || []) if (!have.has(s.name)) have.set(s.name, { name: s.name, usd: s.usd });
+  const p = fillInPrice({ sources: [...have.values()] }, live ? null : published);
   p.sources.sort((a, b) => MARKETS.indexOf(a.name) - MARKETS.indexOf(b.name));
   return p;
 }

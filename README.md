@@ -109,8 +109,8 @@ The short version:
   - GitHub: the update manifest and the releases, Gonka's official repository
     (supported configurations), this project's `data` branch (the network's
     figures), and GitHub Container Registry (which node images exist);
-  - two public GNK price sources for "Mine it or buy it?" (CoinGecko and
-    CoinPaprika), and one GPU provider's public price list for the rental
+  - two public GNK price sources for "Mine it or buy it?" (SafeTrade and
+    CoinGecko), and one GPU provider's public price list for the rental
     estimate (Spheron);
   - your own server, over SSH;
   - only if you switch on warnings to your phone: Telegram, Discord or Slack,

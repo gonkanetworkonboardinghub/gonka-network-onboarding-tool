@@ -52,9 +52,11 @@ function marketsFrom(body) {
 
 /** The price from the visitor's readings, this server's own for the markets they lack, and the data job's for the rest; in the app's order. */
 function priceFrom(browser, own, published) {
+  // A browser that read SafeTrade itself has the price as it is now, and has already left out an old CoinGecko reading: nothing is filled in.
+  const live = browser.some((s) => s.name === "SafeTrade");
   const have = new Map(browser.map((s) => [s.name, s]));
-  for (const s of (own && own.sources) || []) if (!have.has(s.name)) have.set(s.name, { name: s.name, usd: s.usd });
-  const p = fillInPrice({ sources: [...have.values()] }, published);
+  if (!live) for (const s of (own && own.sources) || []) if (!have.has(s.name)) have.set(s.name, { name: s.name, usd: s.usd });
+  const p = fillInPrice({ sources: [...have.values()] }, live ? null : published);
   p.sources.sort((a, b) => MARKETS.indexOf(a.name) - MARKETS.indexOf(b.name));
   return p;
 }
