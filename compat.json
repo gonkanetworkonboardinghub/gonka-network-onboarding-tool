@@ -1,13 +1,10 @@
 {
- "asOf": "2026-12-17T12:23:31.384Z",
- "ok": true,
+ "asOf": "2026-12-17T16:30:00.379Z",
+ "ok": false,
  "chain": {
-  "version": "v0.2.16-post5",
-  "height": 7584161,
-  "upgrade": {
-   "name": "v0.2.17",
-   "height": 7585000
-  }
+  "version": "v0.2.17",
+  "height": 7586828,
+  "upgrade": null
  },
  "checkedAgainst": {
   "chain": "v0.2.16",
@@ -19,21 +16,53 @@
    "wasm"
   ]
  },
- "problems": [],
+ "problems": [
+  {
+   "id": "chain-newer",
+   "text": "Gonka runs v0.2.17. This app was last checked against v0.2.16 (2026-10-23), and a node was last set up with it from start to finish on 2026-10-30. It needs a look and a real run."
+  },
+  {
+   "id": "fees-ibc",
+   "text": "The chain charges fees in a group the app was never taught about: \"ibc\" at 1000 ngonka per gas."
+  },
+  {
+   "id": "fees-onboarding",
+   "text": "The chain charges fees in a group the app was never taught about: \"onboarding\" (MsgSubmitNewParticipant) at 1 ngonka per gas."
+  },
+  {
+   "id": "fees-devshard",
+   "text": "The chain charges fees in a group the app was never taught about: \"devshard\" at 1 ngonka per gas."
+  },
+  {
+   "id": "fees-vesting",
+   "text": "The chain charges fees in a group the app was never taught about: \"vesting\" (MsgCreateVestingAccount, MsgCreatePermanentLockedAccount, MsgCreatePeriodicVestingAccount) at 100 ngonka per gas."
+  }
+ ],
  "warnings": [
-  "No node has been set up with this app from start to finish for 48 days (last: 2026-10-30).",
-  "An upgrade to v0.2.17 is scheduled at block 7585000 (839 blocks from now)."
+  "No node has been set up with this app from start to finish for 48 days (last: 2026-10-30)."
  ],
  "unknown": [],
  "fix": null,
  "grant": {
-  "feeNgonka": 1023324,
+  "feeNgonka": 1074775,
   "setupNgonka": 10000000
  },
  "register": {
-  "feeNgonka": 148424
+  "feeNgonka": 157952
  },
  "changes": [
+  {
+   "at": "2026-12-17T16:30:00.379Z",
+   "text": "New proposal #125: \"Epoch 481 restitution: rewards lost to the HTTP flood during confirmation PoC\", voting until 2026-12-19."
+  },
+  {
+   "at": "2026-12-17T16:30:00.379Z",
+   "text": "Gonka's fee rules changed."
+  },
+  {
+   "at": "2026-12-17T16:30:00.379Z",
+   "text": "Gonka's chain went from v0.2.16-post5 to v0.2.17."
+  },
   {
    "at": "2026-12-17T10:06:00.903Z",
    "text": "Gonka scheduled an upgrade to v0.2.17 at block 7585000."
@@ -184,10 +213,10 @@
   }
  ],
  "seen": {
-  "chainVersion": "v0.2.16-post5",
-  "upgrade": "v0.2.17",
+  "chainVersion": "v0.2.17",
+  "upgrade": null,
   "permissions": "ad5144e10a6cfdcd",
-  "fees": "837f9b5eff9f15b9",
+  "fees": "2e082c5b26b5f659",
   "templateKeys": [
    "ACCOUNT_PUBKEY",
    "API_PORT",
@@ -324,35 +353,8 @@
    "zai-org/GLM-5.2-FP8": "70311cfa0158cce7dd2cf5d2e04f68e3fdc3efc1",
    "zai-org/GLM-5.3-Flash": "04c4e9e95c5da8862dced7e5056455116f83a7e0"
   },
-  "proposal": 124,
+  "proposal": 125,
   "tags": [
-   "v0.2.16",
-   "v0.2.16-alpha1",
-   "v0.2.16-alpha2",
-   "v0.2.16-alpha3",
-   "v0.2.16-devshard-v6.0.0",
-   "v0.2.16-devshard-v6.0.0-rc1",
-   "v0.2.16-devshard-v6.1.0-rc2",
-   "v0.2.16-permissions-weight-cap-1",
-   "v0.2.16-post1",
-   "v0.2.16-post2",
-   "v0.2.16-post3",
-   "v0.2.16-testnet-1",
-   "v0.2.16-testnet-2",
-   "v0.2.16-testnet-3",
-   "v0.2.16-testnet-4",
-   "v0.2.16-testnet-5",
-   "v0.2.16-testnet-6",
-   "v0.2.16-testnet-decode-poc-1",
-   "v0.2.16-testnet-longrunPOC-1",
-   "v0.2.16-testnet-training-1",
-   "v0.2.16-testnet-training-2",
-   "v0.2.16-testnet-training-3",
-   "v0.2.16-testnet-training-4",
-   "v0.2.16-testnet-training-5",
-   "v0.2.16-testnet-training-6",
-   "v0.2.16-testnet-training-7",
-   "v0.2.16-testnet-training-8",
    "v0.2.17",
    "v0.2.17-testnet-1",
    "v0.2.17-testnet-10",
