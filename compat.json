@@ -1,9 +1,9 @@
 {
- "asOf": "2026-12-18T16:50:32.489Z",
+ "asOf": "2026-12-18T20:51:51.087Z",
  "ok": false,
  "chain": {
   "version": "v0.2.17",
-  "height": 7603108,
+  "height": 7605796,
   "upgrade": null
  },
  "checkedAgainst": {
@@ -44,13 +44,17 @@
  "unknown": [],
  "fix": null,
  "grant": {
-  "feeNgonka": 1074775,
+  "feeNgonka": 1073911,
   "setupNgonka": 10000000
  },
  "register": {
   "feeNgonka": 157952
  },
  "changes": [
+  {
+   "at": "2026-12-18T20:51:51.087Z",
+   "text": "The quickstart's commands changed (1 new, 2 gone). New: curl -s \"http://node2.gonka.ai:8000/v2/participants/<your-gonka-cold-address>\" | jq '.participant | {address, inference_url, status}'."
+  },
   {
    "at": "2026-12-18T16:50:32.489Z",
    "text": "New proposal #126: \"Gonka AI Ambassadors Phase 2: a steady flow of developers into the network\", voting until 2026-12-20."
@@ -316,7 +320,6 @@
    "./inferenced --help",
    "./inferenced keys add gonka-account-key --keyring-backend file",
    "./inferenced keys show gonka-account-key -a --keyring-backend file",
-   "./inferenced query auth account <YOUR_COLD_ADDRESS> \\",
    "./inferenced query inference params --node \"$NODE\" -o json",
    "./inferenced query inference poc-delegation \"$MY_ADDR\" --node \"$NODE\" -o json",
    "./inferenced tx collateral deposit-collateral ${DEPOSIT}ngonka \\",
@@ -332,6 +335,7 @@
    "curl -s \"$NODE_URL/chain-api/productscience/inference/collateral/collateral/$MY_ADDR\" | jq",
    "curl -s \"http://127.0.0.1:9200/admin/v1/epoch-fee-budget?count=100\" | jq",
    "curl -s \"http://node2.gonka.ai:8000/v2/accounts/<your-gonka-cold-address>\" | jq '.balance, .denom'",
+   "curl -s \"http://node2.gonka.ai:8000/v2/participants/<your-gonka-cold-address>\" | jq '.participant | {address, inference_url, status}'",
    "curl -s $DAPI_CHAIN_NODE__URL/status | jq -r '.result.validator_info.pub_key.value'",
    "curl -s http://127.0.0.1:9200/admin/v1/epoch-fee-budget | jq",
    "curl -s http://node2.gonka.ai:8000/chain-api/productscience/inference/inference/params \\",
@@ -352,8 +356,7 @@
    "export NODE=\"<PUBLIC_CHAIN_RPC>\" # e.g. http://node2.gonka.ai:8000/chain-rpc/",
    "export NODE_URL=\"<seed_api_url from server's config.env>\" # e.g. http://node2.gonka.ai:8000",
    "git clone https://github.com/gonka-ai/gonka.git -b main && \\",
-   "inferenced query inference show-epoch-performance-summary <EPOCH> <YOUR_ADDRESS> --node http://node1.gonka.ai:8000/chain-rpc/ --output json",
-   "inferenced register-new-participant \\"
+   "inferenced query inference show-epoch-performance-summary <EPOCH> <YOUR_ADDRESS> --node http://node1.gonka.ai:8000/chain-rpc/ --output json"
   ],
   "models": [
    "MiniMaxAI/MiniMax-M2.7",
