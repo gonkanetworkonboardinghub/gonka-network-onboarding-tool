@@ -12,13 +12,13 @@
  *   from    the first epoch of `v`
  *   unit    what one step of `v` is worth, in tokens (ten million)
  *   v       one figure per epoch, in units
- *   before  what was counted before `from`, by day and not by epoch, in units:
- *           it belongs in an all-time total, and is too little to draw
+ *
+ * No total "of all time" is made from this: the line begins at epoch 253, so
+ * such a figure would not be true.
  */
 module.exports = {
   from: 253,
   unit: 1e7,
-  before: 370,
   v: [19, 100, 116, 86, 22, 35, 133, 84, 222, 392, 324, 229, 219, 11, 499, 31, 67, 266, 66, 14, 199, 25, 110, 2, 510, 62, 145, 85, 253, 110,
     215, 238, 252, 183, 277, 125, 191, 208, 382, 128, 101, 132, 190, 240, 329, 219, 305, 258, 224, 251, 264, 292, 448, 392, 332, 172, 207, 146, 191, 392,
     579, 535, 516, 449, 465, 889, 257, 552, 803, 801, 800, 859, 895, 1502, 719, 784, 393, 1010, 1420, 1230, 871, 896, 1212, 1347, 911, 758, 639, 630, 616, 880,

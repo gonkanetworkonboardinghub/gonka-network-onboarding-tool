@@ -1418,9 +1418,7 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     })),
     // Tokens, epoch by epoch, from the first epoch they were counted in (oldest
     // first; null = an epoch nobody read while the network still kept it).
-    tokens: tokensLine(use, now.index).map((x) => ({ ...x, ...epochWhen(x.epoch, now) })),
-    // The few counted before that, by day and not by epoch: for the all-time figure only.
-    tokensBefore: TOKENS_PAST.before * TOKENS_PAST.unit
+    tokens: tokensLine(use, now.index).map((x) => ({ ...x, ...epochWhen(x.epoch, now) }))
   };
 }
 

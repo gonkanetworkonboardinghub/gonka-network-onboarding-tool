@@ -767,7 +767,6 @@ function monTokensCard(o) {
       <div class="mon-tok-figs">
         ${fig(t("Epoch {n}, the last finished one", { n: last.epoch }), monTokens(last.tokens), t("tokens"))}
         ${fig(t("Last 30 epochs"), monTokens(sum(done.slice(-30))), t("tokens, about a month"))}
-        ${fig(t("All time"), monTokens(sum(done) + (o.tokensBefore || 0)), t("tokens since counting began"))}
       </div>
       ${monPlot("tokens", { label: t("Tokens, epoch by epoch"), kind: "bars", height: 210, fmt: (v) => monShortNum(v), points })}
       <p class="small">${esc(t("Epoch {n} is running: it is counted when it is finished.", { n: o.epoch.index }))}</p>
