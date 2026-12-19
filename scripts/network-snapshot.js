@@ -130,7 +130,9 @@ const UNDER_REPORTED_ABOVE = 3;
   const under = new Set(), underMachines = machines.filter((m) => typical[m.kind] > 0 && m.perGpu > typical[m.kind] * UNDER_REPORTED_ABOVE);
   for (const m of underMachines) under.add(m.host);
   const totalWeight = (ap.participants || []).reduce((a, p) => a + Number(p.weight || 0), 0);
-  const h100PerGpu = median(machines.filter((m) => m.kind === "H100" && !underMachines.includes(m)).map((m) => m.perGpu));
+  // One fixed yardstick (knowledge h100Weight), so the figure moves only with the measured weight and never
+  // with what hosts report. Until December 2026 it was the middle reported H100 machine's weight per GPU.
+  const h100PerGpu = K.get().h100Weight;
   for (const p of ap.participants || []) {
     if (!hosts[p.index]) continue;
     if (under.has(p.index)) hosts[p.index].underReported = true;

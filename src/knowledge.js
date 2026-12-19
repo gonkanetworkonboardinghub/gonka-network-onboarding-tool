@@ -120,6 +120,14 @@ const overridable = {
   // The network's total weight each epoch (scripts/usage-snapshot.js), for the
   // network page's weight chart.
   usageUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/usage.json",
+  // An H100 equivalent: this much weight counts as one H100 GPU. One fixed
+  // yardstick (the one Gonka's own page used in December 2026), so the figure
+  // moves only when the network's measured weight does, never with what hosts
+  // report about their hardware.
+  h100Weight: 594,
+  // What the network charges for one token in an AI session, in ngonka (params
+  // devshard_escrow_params.token_price): what was paid, divided by this, is tokens.
+  devshardTokenPrice: 10,
   // What each host paid in network fees over about the last epoch, by size
   // (scripts/fees-snapshot.js), for Host Setup's fee card.
   feesUrl: "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/fees.json",
@@ -446,6 +454,7 @@ const ACCEPT = {
   compatUrl: oursOrOff, epochsUrl: oursOrOff, networkUrl: oursOrOff, governanceUrl: oursOrOff,
   capacityUrl: oursOrOff, usageUrl: oursOrOff, feesUrl: oursOrOff, checkupUrl: oursOrOff,
   checkupLocal: bool,
+  h100Weight: number(50, 100000), devshardTokenPrice: number(1, 1000000),
   api: shape(Object.fromEntries(Object.keys(overridable.api).map((k) => [k, (v) => noDots(text(160, /^\/[A-Za-z0-9._\/-]{1,159}$/)(v))]))),
   requirements: shape({
     cudaMin: text(10, /^\d{1,3}\.\d{1,3}$/), cudaMain: text(10, /^\d{1,3}\.\d{1,3}$/), cudaFloor: text(10, /^\d{1,3}\.\d{1,3}$/),

@@ -292,9 +292,9 @@ function monHubHtml() {
     </div>
     <div class="mon-doors">
       ${door("mine", t("My nodes"), t("The nodes you follow, yours and anyone else's: how they are doing and what they earn."), mineFigure, mineSub)}
-      ${door("network", t("The network"), t("Every host, its GPUs and what it is paid, epoch by epoch."),
+      ${door("network", t("The network"), t("Every host, its weight and what it is paid, epoch by epoch."),
         o ? t("{n} hosts", { n: monNum(o.hosts.length) }) : null,
-        o ? [o.gpus && o.gpus.epoch === o.epoch.index ? t("{n} GPUs reported", { n: monNum(o.gpus.total) }) : "", t("epoch {n}", { n: o.epoch.index })].filter(Boolean).join(" · ") : "")}
+        o ? [o.h100 ? t("{n} H100 equivalents", { n: monNum(o.h100.equivalent) }) : "", t("epoch {n}", { n: o.epoch.index })].filter(Boolean).join(" · ") : "")}
       ${door("votes", t("Votes"), t("What the network is deciding, what each proposal asks for, and your vote."),
         open === null ? null : open === 0 ? t("No open votes") : open === 1 ? t("1 open vote") : t("{n} open votes", { n: open }),
         g && g.proposals ? t("{n} proposals so far", { n: monNum(g.proposals.length) }) : "")}
@@ -696,9 +696,9 @@ function monNetworkHtml() {
   const g = o.gpus;
   const past = o.past;
   // Cards stand in pairs of a like size, so a row has one height: the two plain
-  // charts together, the GPU chart beside the GPU kinds, the few models across.
-  // The line ends at the epoch the network is in, as the GPU and weight charts
-  // do: the finished epochs, then the hosts in this one (the Hosts tile's number).
+  // charts together, then the models beside what the hosts report.
+  // The hosts line ends at the epoch the network is in, as the other chart
+  // does: the finished epochs, then the hosts in this one (the Hosts tile's number).
   const cur = o.epoch.index;
   const began = [...(o.usage || []), ...(o.capacity || [])].find((x) => x.epoch === cur) || {};
   const hostsLine = past.length && past[past.length - 1].epoch < cur
@@ -718,17 +718,15 @@ function monNetworkHtml() {
         <span class="mon-hbar-track"><i style="width:${Math.max(2, Math.round(r.n / top * 100))}%"></i></span>
         <span class="mon-hbar-n">${esc(r.text)}</span></div>`).join("")}</div>`;
   };
-  // The same GPUs as the tile and the chart's last point, by kind: it adds up to that count.
-  const kinds = g ? monKindsGrouped(g.kinds).slice(0, 8).map(([k, n]) => ({ label: k, n, text: monNum(n) })) : [];
+  // What the hosts say they run: their own reports, which the network does not
+  // check. One small card low on the page, and no figure is built on it
+  // (the user, 2026-12-18: what hosts write about their GPUs is often not true).
+  const kinds = g ? monKindsGrouped(g.kinds).slice(0, 5).map(([k, n]) => ({ label: k, n, text: monNum(n) })) : [];
   const kindsCard = `
-      <div class="card"><h3>${esc(t("What the hosts run"))}</h3>${kinds.length ? bars(kinds) : `<p class="small">—</p>`}
-        ${g ? `<p class="small">${esc(t("The GPUs on the machines that worked in epoch {n}, by kind.", { n: g.epoch }))}</p>` : ""}</div>`;
+      <div class="card mon-reported"><h3>${esc(t("GPUs the hosts report"))}</h3>${kinds.length ? bars(kinds) : `<p class="small">—</p>`}
+        <p class="small">${esc(t("As the hosts themselves report them. The network does not check these reports, so no figure here is built on them."))}</p></div>`;
   const modelRows = o.models.map((m) => ({ label: monModel(m.model), n: m.hosts, text: t("{n} hosts", { n: m.hosts }) }));
-  const runs = past.length
-    ? `<div class="mon-two">${monGpusCard(o)}${kindsCard}</div>
-    <div class="card"><h3>${esc(t("Models served"))}</h3>${bars(modelRows, true)}</div>`
-    : `<div class="mon-two">${kindsCard}
-      <div class="card"><h3>${esc(t("Models served"))}</h3>${bars(modelRows)}</div></div>`;
+  const runs = `<div class="mon-two"><div class="card"><h3>${esc(t("Models served"))}</h3>${bars(modelRows)}</div>${kindsCard}</div>`;
   // Every host, underneath the figures: one page for the whole network.
   const q = MON.hostFilter.trim().toLowerCase();
   const rows = q ? o.hosts.filter((h) => h.address.toLowerCase().includes(q) || h.models.join(" ").toLowerCase().includes(q) || (MON.nodes.find((n) => n.address === h.address && n.name.toLowerCase().includes(q)))) : o.hosts;
@@ -739,28 +737,46 @@ function monNetworkHtml() {
       ${rows.length ? monHostRows(rows) : `<p class="small">${esc(t("No host matches."))}</p>`}
     </div>`;
   // The Checkup sits under the figures, closed until it is asked for: one bar, easy to find, that does not bury the page.
-  return head + tiles + monUnderReported(o) + chkNetworkHtml(MON.checkupNet) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + charts + runs + hosts;
+  return head + tiles + chkNetworkHtml(MON.checkupNet) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + monTokensCard(o) + charts + runs + hosts;
 }
 
 /**
- * Hosts report their own hardware and the network does not check it, so the
- * GPU count is approximate; weight is what the network measures itself. The
- * network page says so right under the figures. When some hosts report far
- * fewer GPUs than their weight takes (scripts/network-snapshot.js), it says
- * that too, with how much of the weight they hold, so nobody takes the GPUs
- * reported for the network's real size.
+ * How much Gonka is used: the tokens the network processed, epoch by epoch
+ * (the questions it read plus the answers it wrote). Tokens only: what was paid
+ * for them is not shown beside it, since that reads as what hosts earn, and no
+ * count of hosts from an epoch that is over (the user, 2026-12-18).
  */
-function monUnderReported(o) {
-  if (!o.gpus) return "";
-  const u = o.gpus.underReported;
-  const said = `<p>${esc(t("Hosts report their own GPUs and the network does not check them, so the GPU count is approximate. Weight is accurate: the network measures it itself in each epoch's Proof of Compute."))}</p>`;
-  if (!u || !u.hosts) return `<div class="info-banner mon-under">${said}</div>`;
-  return `<div class="warn-banner mon-under">${said}<p>${esc(t("Hosts that report far fewer GPUs than their weight takes: {n}, with {share} of the network's weight. So the network has many more GPUs than are reported.", { n: u.hosts, share: monPct(u.weightShare, 0) }))}</p></div>`;
+function monTokens(n) {
+  if (n >= 1e12) return t("{n} trillion", { n: monNum(n / 1e12, 2) });
+  if (n >= 1e9) return t("{n} billion", { n: monNum(n / 1e9, 1) });
+  if (n >= 1e6) return t("{n} million", { n: monNum(n / 1e6, 1) });
+  return monNum(n);
+}
+function monTokensCard(o) {
+  const line = o.tokens || [];
+  const done = line.filter((x) => x.tokens != null);
+  if (!done.length) return "";
+  const last = done[done.length - 1];
+  const sum = (rows) => rows.reduce((a, x) => a + x.tokens, 0);
+  const fig = (label, value, sub) => `<div class="mon-tok-fig"><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(sub)}</small></div>`;
+  const points = line.map((x) => ({ y: x.tokens, gap: x.tokens == null ? "unknown" : false, x: String(x.epoch),
+    tip: [x.tokens == null ? t("Not counted") : t("{n} tokens", { n: monTokens(x.tokens) }), monEpochWhen(x)] }));
+  return `
+    <div class="card mon-tokens">
+      <div class="mon-card-head"><h3>${esc(t("How much Gonka is used"))}</h3><span class="small">${esc(t("Tokens: the questions the network read and the answers it wrote, added up."))}</span></div>
+      <div class="mon-tok-figs">
+        ${fig(t("Epoch {n}, the last finished one", { n: last.epoch }), monTokens(last.tokens), t("tokens"))}
+        ${fig(t("Last 30 epochs"), monTokens(sum(done.slice(-30))), t("tokens, about a month"))}
+        ${fig(t("All time"), monTokens(sum(done) + (o.tokensBefore || 0)), t("tokens since counting began"))}
+      </div>
+      ${monPlot("tokens", { label: t("Tokens, epoch by epoch"), kind: "bars", height: 210, fmt: (v) => monShortNum(v), points })}
+      <p class="small">${esc(t("Epoch {n} is running: it is counted when it is finished.", { n: o.epoch.index }))}</p>
+    </div>`;
 }
 
 /** The network page's figures: tiles, what hosts were paid, and GNK supply. */
 function monNetworkTop(o) {
-  const g = o.gpus, l = o.last;
+  const l = o.last;
   const open = MON.gov && MON.gov.proposals ? MON.gov.proposals.filter((p) => p.status === "VOTING_PERIOD").length : null;
   const tiles = `
     <div class="mon-tiles mon-tiles-net">
@@ -769,12 +785,12 @@ function monNetworkTop(o) {
         <div class="mon-tile-rest"><div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
         ${monPriceSources()}</div></div>
       ${monTile(t("Hosts"), monNum(o.hosts.length), t("in epoch {n}", { n: o.epoch.index }), TIPS.hosts)}
-      <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("GPUs hosts report, epoch {n}", { n: g ? g.epoch : o.epoch.index }))}${tip(TIPS.gpusReported)}</div>
-        <div class="mon-tile-num">${g ? esc(monNum(g.total)) : "—"}</div>
-        <div class="mon-tile-rest"><div class="mon-tile-sub">${g ? esc(t("on the machines that worked in that epoch")) : "&nbsp;"}</div>
-        ${g ? `<div class="mon-tile-unit">${esc(t("A count of GPUs, not H100 equivalents"))}</div>` : ""}</div>
-        ${g && g.h100 ? `<div class="mon-tile-side">
-          <div class="mon-tile-h100">${esc(t("In H100 equivalents: about {n}", { n: monNum(g.h100.equivalent) }))}${tip(TIPS.h100Equivalent)}</div>
+      <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("The network's compute, epoch {n}", { n: o.epoch.index }))}${o.h100 ? tip(TIPS.h100Equivalent, { n: monNum(o.h100.per) }) : ""}</div>
+        <div class="mon-tile-num">${o.h100 ? esc(monNum(o.h100.equivalent)) : "—"}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${esc(t("H100 equivalents"))}</div>
+        <div class="mon-tile-unit">${esc(t("Measured by the network, not reported by hosts"))}</div></div>
+        ${o.h100 ? `<div class="mon-tile-side">
+          <div class="mon-tile-h100">${esc(t("Total weight {n}", { n: monNum(o.h100.weight) }))}${tip(TIPS.networkWeight)}</div>
         </div>` : ""}</div>
       <button class="mon-tile mon-tile-link" data-go="votes"><div class="mon-tile-label">${esc(t("Open votes"))}</div>
         <div class="mon-tile-num">${open === null ? "—" : esc(monNum(open))}</div>
@@ -853,50 +869,26 @@ function monSupplyCard(o) {
     </div>`;
 }
 
-/* The GPUs that took part, epoch by epoch. A count of cards treats an H100
-   and a B300 alike, so pointing at an epoch also tells its mix. */
-const monKindsLine = (kinds) => Object.entries(kinds || {}).sort((a, b) => b[1] - a[1])
-  .map(([k, n]) => `${k === "Other" ? t("Other") : k} ${monNum(n)}`).join(" · ");
-function monGpusCard(o) {
-  const cap = o.capacity || [];
-  const head = `<h3>${esc(t("GPUs hosts report, epoch by epoch"))}</h3>`;
-  if (!cap.length) return `<div class="card">${head}<p class="small">${esc(t("Not collected yet. It fills in over the next few hours."))}</p></div>`;
-  const now = cap[cap.length - 1];
-  const plot = monPlot("gpus", {
-    label: t("GPUs hosts report, epoch by epoch"), kind: "line", fmt: (v) => monNum(v),
-    points: cap.map((c) => ({
-      y: c.gpus, x: monDay(c.at) || String(c.epoch),
-      tip: [t("{n} GPUs reported", { n: monNum(c.gpus) }), monKindsLine(c.kinds), monEpochWhen(c)]
-    }))
-  });
-  return `<div class="card">${head}${monNowLine(t("{n} GPUs reported", { n: monNum(now.gpus) }), now.epoch, o.epoch.index)}<p class="small mon-unit">${esc(t("A count of GPUs: each one counts as 1, whatever its kind. Not H100 equivalents."))} ${esc(t("Hosts report these GPUs themselves, so the count is approximate."))}</p>${plot}
-    <p class="small">${esc(t("{a} GPUs then, {b} in epoch {n}. Point at an epoch to see which kinds.", { a: monNum(cap[0].gpus), b: monNum(now.gpus), n: now.epoch }))}</p>
-    ${more("What does this count?", `
-      <p>${esc(t("Every card the hosts report on the machines that did work in that epoch. The hosts report their own hardware; the network does not check it. GPUs differ a great deal, so the mix matters as much as the number."))}</p>
-      <p>${esc(t("Some hosts report far fewer GPUs than they run, so this line is lower than the real number, and it jumps when a host changes what it reports. The network's weight in H100s, on the GPU tile above, does not depend on what hosts report."))}</p>
-      <p>${esc(t("The network keeps only each host's latest hardware report, so the past comes from Gonkascan's record, which it has kept every epoch. GNOT measures each new epoch itself, and the two agree."))}
-        <a href="#" data-open="https://gonkascan.com">gonkascan.com</a></p>`)}
-  </div>`;
-}
 
-/* The network's total weight, epoch by epoch (usage.json,
-   scripts/usage-snapshot.js). Weight is what the machines proved they can
-   compute, so it does not depend on what hosts report. What users paid for AI
-   is collected too but not shown: the chain charges an answer still running
-   when the books close its whole reservation, so it says little about use. */
+/* The network's compute, epoch by epoch: its total weight (usage.json,
+   scripts/usage-snapshot.js) said in H100 GPUs. Weight is what the machines
+   proved they can compute, so it does not depend on what hosts report, and the
+   yardstick is the same in every epoch (knowledge h100Weight). */
 function monUsageCards(o) {
   const use = o.usage || [];
+  const per = o.h100 ? o.h100.per : 0;
+  const eq = (w) => Math.round(w / per);
   const notYet = `<p class="small">${esc(t("Not collected yet. It fills in over the next few hours."))}</p>`;
   const weight = use.filter((u) => u.weight > 0);
-  const wHead = `<h3>${esc(t("Total weight, epoch by epoch"))}</h3>`;
+  const wHead = `<h3>${esc(t("H100 equivalents, epoch by epoch"))}</h3>`;
   const wLast = weight[weight.length - 1];
-  const wCard = !weight.length ? `<div class="card">${wHead}${notYet}</div>` : `<div class="card">${wHead}
-    ${monNowLine(t("Total weight {n}", { n: monNum(wLast.weight) }), wLast.epoch, o.epoch.index)}
-    <p class="small mon-unit">${esc(t("Measured by the network itself in each epoch's Proof of Compute, so it is accurate."))}</p>
-    ${monPlot("weight", { label: t("Total weight, epoch by epoch"), kind: "line", fmt: (v) => monShortNum(v),
-      points: weight.map((u) => ({ y: u.weight, x: monDay(u.at) || String(u.epoch), tip: [t("Total weight {n}", { n: monNum(u.weight) }), monEpochWhen(u)] })) })}
-    <p class="small">${esc(t("{a} then, {b} in epoch {n}.", { a: monShortNum(weight[0].weight), b: monShortNum(wLast.weight), n: wLast.epoch }))}</p>
-    ${more("What is weight?", `<p>${esc(t("What the network's machines proved they can compute in the epoch's Proof of Compute, added up. Rewards are shared out by it, and unlike the GPU count it does not depend on what hosts report."))}</p>`)}
+  const wCard = !weight.length || !per ? `<div class="card">${wHead}${notYet}</div>` : `<div class="card">${wHead}
+    ${monNowLine(t("{n} H100 equivalents", { n: monNum(eq(wLast.weight)) }), wLast.epoch, o.epoch.index)}
+    <p class="small mon-unit">${esc(t("The network's weight, said in H100 GPUs. The network measures it itself in each epoch's Proof of Compute."))}</p>
+    ${monPlot("weight", { label: t("H100 equivalents, epoch by epoch"), kind: "line", fmt: (v) => monShortNum(v),
+      points: weight.map((u) => ({ y: eq(u.weight), x: monDay(u.at) || String(u.epoch), tip: [t("{n} H100 equivalents", { n: monNum(eq(u.weight)) }), t("Total weight {n}", { n: monNum(u.weight) }), monEpochWhen(u)] })) })}
+    <p class="small">${esc(t("{a} then, {b} in epoch {n}.", { a: monNum(eq(weight[0].weight)), b: monNum(eq(wLast.weight)), n: wLast.epoch }))}</p>
+    ${more("What is an H100 equivalent?", `<p>${esc(t("Each epoch the network's machines prove what they can compute, and the network adds it up as weight. Rewards are shared out by weight. An H100 equivalent says that weight in H100 GPUs: {n} weight counts as one H100, the same in every epoch. It is not a count of GPUs, and it does not depend on what hosts report.", { n: monNum(per) }))}</p>`)}
   </div>`;
   return wCard;
 }
@@ -910,14 +902,14 @@ function monHostRows(rows) {
   const recorded = ((MON.overview && MON.overview.hosts) || rows).some((h) => h.missedShare !== null);
   return `
     <div class="mon-table mon-hosts-table">
-      <div class="mon-row mon-row-head"><span>#</span><span>${esc(t("Host"))}</span><span class="r">${esc(t("GPUs"))}${tip(TIPS.hostGpus)}</span><span>${esc(t("Models"))}</span><span class="r">${esc(t("Weight"))}${tip(TIPS.hostWeight)}</span><span>${esc(t("Share of the network"))}${tip(TIPS.share)}</span><span class="r">${esc(t("Last epoch"))}${tip(TIPS.lastEpochPaid)}</span><span class="r">${recorded ? esc(t("Requests missed")) + tip(TIPS.requestsMissed) : esc(t("Answers missed, per session")) + tip(TIPS.missedShare)}</span></div>
+      <div class="mon-row mon-row-head"><span>#</span><span>${esc(t("Host"))}</span><span class="r">${esc(t("H100 eq."))}${MON.overview && MON.overview.h100 ? tip(TIPS.hostH100, { n: monNum(MON.overview.h100.per) }) : ""}</span><span>${esc(t("Models"))}</span><span class="r">${esc(t("Weight"))}${tip(TIPS.hostWeight)}</span><span>${esc(t("Share of the network"))}${tip(TIPS.share)}</span><span class="r">${esc(t("Last epoch"))}${tip(TIPS.lastEpochPaid)}</span><span class="r">${recorded ? esc(t("Requests missed")) + tip(TIPS.requestsMissed) : esc(t("Answers missed, per session")) + tip(TIPS.missedShare)}</span></div>
       ${rows.map((h) => {
         const mine = MON.nodes.find((n) => n.address === h.address);
         return `
         <button class="mon-row mon-row-link" data-go-node="${esc(h.address)}">
           <span class="mon-rank">${esc(String(MON.overview.hosts.indexOf(h) + 1))}</span>
-          <span class="mono mon-host-cell">${mine && mine.name ? `<b class="mon-mine">${esc(mine.name)}</b> ` : ""}${esc(monShort(h.address))}${h.excluded || h.underReported || MON.answers[h.address] === false ? `<span class="mon-flags">${h.excluded ? `<i class="mon-flag">${esc(t("left out"))}</i>` : MON.answers[h.address] === false ? `<i class="mon-flag" title="${esc(t("Its public address does not answer: the node is switched off or cannot be reached."))}">${esc(t("not answering"))}</i>` : ""}${h.underReported ? `<i class="mon-flag soft" title="${esc(t("Its weight equals about {n} H100s, far more than the GPUs it reports.", { n: monNum(h.h100 || 0) }))}">${esc(t("reports too few GPUs"))}</i>` : ""}</span>` : ""}</span>
-          <span class="r">${h.gpus === null ? "—" : esc(monNum(h.gpus))}</span>
+          <span class="mono mon-host-cell">${mine && mine.name ? `<b class="mon-mine">${esc(mine.name)}</b> ` : ""}${esc(monShort(h.address))}${h.excluded || MON.answers[h.address] === false ? `<span class="mon-flags">${h.excluded ? `<i class="mon-flag">${esc(t("left out"))}</i>` : MON.answers[h.address] === false ? `<i class="mon-flag" title="${esc(t("Its public address does not answer: the node is switched off or cannot be reached."))}">${esc(t("not answering"))}</i>` : ""}</span>` : ""}</span>
+          <span class="r">${h.h100 == null ? "—" : esc(monNum(h.h100, h.h100 < 10 ? 1 : 0))}</span>
           <span class="mon-muted mon-models-cell" title="${esc(h.models.map(monModel).join(", "))}">${esc(h.models.map(monModel).join(", "))}</span>
           <span class="r">${esc(monNum(h.weight))}</span>
           <span class="mon-share"><i style="width:${Math.max(2, Math.round(h.share / topShare * 100))}%"></i><b>${esc(monPct(h.share))}</b></span>
@@ -960,7 +952,7 @@ function monMineHtml() {
         <span class="mon-nc-figs">
           ${fig(t("Share"), h ? monPct(h.share, 2) : "—")}
           ${fig(t("Last epoch"), h && h.lastReward !== null ? monGnkShort(h.lastReward) : "—")}
-          ${fig(t("GPUs"), h && h.gpus !== null ? monNum(h.gpus) : "—")}
+          ${fig(t("H100 eq."), h && h.h100 != null ? monNum(h.h100, h.h100 < 10 ? 1 : 0) : "—")}
         </span>
         ${monWatched(n) && monDelegateIssues(n.address).length ? `<span class="mon-nc-warn">⚠ ${esc(t("A host it chose for another model needs a look"))}</span>` : ""}
       </button>`;
@@ -1768,14 +1760,14 @@ function monHardwareCard(d) {
   const kinds = Object.entries(h.gpuKinds).map(([k, n]) => `${n}× ${k}`).join(", ");
   return `
     <div class="card">
-      <h3>${esc(t("Hardware the network sees"))}</h3>
+      <h3>${esc(t("Hardware this node reports"))}</h3>
       <p class="small">${esc(h.stale
         ? t(h.nodes.length === 1 ? "1 machine, as it last reported · {gpus}" : "{n} machines, as they last reported · {gpus}", { n: h.nodes.length, gpus: kinds || "—" })
         : t(h.nodes.length === 1 ? "{working} of 1 machine working · {gpus}" : "{working} of {n} machines working · {gpus}", { working: h.working, n: h.nodes.length, gpus: kinds || "—" }))}</p>
       ${h.stale ? `<div class="info-banner">${esc(t(h.stale === "quiet"
         ? "The node is not in this epoch and its server does not answer. The network keeps what each machine last reported, so the states below are old: none of these machines is counted as working."
         : "The network lists this node as inactive, and it is not in this epoch. The states below are what each machine last reported, not what it is doing now."))}</div>` : ""}
-      ${h.underReported ? `<div class="warn-banner">${esc(t("Its weight equals about {n} H100s, but it reports {g} GPUs: it runs far more than it reports. Hosts report their own hardware, and the network does not check it.", { n: monNum(h.h100 || 0), g: monNum(h.gpuCount) }))}</div>` : h.h100 ? `<p class="small">${esc(t("Its weight equals about {n} H100s.", { n: monNum(h.h100) }))}</p>` : ""}
+      ${h.h100 != null ? `<p class="small">${esc(t("Its weight equals about {n} H100s. The hardware below is what the node itself reports; the network does not check it.", { n: monNum(h.h100, h.h100 < 10 ? 1 : 0) }))}</p>` : ""}
       <div class="mon-table mon-hw-table">
         <div class="mon-row mon-row-head"><span>${esc(t("Machine"))}</span><span>${esc(t("State"))}</span><span>${esc(t("GPUs"))}</span><span>${esc(t("Model"))}</span><span class="r">${esc(t("Proved"))}${tip(TIPS.machineWeight)}</span><span class="r">${esc(t("Counts"))}${tip(TIPS.machineCounts)}</span></div>
         ${h.nodes.map((n) => {

@@ -23,17 +23,27 @@
  *         first and last block, which the nodes still answer for about an
  *         epoch (older state is pruned).
  *
- * What was paid is NOT a token count, and is not turned into one: an answer
- * still running when an escrow's books close is charged its whole reservation,
- * the input plus the most it may write (devshard settleLiveRecordLocked). On
- * 29 October 2026 paid ÷ price came to about 900 billion "tokens" for epoch
- * 439, where gonka.gg, reading the engines, counted about 130 billion a day.
- * The chain's own token counters (developer/stats_by_epochs_backwards and the
- * like) read zero since inference moved to devshards. So tokens are not on the
- * chain at all.
+ *   tp    what one token costs in an AI session, in ngonka (params
+ *         devshard_escrow_params.token_price), as read while the epoch was on.
+ *   tok   tokens, epoch by epoch, kept for good (the other lines keep 180
+ *         epochs): { from, unit, v }. An epoch's figure is paid ÷ tp, in units
+ *         of ten million tokens. The epochs before GNOT's own record are taken
+ *         from src/services/tokens-past.js. null = an epoch whose results
+ *         nobody read while the chain still kept them.
+ *
+ * paid ÷ tp is about the tokens processed, not exactly: an answer still running
+ * when an escrow's books close is charged its whole reservation, the input plus
+ * the most it may write (devshard settleLiveRecordLocked), and sessions are
+ * booked to the epoch their books close in. Over epochs 439 to 492 it came to
+ * the same as counts made by reading the engines (the middle epoch within 1%,
+ * single epochs up to a third apart). `p` is NOT the price to divide by: in
+ * October 2026 paid ÷ p read ten times too high. The chain's own token counters
+ * (developer/stats_by_epochs_backwards and the like) read zero since inference
+ * moved to devshards.
  */
 const fs = require("fs");
 const K = require("../src/knowledge");
+const PAST = require("../src/services/tokens-past");
 
 const KEEP = 180;
 const MAX_QUESTIONS = 260;       // about three and a half minutes at the pace below
@@ -79,8 +89,11 @@ async function getJson(url, height) {
   if (!seed) throw new Error("no Gonka node said which epoch it is");
 
   const have = {};
+  let keptTok = null;
   try {
-    for (const e of JSON.parse(fs.readFileSync(prevPath, "utf8")).epochs || []) have[e.e] = e;
+    const prev = JSON.parse(fs.readFileSync(prevPath, "utf8"));
+    for (const e of prev.epochs || []) have[e.e] = e;
+    if (prev.tok && Array.isArray(prev.tok.v) && prev.tok.from === PAST.from && prev.tok.v.length >= PAST.v.length) keptTok = prev.tok.v;
   } catch (_) { /* first run */ }
   const row = (e) => (have[e] = have[e] || { e });
 
@@ -126,6 +139,10 @@ async function getJson(url, height) {
     const g = await group(current);
     if (g) { row(current).w = g.w; currentStart = g.start; }
     await notePrice(current);
+    // What one token costs in an AI session now: what is paid, divided by this, is tokens.
+    const params = await getJson(`${seed}${INF}/params`);
+    const tp = Number((((params || {}).params || {}).devshard_escrow_params || {}).token_price);
+    if (tp > 0) row(current).tp = tp;
   } catch (err) { console.error(`epoch ${current}: ${err.message}`); }
 
   // 2. What users paid in the last epoch, and the one before if a run missed it while it could still be read.
@@ -157,6 +174,17 @@ async function getJson(url, height) {
     catch (err) { console.error(`epoch ${e}: ${err.message}`); }
   }
 
+  // 4. Tokens, epoch by epoch, kept for good: each finished epoch's paid ÷ the price of one token while it was on
+  //    (or the nearest price read after it). An epoch nobody read while the chain kept its results stays empty.
+  const tokV = keptTok ? keptTok.slice() : PAST.v.slice();
+  for (let e = PAST.from + tokV.length; e < current; e++) {
+    const x = have[e];
+    const tp = (x && x.tp) || (have[e + 1] || {}).tp || (have[current] || {}).tp;
+    if (x && x.paid != null && tp > 0) tokV.push(Math.round(x.paid / tp / PAST.unit));
+    else if (e < current - 2) tokV.push(null);
+    else break;
+  }
+
   const epochs = Object.values(have).filter((x) => x.e >= first && x.e <= current).sort((a, b) => a.e - b.e);
   // Hosts' own results are kept for the last 30 epochs only: enough for a node's page, and the file stays small.
   for (const x of epochs) if (x.h && x.e < current - 30) delete x.h;
@@ -166,10 +194,12 @@ async function getJson(url, height) {
     epoch: current,
     method: "w: epoch_group_data total_weight. paid: the sum over the epoch's hosts of devshard_host_epoch_stats cost, in ngonka " +
       "((input + output tokens) x per-token price, devshard/state/machine.go), read while the chain still keeps it (until the next epoch ends). " +
-      "p: all_model_per_token_prices while the epoch was on, [lowest, highest]. paid is what hosts were charged, not tokens: unfinished answers are charged their whole reservation. " +
+      "p: all_model_per_token_prices while the epoch was on, [lowest, highest]. tp: params devshard_escrow_params.token_price, ngonka a token in an AI session. " +
+      "tok: tokens per epoch from epoch tok.from, in units of tok.unit: paid / tp (about: unfinished answers are charged their whole reservation); null = not read in time. " +
       "h: each host's devshard_host_epoch_stats as [missed, invalid, cost, required_validations, completed_validations, escrow_count], last 30 epochs.",
     from: epochs[0].e, to: epochs[epochs.length - 1].e,
-    epochs
+    epochs,
+    tok: { from: PAST.from, unit: PAST.unit, v: tokV }
   };
   fs.writeFileSync(outPath, JSON.stringify(out) + "\n");
   const last = have[current - 1] || {};
