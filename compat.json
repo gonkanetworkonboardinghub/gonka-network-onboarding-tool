@@ -1,50 +1,33 @@
 {
- "asOf": "2026-12-19T22:23:43.825Z",
- "ok": false,
+ "asOf": "2026-12-20T00:57:53.330Z",
+ "ok": true,
  "chain": {
   "version": "v0.2.17",
-  "height": 7622773,
+  "height": 7624469,
   "upgrade": null
  },
  "checkedAgainst": {
-  "chain": "v0.2.16",
-  "on": "2026-10-23",
+  "chain": "v0.2.17",
+  "on": "2026-12-19",
   "realRun": "2026-10-30",
   "feeGroups": [
    "epoch",
    "cosmos",
-   "wasm"
+   "wasm",
+   "ibc",
+   "onboarding",
+   "devshard",
+   "vesting"
   ]
  },
- "problems": [
-  {
-   "id": "chain-newer",
-   "text": "Gonka runs v0.2.17. This app was last checked against v0.2.16 (2026-10-23), and a node was last set up with it from start to finish on 2026-10-30. It needs a look and a real run."
-  },
-  {
-   "id": "fees-ibc",
-   "text": "The chain charges fees in a group the app was never taught about: \"ibc\" at 1000 ngonka per gas."
-  },
-  {
-   "id": "fees-onboarding",
-   "text": "The chain charges fees in a group the app was never taught about: \"onboarding\" (MsgSubmitNewParticipant) at 1 ngonka per gas."
-  },
-  {
-   "id": "fees-devshard",
-   "text": "The chain charges fees in a group the app was never taught about: \"devshard\" at 1 ngonka per gas."
-  },
-  {
-   "id": "fees-vesting",
-   "text": "The chain charges fees in a group the app was never taught about: \"vesting\" (MsgCreateVestingAccount, MsgCreatePermanentLockedAccount, MsgCreatePeriodicVestingAccount) at 100 ngonka per gas."
-  }
- ],
+ "problems": [],
  "warnings": [
-  "No node has been set up with this app from start to finish for 50 days (last: 2026-10-30)."
+  "No node has been set up with this app from start to finish for 51 days (last: 2026-10-30)."
  ],
  "unknown": [],
  "fix": null,
  "grant": {
-  "feeNgonka": 1074775,
+  "feeNgonka": 1073911,
   "setupNgonka": 10000000
  },
  "register": {
