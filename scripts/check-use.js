@@ -73,16 +73,20 @@ const server = http.createServer((req, res) => {
       const last = body.messages[body.messages.length - 1];
       const wantsFile = body.tools && last.role !== "tool";
       // the file's text packed badly, the way models do: real line breaks inside the JSON string
-      const args = mode === "badly" ? '{"file": "index.html", "content": "<h1>Sunrise</h1>\n<p>Bread at six.</p>"}' : JSON.stringify({ file: "index.html", content: "<h1>Sunrise</h1>\n" });
+      const args = mode === "badly" ? '{"file": "index.html", "content": "<h1>Sunrise</h1>\n<p>Bread at six.</p>"}'
+        // a part of a long file, in the shape the tool asks for now: the name, whether it adds to the end, then the text
+        : mode === "parts" || mode === "broken" ? JSON.stringify({ file: "long.html", append: true, text: "<p>one</p>\n<p>two</p>\n<p>three</p>\n<p>four</p>\n<p>five</p>\n" })
+        : JSON.stringify({ file: "index.html", content: "<h1>Sunrise</h1>\n" });
       if (body.stream && wantsFile) {
         // a tool call arrives in pieces: its name first, then its arguments a few characters at a time
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         const send = (v) => res.write("data: " + JSON.stringify(v) + "\n\n");
         send({ choices: [{ delta: { content: "One moment. " } }] });
         send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "write_file", arguments: "" } }] } }] });
-        const cut = mode === "cut" ? Math.floor(args.length / 2) : args.length;
+        const cut = mode === "cut" ? Math.floor(args.length / 2) : mode === "broken" ? args.length - 14 : args.length;
         for (let i = 0; i < cut; i += 9) send({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, Math.min(cut, i + 9)) } }] } }] });
-        send({ choices: [{ delta: {}, finish_reason: mode === "cut" ? "length" : "tool_calls" }] });
+        // "broken": the connection to the network broke in the middle of the file; the reply just ends
+        if (mode !== "broken") send({ choices: [{ delta: {}, finish_reason: mode === "cut" ? "length" : "tool_calls" }] });
         send({ choices: [], usage: { prompt_tokens: 300, completion_tokens: 40 }, x_gonka: x });
         res.write("data: [DONE]\n\n"); return res.end();
       }
@@ -200,6 +204,19 @@ const server = http.createServer((req, res) => {
   mode = "cut";
   const cut = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
   check("tools: a call cut off in the middle is marked, never whole", cut.toolCalls.length === 1 && cut.toolCalls[0].whole === false && cut.hitLimit === true, cut);
+  mode = "parts";
+  const seenParts = [];
+  const partTurn = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") }, (ev) => seenParts.push(ev));
+  const pc = partTurn.toolCalls[0];
+  check("tools: the name, 'append', then the text are read, and the text is handed on under one name", pc.how === "clean" && pc.whole && pc.args.file === "long.html" && pc.args.append === true && /<p>five<\/p>\n$/.test(pc.args.content) && pc.args.text === undefined, pc);
+  const lastSeen = seenParts.filter((e) => e.type === "tool").pop();
+  check("tools: while a part arrives, its file and that it adds to the end are known", !!lastSeen && lastSeen.file === "long.html" && lastSeen.append === true && lastSeen.lines >= 5, lastSeen);
+  mode = "broken";
+  const broken = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
+  const bc = broken.toolCalls[0];
+  check("tools: a write whose connection broke keeps what arrived of it", !!bc && bc.whole === false && broken.finish === null && !!bc.cut && bc.cut.file === "long.html" && bc.cut.append === true && bc.cut.text.startsWith("<p>one</p>\n<p>two</p>\n") && bc.cut.text.includes("<p>four</p>\n") && !bc.cut.text.includes("five"), bc);
+  const wf = U.toolsFor(null)[0].function.parameters;
+  check("the offer of a file asks for the name first, the text last", JSON.stringify(wf.required) === '["file","append","text"]' && Object.keys(wf.properties).join() === "file,append,text", wf);
   mode = "nostream";
   const whole = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") }, (ev) => watched.push(ev));
   check("a service that won't stream with tools is asked for the whole answer", whole.toolCalls.length === 1 && whole.toolCalls[0].args.file === "index.html" && whole.toolCalls[0].whole && lastAsk().stream === false, whole);
@@ -254,6 +271,9 @@ const server = http.createServer((req, res) => {
   check("a write lands in the folder", wrote.file === "index.html" && fs.readFileSync(path.join(work, "index.html"), "utf8") === "<h1>Sunrise</h1>\n", wrote);
   U.wsRun({ folderId: fid, name: "write_file", args: { file: "index.html", content: "<p>more</p>\n", append: true } });
   check("adding to the end adds", fs.readFileSync(path.join(work, "index.html"), "utf8") === "<h1>Sunrise</h1>\n<p>more</p>\n");
+  U.wsRun({ folderId: fid, name: "write_file", args: { file: "parts.md", append: false, text: "one\n" } });
+  U.wsRun({ folderId: fid, name: "write_file", args: { file: "parts.md", append: true, text: "two\n" } });
+  check("a write in the tool's own words (file, append, text) lands too, part after part", fs.readFileSync(path.join(work, "parts.md"), "utf8") === "one\ntwo\n" && U.wsDescribe({ folderId: fid, name: "write_file", args: { file: "parts.md", append: true, text: "three\n" } }).whole === "one\ntwo\nthree\n");
   check("a change says it replaces", U.wsDescribe({ folderId: fid, name: "write_file", args: { file: "index.html", content: "x" } }).replaces === true);
   check("reading and listing", U.wsRun({ folderId: fid, name: "read_file", args: { file: "index.html" } }).text.startsWith("<h1>") && U.wsRun({ folderId: fid, name: "list_files", args: {} }).entries.some((e) => e.name === "index.html"));
   for (const [name, file] of [["..", "../outside/secret.txt"], ["an absolute path", path.join(outside, "secret.txt")], ["a path that climbs back", "sub/../../outside/secret.txt"]]) {
@@ -283,6 +303,8 @@ const server = http.createServer((req, res) => {
   await new Promise((r) => setTimeout(r, 5));
   U.changeChat("evil", { title: "Sunrise page" });
   check("a rename counts as a change: it comes first, and reaches the other places the code is used in", U.loadChat("evil").title === "Sunrise page" && U.listChats()[0].id === "evil");
+  U.changeChat("evil", { model: "some/model-1" });
+  check("a chat keeps the model it is answered by", U.loadChat("evil").model === "some/model-1" && U.loadChat("evil").title === "Sunrise page" && U.loadChat(second.id).model === undefined);
   U.changeChat(second.id, { folderId: "no-such-folder" });
   check("a move to a folder that is not on the list lands in none", U.loadChat(second.id).folderId === null);
   U.removeFolder(fid);

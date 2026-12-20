@@ -60,15 +60,16 @@ const TOOLS = [
     type: "function",
     function: {
       name: "write_file",
-      description: "Create or replace a text file in the working folder, or add to the end of one. The person is asked before this happens. A long file should be written in parts: the first part with append false, each later part with append true.",
+      description: "Create or replace a text file in the working folder, or add to the end of one. The person is asked before this happens. A long file is written in parts: the first part with append false, each later part with append true.",
+      // the name and "append" come before the text, so that the file is known while its text is still arriving
       parameters: {
         type: "object",
         properties: {
           file: { type: "string", description: "Path of the file to write, relative to the working folder." },
-          content: { type: "string", description: "The text to write. With append false this is the whole file; with append true it is added to the end of what is already there." },
-          append: { type: "boolean", description: "True to add to the end of the file instead of replacing it. Use this to write a long file in several parts." }
+          append: { type: "boolean", description: "False, the usual case: text is the whole file and replaces what was there. True: text is added to the end of the file. Use true to write a long file in several parts." },
+          text: { type: "string", description: "The text to write." }
         },
-        required: ["file", "content"]
+        required: ["file", "append", "text"]
       }
     }
   }
@@ -138,12 +139,15 @@ function at(folder) {
     return { file: shortPath(abs), size: st.size, text: fs.readFileSync(abs, "utf8") };
   }
 
-  function writeFile({ file, content, append } = {}) {
+  // The file's text arrives as "content" (toolargs.js gives it that name); "text" is what the tool calls it.
+  const textOf = (args) => String(args.content != null ? args.content : args.text != null ? args.text : "");
+  function writeFile(args = {}) {
+    const { file, append } = args;
     // Without a name the path resolves to the folder itself, and the error that
     // came back ("that is a folder, not a file") told nobody anything.
     if (!String(file || "").trim()) throw new Error("No file name was given. Say which file to write, such as notes.md.");
     const abs = resolveInside(file);
-    const text = String(content == null ? "" : content);
+    const text = textOf(args);
     if (Buffer.byteLength(text, "utf8") > MAX_WRITE) throw new Error("That file is too big to write in one go.");
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     const existed = fs.existsSync(abs);
@@ -173,7 +177,7 @@ function at(folder) {
   /** What a call would do, for the person to approve: the whole text, so nothing is written unseen. */
   function describe(name, args = {}) {
     if (name === "write_file") {
-      const text = String(args.content == null ? "" : args.content);
+      const text = textOf(args);
       let exists = false, before = "";
       try { const abs = resolveInside(args.file); exists = fs.existsSync(abs); if (exists && args.append) before = fs.readFileSync(abs, "utf8"); } catch (_) {}
       return {

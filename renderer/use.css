@@ -46,11 +46,9 @@ body.on-use #use.has-pane { grid-template-columns: 272px minmax(0, 1fr) minmax(0
 .a-li .a-more:hover { background: var(--wash-strong); color: var(--text); }
 .a-more svg { width: 15px; height: 15px; fill: currentColor; }
 .a-folder-in { margin: 0 0 4px 15px; padding-left: 8px; border-left: 1px solid var(--line); }
-.a-li-file, .a-li-new { display: flex; align-items: center; gap: 8px; width: 100%; height: 29px; padding: 0 8px; border: 0; border-radius: 7px; text-align: left; color: var(--muted); }
-.a-li-file { font: 12px/1 var(--mono); }
+.a-li-new { display: flex; align-items: center; gap: 8px; width: 100%; height: 29px; padding: 0 8px; border: 0; border-radius: 7px; text-align: left; color: var(--muted); }
 .a-li-new { font-size: 12.5px; }
-.a-li-file:hover, .a-li-new:hover { background: var(--wash); color: var(--text); }
-.a-li-file i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
+.a-li-new:hover { background: var(--wash); color: var(--text); }
 .a-li-new svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 input.a-name { display: block; height: 34px; margin: 1px 0; padding: 0 9px; font-size: 13.5px; }
 .a-rail-foot { flex: none; margin: 0 12px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--inset); }
@@ -301,7 +299,7 @@ html:not([dir="rtl"]) body.on-use.has-bell #use.has-pane .a-pane-top { padding-r
 @media (max-width: 1080px) { html:not([dir="rtl"]) body.on-use #use.has-pane .a-head { padding-right: 104px; } html:not([dir="rtl"]) body.on-use.has-bell #use.has-pane .a-head { padding-right: 150px; } }
 /* right to left the rail is the part under those two buttons, so its top moves down instead */
 [dir="rtl"] body.on-use .use-rail { padding-top: 50px; }
-#use .a-li-main, #use .a-li-file, #use .a-li-new, #use button.a-start, #use button.a-bal-btn, .a-menu button { text-align: start; }
+#use .a-li-main, #use .a-li-new, #use button.a-start, #use button.a-bal-btn, .a-menu button { text-align: start; }
 [dir="rtl"] .a-li-main em { margin-left: 0; margin-right: auto; }
 [dir="rtl"] .a-folder-in { margin: 0 15px 4px 0; padding-left: 0; padding-right: 8px; border-left: 0; border-right: 1px solid var(--line); }
 [dir="rtl"] .a-chev:not(.is-open) svg { transform: scaleX(-1); }
@@ -568,10 +566,8 @@ button.a-use-btn:hover .a-use-h i { background: var(--accent); color: var(--on-a
 .a-model-nums div { border-radius: 9px; background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; }
 .a-model-nums span { display: block; font-size: 11.5px; color: var(--muted); }
 .a-model-nums b { display: block; margin-top: 3px; font-size: 15.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* the time line: the track is the time since the first of these models came to Gonka, the bar is this model's time */
-.a-line { position: relative; height: 6px; border-radius: 6px; background: var(--line-strong); margin-top: 13px; }
-.a-line i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--text); min-width: 6px; }
-.a-line-say { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; font-size: 12px; color: var(--muted); }
+/* since when this model has been on Gonka, in words */
+.a-line-say { margin-top: 12px; font-size: 12px; color: var(--muted); }
 .a-ins { border: 1px solid var(--line); border-radius: 12px; background: var(--inset); }
 .a-ins > div { display: flex; align-items: baseline; gap: 12px; padding: 9px 13px; font-size: 13px; }
 .a-ins > div + div { border-top: 1px solid var(--line); }
@@ -671,3 +667,25 @@ button.a-kept i { font-style: normal; font-size: 13px; line-height: 1; }
 #use .a-li-main .a-li-live + em, #use .a-li-main .a-li-fresh + em { margin-inline-start: 4px; }
 @keyframes a-pulse { 0%, 100% { opacity: 0.3; transform: scale(0.78); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .a-li-live, .a-now.is-in { animation: none; } }
+
+/* ----- one card for a file; the sign that it is still at work under the newest of the answer; what the stop button
+   does; the place for a code a person already has ----- */
+.a-state-end { display: flex; align-items: center; gap: 9px; margin: 12px 0 2px; font: 500 11.5px/1 var(--mono); color: var(--muted); }
+.a-state-end:empty { display: none; }
+.a-state-end + .a-now { margin: 9px 0 0; }
+button.a-send { position: relative; }
+button.a-send.is-stop::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 10px); padding: 7px 11px; border-radius: 9px; background: var(--text); color: var(--bg);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity 0.15s, transform 0.15s; z-index: 5; }
+button.a-send.is-stop:hover::after, button.a-send.is-stop:focus-visible::after { opacity: 1; transform: none; }
+[dir="rtl"] button.a-send.is-stop::after { right: auto; left: 0; }
+.a-codecard .a-codecard-have { margin: 13px 0 0; font-size: 13px; }
+.a-codecard-have button { padding: 0; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background: none; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.a-codecard-have button:hover { background: none; border-color: var(--text); }
+.a-have { margin-top: 18px; padding: 15px 17px 17px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--inset); scroll-margin: 20px; transition: border-color 0.3s; }
+.a-use .a-have h4 { margin: 0 0 11px; }
+.a-have.is-shown { border-color: var(--text); }
+.a-have .a-code-in { flex-wrap: wrap; margin-top: 0; }
+.a-have .a-code-in input { flex: 1 1 230px; }
+.a-have .a-code-said:empty { display: none; }
+/* the bell and the language button stand in the middle of this screen's top bar (44px), clear of its line */
+body.on-use #gnot-bell, body.on-use #gnot-look { top: 3px; }

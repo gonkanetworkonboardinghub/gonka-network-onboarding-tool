@@ -266,7 +266,7 @@ function make(dir, deps = {}) {
   function peek(raw) {
     const s = String(raw || "");
     const name = /"file"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(s);
-    const at = /"content"\s*:\s*"/.exec(s);
+    const at = /"(?:text|content)"\s*:\s*"/.exec(s);
     let text = "";
     if (at) {
       const rest = s.slice(at.index + at[0].length);
@@ -275,7 +275,7 @@ function make(dir, deps = {}) {
       text = body.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_m, c) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c[0] === "u" ? String.fromCharCode(parseInt(c.slice(1), 16)) : c));
     }
     const lines = text ? text.split("\n") : [];
-    return { file: name ? name[1].replace(/\\(.)/g, "$1") : "", lines: lines.length, chars: text.length, tail: lines.slice(-5).map((l) => l.slice(0, 160)).join("\n") };
+    return { file: name ? name[1].replace(/\\(.)/g, "$1") : "", append: /"append"\s*:\s*true/.test(s), lines: lines.length, chars: text.length, tail: lines.slice(-5).map((l) => l.slice(0, 160)).join("\n") };
   }
 
   /**
@@ -399,7 +399,9 @@ function make(dir, deps = {}) {
         toolCalls: stopped ? [] : calls.filter(Boolean).map((c, i) => {
           const raw = c.raw || "{}";
           const { args, how } = toolArgs.read(raw, c.name);
-          return { id: c.id || "call_" + i, name: c.name, args, rawArgs: raw, how, whole: how === "clean" || how === "repaired" };
+          // a write that was cut off on the way: what did arrive of it, so that it need not be written all over again
+          const cut = how === "cut" && c.name === "write_file" ? toolArgs.cutWrite(raw) : undefined;
+          return { id: c.id || "call_" + i, name: c.name, args, rawArgs: raw, how, whole: how === "clean" || how === "repaired", cut };
         }),
         // A service does not always admit to stopping at the limit, so the token count is checked too.
         hitLimit: finish === "length" || (usage.tout > 0 && usage.tout >= maxTokens() - 8)
@@ -453,6 +455,8 @@ function make(dir, deps = {}) {
     const c = loadChat(id);
     if (typeof change.title === "string" && change.title.trim()) c.title = change.title.trim().slice(0, 80);
     if ("folderId" in change) c.folderId = change.folderId && state().folders.some((f) => f.id === change.folderId) ? change.folderId : null;
+    // the model this chat is answered by: each chat keeps its own
+    if (typeof change.model === "string") c.model = change.model.slice(0, 160) || null;
     return saveChat(c);
   }
   function deleteChat(id) {

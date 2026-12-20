@@ -55,7 +55,7 @@
   const FILE_KEEP = 200000; // a made file's text is kept with its chat up to this length (src/services/use.js)
 
   const U = {
-    info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, folders: [], chats: [], trouble: "",
+    info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, pick: null, folders: [], chats: [], trouble: "",
     cur: null, draft: null, msgs: [], pane: null, edit: null, sheet: null, n: 0, timer: 0, syncTimer: 0, factsAt: 0
   };
   const useOn = () => !!(typeof S !== "undefined" && S.K && S.K.useGonka && S.K.useGonka.base);
@@ -75,6 +75,9 @@
   const folderNow = () => folderById(U.cur ? U.cur.folderId : U.draft);
   const lineCount = (s) => String(s || "").split("\n").length;
   const isPage = (name) => /\.(html?|svg)$/i.test(String(name || ""));
+  // Each chat is answered by its own model: the one it has, else the one chosen last by hand, else the first (the fastest).
+  const knownModel = (id) => !!id && (!U.info || U.info.models.some((x) => x.id === id));
+  const modelFor = (chat) => (chat && knownModel(chat.model) ? chat.model : knownModel(U.pick) ? U.pick : U.info ? (U.info.models[0] || {}).id || null : null);
   // A long path, cut so that the part that tells folders apart stays: its end.
   const nearEnd = (p) => { const parts = String(p || "").split(/[\\/]/).filter(Boolean); return parts.length <= 2 ? String(p || "") : "…" + (String(p).includes("\\") ? "\\" : "/") + parts.slice(-2, -1)[0]; };
   const titleOf = (q) => { const s = q.trim().replace(/\s+/g, " "); return s.length <= 44 ? s : s.slice(0, s.lastIndexOf(" ", 44) > 20 ? s.lastIndexOf(" ", 44) : 44) + "…"; };
@@ -203,13 +206,13 @@
   async function load() {
     try {
       const st = await api("useStatus");
-      applyStatus(st); U.model = U.model || st.model;
+      applyStatus(st); U.pick = U.pick || st.model || null; U.model = U.model || U.pick;
       U.chats = await api("useChats");
       renderTree(); renderBalance();
     } catch (e) { U.trouble = e.message; renderBalance(); return; }
     api("useInfo").then((i) => {
       U.info = i; U.trouble = "";
-      if (!U.model || !i.models.some((m) => m.id === U.model)) U.model = (i.models[0] || {}).id || null;
+      if (!U.model || !i.models.some((m) => m.id === U.model)) U.model = modelFor(U.cur);
       renderBalance();
     }).catch((e) => { U.trouble = e.message; renderBalance(); });
     if (U.hasCode) { refreshMe(); syncNow(false); }
@@ -321,33 +324,45 @@
       if (!models.length) return;
       // no model carries a label: they are listed as the service gives them, the fastest first
       openMenu(e.currentTarget, [{ head: t("Models run by Gonka's hosts. They read and write text.") },
-        ...models.map((m) => ({ text: m.name, on: m.id === U.model, onPick: () => { U.model = m.id; api("useSetModel", { id: m.id }).catch(() => {}); renderBalance(); } }))], true);
+        ...models.map((m) => ({ text: m.name, on: m.id === U.model, onPick: () => pickModel(m.id) }))], true);
     };
     renderTree(); renderBalance(); renderHead(); renderThread(); renderPane(); paintSend();
+  }
+  // A model chosen by hand is for the chat that is open; a new chat starts with the one chosen last.
+  function pickModel(id) {
+    U.model = id; U.pick = id;
+    api("useSetModel", { id }).catch(() => {});
+    const c = U.cur;
+    if (c && c.model !== id) { c.model = id; api("useChatChange", { id: c.id, change: { model: id } }).then((r) => { if (r && r.updated) c.updated = r.updated; }).catch(() => { /* it is saved with the chat's next answer */ }); }
+    renderBalance();
   }
   const submit = () => { const input = $("#a-input"); const q = input.value.trim(); if (!q || curBusy()) return; input.value = ""; input.style.height = "54px"; ask(q); };
   function paintSend() {
     const send = $("#a-send"); if (!send) return;
     const b = curBusy();
-    send.classList.toggle("is-stop", b); send.innerHTML = b ? ICON.stop : ICON.up; send.setAttribute("aria-label", b ? t("Stop") : t("Send"));
+    send.classList.toggle("is-stop", b); send.innerHTML = b ? ICON.stop : ICON.up; send.setAttribute("aria-label", b ? t("Stop the answer") : t("Send"));
+    // what the round button with the square does is said when the pointer is on it
+    if (b) send.dataset.tip = t("Stop the answer"); else delete send.dataset.tip;
     send.disabled = b ? false : !$("#a-input").value.trim();
   }
 
   /* An answer that was still coming when the app closed: it is over, and says so. */
   const settle = (msgs) => (msgs || []).map((m) => (m.who === "gonka" && m.state !== "done"
-    ? { ...m, state: "done", stopped: true, parts: (m.parts || []).map((p) => (p && p.type === "file" && p.stage !== "done" && p.stage !== "failed" ? { ...p, stage: "denied" } : p)) } : m));
+    ? { ...m, state: "done", stopped: true, parts: (m.parts || []).map((p) => (p && p.type === "file" && p.stage !== "done" && p.stage !== "failed" && p.stage !== "part" ? { ...p, stage: "denied" } : p)) } : m));
   // What is kept of a conversation: the words, and for each file its name, what became of it, and its text when it
   // was saved (up to FILE_KEEP signs), so the chat shows the file on another computer and on the website too.
   // Where a folder is on this computer is never part of it.
-  const keepText = (p) => { const s = p.whole != null ? p.whole : p.content; return p.stage === "done" && typeof s === "string" && s.length <= FILE_KEEP ? s : undefined; };
+  // A long file is saved part by part. While a further part is on its way, what is kept says "not finished" ("part").
+  const keptStage = (p) => (p.stage === "done" || p.stage === "part" || p.stage === "failed" || p.stage === "denied" ? p.stage : p.first ? "part" : p.stage);
+  const keepText = (p) => { const s = p.whole != null ? p.whole : p.content, st = keptStage(p); return (st === "done" || st === "part") && typeof s === "string" && s.length <= FILE_KEEP ? s : undefined; };
   const kept = (msgs) => msgs.map((m) => (m.who !== "gonka" ? m : {
-    ...m, now: undefined, since: undefined, parts: (m.parts || []).filter(Boolean).map((p) => (p.type === "file" ? { type: "file", name: p.name, verb: p.verb, stage: p.stage, lines: p.lines, folderId: p.folderId, where: p.where, error: p.error, content: keepText(p) } : { type: p.type, text: p.text }))
+    ...m, now: undefined, since: undefined, parts: (m.parts || []).filter(Boolean).map((p) => (p.type === "file" ? { type: "file", name: p.name, verb: p.first || p.verb, stage: keptStage(p), lines: p.lines, folderId: p.folderId, where: p.where, error: p.error, content: keepText(p) } : { type: p.type, text: p.text }))
   }));
   async function persist(chat, msgs) {
     if (!chat) return;
     const files = [];
     msgs.forEach((m) => (m.parts || []).forEach((p) => { if (p && p.type === "file" && p.stage === "done" && p.folderId && !files.some((x) => x.name === p.name && x.folderId === p.folderId)) files.push({ name: p.name, folderId: p.folderId }); }));
-    try { const r = await api("useChatSave", { chat: { id: chat.id, title: chat.title, folderId: chat.folderId || null, msgs: kept(msgs), files } }); if (r && r.updated) chat.updated = r.updated; } catch (_) { /* shown again next time it is saved */ }
+    try { const r = await api("useChatSave", { chat: { id: chat.id, title: chat.title, folderId: chat.folderId || null, model: chat.model || undefined, msgs: kept(msgs), files } }); if (r && r.updated) chat.updated = r.updated; } catch (_) { /* shown again next time it is saved */ }
     await reloadLists();
   }
 
@@ -357,8 +372,12 @@
     let c = R ? R.chat : null;
     if (id && !R) { try { c = await api("useChatLoad", { id }); } catch (e) { toast(t(e.message)); } }
     U.cur = c; U.draft = c ? null : (folderId || null); U.msgs = R ? R.msgs : c ? settle(c.msgs) : []; U.pane = null;
-    if (id) FRESH.delete(id);
-    renderTree(); renderHead(); renderThread(); renderPane(); paintSend();
+    // each chat is answered by its own model; a new chat starts with the one chosen last
+    U.model = modelFor(c) || U.model;
+    const fresh = !!id && FRESH.delete(id);
+    renderTree(); renderHead(); renderThread(); renderPane(); paintSend(); renderBalance();
+    // an answer that came while the person was somewhere else: what it built opens now
+    if (fresh && c) { const last = U.msgs[U.msgs.length - 1]; if (last && last.who === "gonka") openBuilt(last); }
     const b = $("#a-input"); if (b) b.focus();
   }
   // Opening another chat, or a new one, ends nothing: an answer goes on in its own chat.
@@ -446,9 +465,7 @@
       if (f.open) {
         const inside = add(`<div class="a-folder-in"></div>`);
         chats.forEach((c) => chatRow(c, inside));
-        const files = [];
-        chats.forEach((c) => (c.files || []).forEach((x) => { if (x.folderId === f.id && !files.includes(x.name)) files.push(x.name); }));
-        files.slice(0, 12).forEach((name) => { const b = document.createElement("button"); b.className = "a-li-file"; b.innerHTML = `<i></i>${esc(name)}`; b.title = t("Open what Gonka built"); b.onclick = () => openFile(f.id, name); inside.appendChild(b); });
+        // what a chat built is in the chat itself; it is not listed here, so the list stays short
         if (f.there) { const nb = document.createElement("button"); nb.className = "a-li-new"; nb.innerHTML = ICON.plus + esc(t("New chat here")); nb.onclick = () => newChat(f.id); inside.appendChild(nb); }
       }
     });
@@ -472,13 +489,15 @@
     const f = folderNow();
     el.innerHTML = `${f ? `${ICON.folder}<b>${esc(f.name)}</b><i>/</i>` : ""}<span dir="auto">${esc(U.cur ? U.cur.title : t("New chat"))}</span>`;
   }
-  /** A file Gonka built, opened from the list: read from the folder as it is now. */
-  async function openFile(folderId, name) {
-    try {
-      const r = await api("useWsRead", { folderId, file: name });
-      U.pane = { name, text: r.text, cut: !!r.truncated, saved: true, folderId, tab: isPage(name) ? "preview" : "code" };
-      renderPane();
-    } catch (e) { toast(t(e.message)); }
+  /** What an answer built opens beside the talk once, when the answer is over: the last file it finished. */
+  function openBuilt(m) {
+    const p = [...(m.parts || [])].reverse().find((x) => x && x.type === "file" && x.stage === "done" && (inFolderHere(x) || hasText(x)));
+    if (!p) return;
+    const tab = isPage(p.name) ? "preview" : "code", here = () => U.msgs.includes(m);
+    const fromKept = () => { if (!hasText(p) || !here()) return; U.pane = { name: p.name, text: p.whole != null ? p.whole : p.content, saved: false, kept: true, tab, part: p }; renderPane(); };
+    if (!inFolderHere(p)) return fromKept();
+    if (typeof p.whole === "string") { U.pane = { name: p.name, text: p.whole, saved: true, folderId: p.folderId, tab, part: p }; renderPane(); return; }
+    api("useWsRead", { folderId: p.folderId, file: p.name }).then((r) => { if (!here()) return; U.pane = { name: p.name, text: r.text, cut: !!r.truncated, saved: true, folderId: p.folderId, tab, part: p }; renderPane(); }).catch(fromKept);
   }
 
   /* ----- what is left ----- */
@@ -542,14 +561,30 @@
     });
     return out.join("");
   }
-  /** Reasoning models put their thinking inside <think>…</think> in the text. */
+  /**
+   * Reasoning models put their thinking between an opening and a closing "think" mark in the text. Not all of them
+   * send both marks, so each case is read: none of the thinking may end up in the answer. The website has the same.
+   */
+  const T_OPEN = "<think>", T_CLOSE = "</think>";
   function splitThinking(text) {
-    const s = String(text || ""), open = s.indexOf("<think>");
-    if (open < 0) return { thinking: "", answer: s };
-    const close = s.indexOf("</think>", open);
-    if (close < 0) return { thinking: s.slice(open + 7), answer: s.slice(0, open) };
-    return { thinking: s.slice(open + 7, close), answer: (s.slice(0, open) + s.slice(close + 8)).replace(/^\s+/, "") };
+    let s = String(text || "");
+    const thinking = [];
+    for (let n = 0; n < 50; n++) {
+      const open = s.indexOf(T_OPEN), close = s.indexOf(T_CLOSE);
+      // an end mark with no start mark before it: everything before it was thinking
+      if (close >= 0 && (open < 0 || close < open)) { thinking.push(s.slice(0, close)); s = s.slice(close + T_CLOSE.length); continue; }
+      if (open < 0) break;
+      if (close > open) { thinking.push(s.slice(open + T_OPEN.length, close)); s = s.slice(0, open) + s.slice(close + T_CLOSE.length); continue; }
+      // a start mark and no end mark. Some models never send the end mark: their thinking ends where three line
+      // breaks follow one another, and the answer begins there. Until then, all of it is thinking.
+      const rest = s.slice(open + T_OPEN.length), gap = rest.search(/\n[ \t]*\n[ \t]*\n/);
+      if (gap < 0) { thinking.push(rest); s = s.slice(0, open); } else { thinking.push(rest.slice(0, gap)); s = s.slice(0, open) + rest.slice(gap); }
+      break;
+    }
+    return { thinking: thinking.map((x) => x.trim()).filter(Boolean).join("\n\n"), answer: s.replace(/^\s+/, "") };
   }
+  /** An answer that was cut off inside a block of code: the block is closed, so what follows it is not shown as code. */
+  const closeFence = (text) => { const s = String(text || ""); return (s.match(/^\s*```/gm) || []).length % 2 ? s.replace(/\s+$/, "") + "\n```" : s; };
   /** Some models spill the shape of their tool calls into ordinary text. */
   const cleanAnswer = (text) => String(text || "")
     .replace(/<\/?(?:invoke|parameter|function_calls|tool_call|tools?)[^>]*>/gi, "")
@@ -597,7 +632,7 @@
     const at = `data-m="${m.id}" data-i="${i}"`, name = esc(p.name || t("a file"));
     const top = (meta, ok) => `<div class="a-file-top"><span class="a-file-ico${ok ? " is-ok" : ""}">${ok ? ICON.ok : ICON.file}</span><div><div class="a-file-name">${name}</div><div class="a-file-meta">${esc(meta)}</div></div>`;
     const ready = t("{n} lines · ready, not saved yet", { n: num(p.lines) });
-    if (p.stage === "writing") return `${top(t("writing · line {n}", { n: num(p.lines || 1) }))}</div><pre class="a-file-tail">${esc(p.tail || "")}</pre>`;
+    if (p.stage === "writing") return `${top(t("writing · line {n}", { n: num(p.lines || 1) }))}</div>${p.tail ? `<pre class="a-file-tail">${esc(p.tail)}</pre>` : ""}`;
     if (p.stage === "folder") return `${top(ready)}</div>
       <div class="a-ask"><h5>${esc(t("Where may Gonka put it?"))}</h5>
         <p>${esc(t("Gonka works only inside the folder you choose."))}</p>
@@ -614,14 +649,17 @@
     }
     if (p.stage === "denied") return `${top(t("not saved"))}</div>`;
     if (p.stage === "failed") return `${top(t("not saved"))}</div><div class="a-file-err">${esc(p.error || "")}</div>`;
-    const go = `<div class="a-file-go"><button data-act="code" ${at}>${esc(isPage(p.name) ? t("Code") : t("Text"))}</button>${isPage(p.name) ? `<button class="primary" data-act="open" ${at}>${esc(t("Open it"))}</button>` : ""}</div>`;
+    // One card for a file, and one place to open it, there once the answer is over: until then more of it may come.
+    const over = m.state === "done", part = p.stage === "part", err = part && p.error ? `<div class="a-file-err">${esc(p.error)}</div>` : "";
+    const go = !over ? "" : `<div class="a-file-go"><button data-act="code" ${at}>${esc(isPage(p.name) ? t("Code") : t("Text"))}</button>${isPage(p.name) ? `<button class="primary" data-act="open" ${at}>${esc(t("Open it"))}</button>` : ""}</div>`;
     // saved in a folder of this computer: it is read from there
     if (inFolderHere(p)) {
-      const did = p.verb === "change" ? t("changed in {folder} · {n} lines") : p.verb === "add" ? t("added to in {folder} · {n} lines") : t("created in {folder} · {n} lines");
-      return `${top(did.replace("{folder}", where).replace("{n}", num(p.lines)), true)}${go}</div>`;
+      const verb = p.first || p.verb;
+      const did = verb === "change" ? t("changed in {folder} · {n} lines") : verb === "add" ? t("added to in {folder} · {n} lines") : t("created in {folder} · {n} lines");
+      return `${top(part ? t("not finished") : did.replace("{folder}", where).replace("{n}", num(p.lines)), over && !part)}${go}</div>${err}`;
     }
     // made somewhere else (the website, another computer): its text came with the chat, or it did not
-    return hasText(p) ? `${top(t("{n} lines · ready", { n: num(p.lines || lineCount(p.content)) }), true)}${go}</div>`
+    return hasText(p) ? `${top(part ? t("not finished") : t("{n} lines · ready", { n: num(p.lines || lineCount(p.content)) }), over && !part)}${go}</div>${err}`
       : `${top(t("{n} lines · saved in a folder on another computer", { n: num(p.lines) }), true)}</div>`;
   }
   function drawPart(m, i) {
@@ -685,18 +723,24 @@
     if (!onScreen() || !U.cur || !busy(U.cur.id)) return;
     const m = RUNS.get(U.cur.id).m, root = $(`#m-${m.id}`); if (!root) return;
     if (ROUTES.has(m.id)) routeWords(m);
-    const c = root.querySelector(".a-state .a-clock"); if (c) c.textContent = clock(secsOf(m));
+    const c = root.querySelector(".a-state .a-clock, .a-state-end .a-clock"); if (c) c.textContent = clock(secsOf(m));
   }, 1000);
 
   function drawState(m) {
     const root = $(`#m-${m.id}`); if (!root) return;
     routeStep(m);
-    const el = root.querySelector(".a-state");
-    if (ROUTES.has(m.id)) el.innerHTML = "";
-    else if (m.state === "done") el.textContent = m.stopped ? t("Stopped") : "";
-    else el.innerHTML = (m.state === "waiting" ? "" : `<span class="a-find"><i></i><i></i><i></i></span>`) + esc(STATE()[m.state] || "") + (m.state !== "waiting" && m.since ? `<i class="a-clock" aria-hidden="true">${clock(secsOf(m))}</i>` : "");
+    const el = root.querySelector(".a-state"), end = root.querySelector(".a-state-end"), partsEl = root.querySelector(".a-parts");
+    const sign = ROUTES.has(m.id) || m.state === "done" ? ""
+      : (m.state === "waiting" ? "" : `<span class="a-find"><i></i><i></i><i></i></span>`) + esc(STATE()[m.state] || "") + (m.state !== "waiting" && m.since ? `<i class="a-clock" aria-hidden="true">${clock(secsOf(m))}</i>` : "");
+    // Once something of the answer is here, the sign that it is still at work stands under the newest of it, where
+    // the eye is; before that it stands beside the name.
+    const low = !!sign && (m.parts || []).length > 0;
+    if (!ROUTES.has(m.id) && m.state === "done") el.textContent = m.stopped ? t("Stopped") : "";
+    else el.innerHTML = low ? "" : sign;
+    end.innerHTML = low ? sign : "";
     // one short line of what it is thinking about, in its own words, while no words of the answer are here yet
     const now = root.querySelector(".a-now"), line = m.state !== "done" && m.now ? m.now : "";
+    if (low) { if (end.nextElementSibling !== now) end.after(now); } else if (partsEl.previousElementSibling !== now) partsEl.before(now);
     if (now.textContent !== line) { now.textContent = line; now.hidden = !line; if (line) { now.classList.remove("is-in"); void now.offsetWidth; now.classList.add("is-in"); } }
     const note = root.querySelector(".a-note");
     note.innerHTML = m.empty ? `<div class="a-out"><b>${esc(m.empty === "taken" ? t("Today's starting amounts are all taken.") : t("Your GNK is used up."))}</b><p>${esc(m.empty === "taken" ? t("Add GNK to go on, or come back tomorrow.") : t("Add GNK to go on."))}</p><button class="primary" data-add>${ICON.plus}${esc(t("Add GNK"))}</button></div>`
@@ -714,7 +758,7 @@
     const el = document.createElement("div");
     if (m.who === "you") { el.className = "a-you"; el.dir = "auto"; el.textContent = m.text; col.appendChild(el); return; }
     el.className = "a-gonka"; el.id = "m-" + m.id;
-    el.innerHTML = `<span class="a-ava">${ICON.gonka}</span><div><div class="a-who"><b>Gonka</b><span class="a-state"></span></div><details class="a-think" hidden></details><div class="a-route-box"></div><p class="a-now" dir="auto" hidden></p><div class="a-parts"></div><div class="a-note"></div><div class="a-receipt" hidden></div></div>`;
+    el.innerHTML = `<span class="a-ava">${ICON.gonka}</span><div><div class="a-who"><b>Gonka</b><span class="a-state"></span></div><details class="a-think" hidden></details><div class="a-route-box"></div><p class="a-now" dir="auto" hidden></p><div class="a-parts"></div><div class="a-state-end"></div><div class="a-note"></div><div class="a-receipt" hidden></div></div>`;
     col.appendChild(el);
     // an answer that is still waiting for its first words shows the globe (again, when its chat is come back to)
     if (WAITS(m.state) && !(m.parts || []).length) routeStart(m);
@@ -738,7 +782,7 @@
         ${U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`}
       </div>`;
       col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!curBusy()) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
-      const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode();
+      const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
       globeOn(col.querySelector(".a-hello-globe"), { n: 100, link: 0.52 });
       renderThread.kicker();
       return;
@@ -771,8 +815,11 @@
         <p><b>${esc(w[mode].name)}.</b> ${esc(w[mode].line)}</p>
         <p class="a-small">${esc(t("Want it another way?"))} <button id="a-code-save">${esc(t("Change it here"))}</button>${esc(t(", or later under “Your code”."))}</p>
       </div>
-      <div class="btn-row"><button class="primary" id="a-code-ok">${esc(t("I wrote it down"))}</button><button id="a-code-more-btn">${esc(t("More about the code"))}</button></div>`;
+      <div class="btn-row"><button class="primary" id="a-code-ok">${esc(t("I wrote it down"))}</button><button id="a-code-more-btn">${esc(t("More about the code"))}</button></div>
+      <p class="a-codecard-have">${esc(t("Already have a code?"))} <button id="a-code-have">${esc(t("Enter it here"))}</button></p>`;
     col.appendChild(el);
+    // a person who came with a code of their own sees where it goes
+    el.querySelector("#a-code-have").onclick = () => openCode("have");
     el.querySelector("#a-code-ok").onclick = () => setCodeSaved(true);
     el.querySelector("#a-code-more-btn").onclick = () => openCode();
     el.querySelector("#a-code-save").onclick = () => openCode("save");
@@ -792,9 +839,12 @@
   const SAYS = `You are an AI assistant answering through Use Gonka, in the GNOT app. Your answers are computed on the Gonka network. Answer in the language the person writes in. Be clear and to the point.
 About where you are, for when the person asks. Gonka is a decentralized AI network: people called hosts run AI models on GPUs they own, or on GPU servers they rent, and are paid for the work in GNK, the network's coin. No single company holds the switch; the rules are voted on by the hosts. GNOT (The Gonka Network Onboarding Tool) is an independent app and website for Gonka: with it people use Gonka, become hosts and follow the network. GNOT is not a coin, not a token and not a network, and there is no GNOT token. Use Gonka is the part of GNOT you are answering in; answers here are paid for in GNK. Say nothing about Gonka, GNK or GNOT beyond this that you are not sure of: say you do not know, and point to the FAQ at gonkanetworkonboardingtool.com/faq.`;
   const FILE_RULES = `Write real, complete files, never a sketch or a placeholder. The person is shown each file and asked before it is saved, so do not ask for permission in words: call write_file.
-Write one file per turn, and write a long file in parts: the first part with append false, then each further part with append true. There is a limit on how long a single reply can be, and a reply that reaches it is cut off in the middle of the file, which saves nothing at all. Several small parts always work; one long one may not.
-The file's text travels inside a JSON string, so every line break in it must be written as \\n and every quote escaped. Getting that wrong is the commonest way a write fails.
-A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet.
+Think briefly before you act. There is a limit on how long a single reply can be, and your thinking counts toward it: a long plan leaves no room for the file. For a large file, plan in a few lines, then start writing.
+Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not.
+To change a file, write the whole file again with append false.
+The file's text travels inside a JSON string, so every line break in it is written as \\n and every quote is escaped, once and never twice.
+A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet. It must look complete where scripts are switched off: never hide its content until a script shows it.
+When the file is finished, say so in a sentence or two. Do not write a file a second time unless the person asks for a change.
 Only use write_file when the person asks for something to keep: a page, a program, a document, a file. Otherwise answer in the chat. Never say a file was saved unless the tool said so.`;
   function systemFor(folder) {
     return folder
@@ -807,7 +857,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     for (const m of msgs) {
       if (m === upTo) break;
       if (m.who === "you") { out.push({ role: "user", content: m.text }); continue; }
-      const said = (m.parts || []).filter(Boolean).map((p) => (p.type === "text" ? p.text : p.type === "file" ? (p.stage === "done" ? `[The file ${p.name} was saved.]` : `[The file ${p.name} was not saved.]`) : "")).filter(Boolean).join("\n\n");
+      const said = (m.parts || []).filter(Boolean).map((p) => (p.type === "text" ? p.text : p.type === "file" ? (p.stage === "done" ? `[The file ${p.name} was saved.]` : p.stage === "part" ? `[The file ${p.name} was started and its first part was saved, but it is not finished.]` : `[The file ${p.name} was not saved.]`) : "")).filter(Boolean).join("\n\n");
       if (said) out.push({ role: "assistant", content: said });
     }
     let kept2 = out.slice(-40), size = kept2.reduce((n, x) => n + x.content.length, 0);
@@ -816,6 +866,26 @@ Only use write_file when the person asks for something to keep: a page, a progra
   }
   /** A file waits here until the person answers: "allow", "deny", { folder } or, when the answer is stopped, "stop". */
   const gate = (R, tot) => new Promise((resolve) => { const since = Date.now(); R.gate = { resolve: (v) => { R.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
+  // said to the model once, when all the room of its reply went into thinking and nothing reached the person
+  const NUDGE = "Your last reply ran out of room while you were still thinking, so nothing reached the person. Do not think it all through again. Answer now, briefly. If a file is wanted, start writing it at once with write_file: the first part now (append false), the rest in further parts (append true).";
+  /**
+   * A file has one card in an answer, however many times it is written (a long file comes in parts): written again,
+   * it goes on in its card, which moves to the end.
+   */
+  function cardFor(R, p, name) {
+    const parts = R.m.parts, card = R.cards.get(name);
+    if (card && card !== p) { parts.splice(parts.indexOf(p), 1); const at = parts.indexOf(card); if (at >= 0) parts.splice(at, 1); parts.push(card); p = card; }
+    R.cards.set(name, p); p.name = name;
+    return p;
+  }
+  // What goes back to the model as its own call is always whole JSON: a call that came badly packed or cut off
+  // is told as what was read out of it.
+  const sentArgs = (tc) => {
+    if (typeof tc.sent === "string") return tc.sent;
+    if (tc.how === "clean" && typeof tc.rawArgs === "string") return tc.rawArgs || "{}";
+    const a = tc.args && typeof tc.args === "object" ? tc.args : {};
+    return JSON.stringify(tc.name === "write_file" ? { file: String(a.file || ""), append: !!a.append, text: String(a.content == null ? "" : a.content) } : a);
+  };
 
   async function ask(q) {
     if (curBusy()) return;
@@ -824,10 +894,10 @@ Only use write_file when the person asks for something to keep: a page, a progra
     const you = { id: id + "y", who: "you", text: q }, m = { id, who: "gonka", state: "finding", parts: [], since: Date.now() };
     const msgs = U.msgs;
     msgs.push(you, m);
-    if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q), folderId: U.draft || null }; U.draft = null; }
+    if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q), folderId: U.draft || null, model: U.model || undefined }; U.draft = null; }
     const chat = U.cur;
     // the answer belongs to this chat from here on, whatever is opened meanwhile
-    const R = { run, chat, msgs, m, live: null, gate: null, stopped: false, over: false, gone: false };
+    const R = { run, chat, msgs, m, live: null, gate: null, stopped: false, over: false, gone: false, model: null, cards: new Map(), nudged: false };
     RUNS.set(chat.id, R); BY_RUN.set(run, R); paintSend();
     addMsgEl(you); addMsgEl(m); drawCodeCard(); toBottom(true);
     renderHead();
@@ -840,7 +910,11 @@ Only use write_file when the person asks for something to keep: a page, a progra
         const me = await U.starting;
         if (!U.hasCode) { U.me = me; U.hasCode = true; U.codeSaved = false; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; renderBalance(); renderTree(); }
       }
-      if (!U.model) { if (!U.info) U.info = await api("useInfo"); U.model = (U.info.models[0] || {}).id || null; renderBalance(); }
+      // the model of this chat answers, whichever chat is on screen by now
+      if (!modelFor(chat) && !U.info) U.info = await api("useInfo");
+      R.model = modelFor(chat);
+      if (R.model && chat.model !== R.model) chat.model = R.model;
+      if (looking(chat) && U.model !== R.model) { U.model = R.model; renderBalance(); }
       if (U.me && U.me.balance <= 0) m.empty = U.me.started === 0 && U.me.added === 0 ? "taken" : "used";
       else await answer(R, tot);
     } catch (e) {
@@ -849,7 +923,22 @@ Only use write_file when the person asks for something to keep: a page, a progra
     }
     if (R.stopped) m.stopped = true;
     m.state = "done"; delete m.now;
-    m.parts.forEach((p) => { if (p.type === "file" && (p.stage === "writing" || p.stage === "ask" || p.stage === "folder")) p.stage = "denied"; p.live = false; });
+    m.parts.forEach((p) => {
+      if (p.type === "file") {
+        // a file whose first parts are saved and whose rest never came is in the folder as it is: not finished
+        if (p.stage === "writing" || p.stage === "ask" || p.stage === "folder") p.stage = p.first ? "part" : "denied";
+        if (p.first) { p.verb = p.first; delete p.first; }
+        if ((p.stage === "done" || p.stage === "part") && typeof p.whole === "string") p.lines = lineCount(p.whole);
+        delete p.next; delete p.tail;
+      }
+      p.live = false;
+    });
+    // a try that failed and was made good later in the same answer is not shown
+    const lastGood = m.parts.map((p) => p.type === "file" && p.stage === "done").lastIndexOf(true);
+    m.parts = m.parts.filter((p, i) => !(p.type === "file" && p.stage === "failed" && i < lastGood));
+    // the model said nothing after its file: the answer says that the file is ready
+    const lastPart = m.parts[m.parts.length - 1];
+    if (lastPart && lastPart.type === "file" && lastPart.stage === "done" && !m.error && !m.empty && !R.stopped) m.parts.push({ type: "text", text: t("Done. {file} is ready.", { file: lastPart.name }) });
     if (tot.tin + tot.tout > 0) {
       m.receipt = { model: modelName(tot.model), tokens: tot.tin + tot.tout, ngonka: tot.priced ? tot.ngonka : null, seconds: Math.max(0, Date.now() - began - tot.waited) / 1000 };
       api("useNoteAnswer", { what: q, model: modelName(tot.model), tin: tot.tin, tout: tot.tout, ngonka: tot.priced ? tot.ngonka : null, where: "app" }).catch(() => {});
@@ -857,8 +946,10 @@ Only use write_file when the person asks for something to keep: a page, a progra
     R.over = true; R.live = null; BY_RUN.delete(run);
     // it came while the person was somewhere else: its chat says so in the list
     if (!R.stopped && !R.gone && !looking(chat)) FRESH.add(chat.id);
-    if (U.msgs === msgs) { m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); drawCodeCard(); }
+    if (U.msgs === msgs) { redraw(m); drawCodeCard(); }
     paintSend(); toBottom();
+    // what it built opens beside the talk now, once, when the person is looking at this chat
+    if (!R.stopped && !R.gone && looking(chat)) openBuilt(m);
     // a chat that was deleted meanwhile is not saved back; until it is saved, the copy in memory is the chat
     if (!R.gone) await persist(chat, msgs);
     if (RUNS.get(chat.id) === R) RUNS.delete(chat.id);
@@ -885,6 +976,8 @@ Only use write_file when the person asks for something to keep: a page, a progra
           if (ev.reasoning) { mind += ev.reasoning; m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000); }
           const split = splitThinking(raw), shown = cleanAnswer(split.answer);
           if (!shown) {
+            // thinking that came first as words, and then turned out to be thinking, leaves the answer again
+            if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; redraw(m); }
             // no words yet: what it is thinking about is shown in one line, so nobody stares at nothing
             const thought = mind || split.thinking, line = latestThought(thought);
             // a line stays long enough to be read: the thinking arrives many times a second
@@ -901,15 +994,26 @@ Only use write_file when the person asks for something to keep: a page, a progra
         tool: (ev) => {
           if (ev.name !== "write_file") { if (WAITS(m.state)) { m.state = "answering"; drawState(m); } return; }
           let p = files[ev.index];
-          if (!p) { if (text) { text.live = false; queueDraw(m, text); } p = files[ev.index] = { type: "file", name: "", stage: "writing", lines: 0, tail: "" }; m.parts.push(p); }
-          p.name = ev.file || p.name; p.lines = ev.lines; p.tail = ev.tail;
-          if (m.state !== "writing" || m.now) { m.state = "writing"; m.now = ""; drawState(m); }
-          queueDraw(m, p);
+          const name = String(ev.file || "").trim();
+          if (!p) {
+            if (!name && !ev.lines) return;          // nothing to show yet: the name comes first
+            if (text) { text.live = false; queueDraw(m, text); }
+            p = files[ev.index] = { type: "file", name: "", stage: "writing", lines: 0, tail: "" }; m.parts.push(p);
+          }
+          // the same file again (its next part): it goes on in the card it has
+          const moved = name && p.name !== name && R.cards.has(name);
+          if (name && p.name !== name) p = files[ev.index] = cardFor(R, p, name);
+          const was = p.stage;
+          p.stage = "writing"; delete p.error;
+          p.lines = (ev.append && typeof p.whole === "string" ? lineCount(p.whole) - 1 : 0) + ev.lines; p.tail = ev.tail;
+          const turned = m.state !== "writing" || !!m.now;
+          if (turned) { m.state = "writing"; m.now = ""; }
+          if (moved || was !== "writing") redraw(m); else { if (turned) drawState(m); queueDraw(m, p); }
         }
       };
       let r;
       // round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
-      try { r = await api("useTurn", { id: run, model: U.model, messages: convo, folderId: chat.folderId || null, round }); }
+      try { r = await api("useTurn", { id: run, model: R.model, messages: convo, folderId: chat.folderId || null, round }); }
       finally { R.live = null; }
       if (text) text.live = false;
       tot.tin += r.usage.tin; tot.tout += r.usage.tout; tot.model = r.model;
@@ -919,30 +1023,48 @@ Only use write_file when the person asks for something to keep: a page, a progra
 
       const parts = splitThinking(r.content);
       let words = cleanAnswer(parts.answer);
-      const thought = (parts.thinking || r.reasoning || "").trim();
+      const thought = [r.reasoning, parts.thinking].map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
       if (thought) m.thinking = thought.slice(0, 6000);
+      const hitLimit = r.finish === "length" || !!r.hitLimit;
       if (!r.toolCalls.length) {
-        // Some models put the whole reply inside their thinking, leaving nothing to show. Then that IS the answer.
-        if (!words && thought && !m.parts.some((p) => p.type === "text" && p.text)) { words = thought; m.thinking = ""; }
-        if (r.finish === "length" || r.hitLimit) words += (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
+        if (!words && thought && hitLimit) {
+          // All the room of the reply went into thinking, and nothing was said. The thinking is not the answer:
+          // the model is told what happened and asked once more; if it happens again, the person is told.
+          if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; }
+          if (!R.nudged && round + 1 < MAX_STEPS) {
+            R.nudged = true;
+            convo.push({ role: "assistant", content: "(My reply ran out of room while I was still thinking. Nothing reached the person.)" }, { role: "user", content: NUDGE });
+            redraw(m);
+            continue;
+          }
+          m.parts.push({ type: "text", text: t("It thought for so long that no room was left for the answer. Ask again, or ask for a smaller step.") });
+          redraw(m);
+          return;
+        }
+        // Some models put the whole reply inside their thinking, leaving nothing at all to show. Then that IS the answer.
+        if (!words && thought && !m.parts.length) { words = thought; m.thinking = ""; }
+        if (hitLimit) words = closeFence(words) + (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
         if (words) { if (!text) { text = { type: "text", text: "" }; m.parts.push(text); } text.text = words; }
         else if (text) m.parts.splice(m.parts.indexOf(text), 1);
         redraw(m);
         return;
       }
       if (text) { if (words) text.text = words; else m.parts.splice(m.parts.indexOf(text), 1); redraw(m); }
-      convo.push({ role: "assistant", content: r.content || "", tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.rawArgs } })) });
       let stuck = false;
+      const outs = [];
       for (let i = 0; i < r.toolCalls.length; i++) {
         const tc = r.toolCalls[i];
         const print = tc.name + " " + JSON.stringify(tc.args || {});
         seen.set(print, (seen.get(print) || 0) + 1);
         let result;
         if (R.stopped) result = { error: "Stopped by the person." };
-        else if (seen.get(print) > 3) { stuck = true; result = { error: "The same call was made too many times." }; }
+        else if (tc.whole && seen.get(print) > 3) { stuck = true; result = { error: "The same call was made too many times." }; }
         else result = await doCall(R, tc, r, files[i], tot);
-        convo.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result).slice(0, 20000) });
+        outs.push({ tc, result });
       }
+      // the model's own call goes back whole, then what came of each
+      convo.push({ role: "assistant", content: r.content || "", tool_calls: outs.map((o) => ({ id: o.tc.id, type: "function", function: { name: o.tc.name, arguments: sentArgs(o.tc) } })) });
+      outs.forEach((o) => convo.push({ role: "tool", tool_call_id: o.tc.id, content: JSON.stringify(o.result).slice(0, 20000) }));
       if (stuck) { m.parts.push({ type: "text", text: t("It kept trying the same thing over and over, so it was stopped. Try asking in a different way.") }); redraw(m); return; }
     }
   }
@@ -964,40 +1086,66 @@ Only use write_file when the person asks for something to keep: a page, a progra
     }
     let p = live;
     if (!p) { p = { type: "file", name: "", stage: "writing", lines: 0 }; m.parts.push(p); }
-    p.name = String(args.file || p.name || "").trim(); p.content = String(args.content == null ? "" : args.content);
-    p.lines = lineCount(p.content); p.repaired = tc.how === "repaired"; delete p.tail;
-    const fail = (shown, told) => { p.stage = "failed"; p.error = shown; redraw(m); return { error: told }; };
-    // A call that stops in the middle is refused: the rest of the file never arrived.
-    if (!tc.whole) {
-      return r.hitLimit
-        ? fail(t("The answer was cut off part-way through this file, because it reached its length limit. Nothing was saved."), "Your reply was cut off at its length limit before this tool call was complete, so it was not run. Nothing was saved. Write less in one go: put the first part in the file now, then add the rest with another write_file using append: true.")
-        : fail(t("This file arrived in pieces and the rest never came. Nothing was saved."), "This tool call arrived incomplete, so it was not run. Nothing was saved. Send it again. The arguments must be one valid JSON object: every line break inside the file's text written as \\n and every quote escaped. If the file is long, write the first part now and add the rest with another write_file using append: true.");
+    // Whole: read as it came, or repaired. Ended by the model itself with quotes that do not add up: what lies
+    // between the first and the last of them. Cut off on the way (the reply's length limit, or a connection that
+    // broke): what arrived, up to its last whole line, so that the file need not be written all over again.
+    const endedItself = r.finish === "tool_calls" || r.finish === "stop";
+    const badly = !tc.whole && endedItself && typeof args.content === "string" && !!args.content;
+    const cutOff = !tc.whole && !badly;
+    let file = args.file, append = !!args.append, text = String(args.content == null ? "" : args.content);
+    if (cutOff) {
+      const c = tc.cut || {}, all = String(c.text || ""), end = all.lastIndexOf("\n");
+      file = c.file; append = !!c.append; text = end > 0 ? all.slice(0, end + 1) : "";
     }
-    if (!p.name) return fail(t("No file name was given. Nothing was saved."), "No file name was given. Say which file to write, such as notes.md.");
+    let name = String(file || "").trim() || p.name;
+    if (!name && !tc.whole && R.cards.size === 1) name = [...R.cards.keys()][0];   // cut off before its name came: the one file of this answer
+    if (name) p = cardFor(R, p, name);
+    delete p.tail; delete p.error; delete p.next;
+    p.content = text; p.lines = lineCount(text); p.repaired = tc.how === "repaired" || badly;
+    // a file whose first parts are already saved does not turn into "not saved" when a later part fails
+    const fail = (shown, told) => { p.stage = p.first ? "part" : "failed"; p.error = shown; if (tc.how !== "clean" && typeof tc.sent !== "string") tc.sent = "{}"; redraw(m); return { error: told }; };
+    if (cutOff && !(name && text.split("\n").length > 3)) {
+      return r.hitLimit
+        ? fail(t("The answer was cut off part-way through this file, because it reached its length limit. Nothing was saved."), "Your reply was cut off at its length limit before this tool call was complete, so it was not run. Nothing was saved. Write less in one go: put the first part in the file now, then add the rest with another write_file using append true.")
+        : fail(t("This file arrived in pieces and the rest never came. Nothing was saved."), "This tool call arrived incomplete, so it was not run. Nothing was saved. Send it again. The arguments must be one valid JSON object: every line break inside the file's text written as \\n and every quote escaped. If the file is long, write the first part now and add the rest with another write_file using append true.");
+    }
+    if (!name) return fail(t("No file name was given. Nothing was saved."), "No file name was given. Say which file to write, such as notes.md.");
+    const wargs = { file: name, content: text, append };
+    if (tc.how !== "clean") tc.sent = JSON.stringify({ file: name, append, text });
+    const off = () => { delete p.next; p.stage = p.first ? "part" : "denied"; redraw(m); };
     // where may it go?
     const folder = folderById(chat.folderId);
     if (!folder || !folder.there) {
       p.stage = "folder"; m.state = "waiting"; redraw(m); toBottom(true);
       const a = await gate(R, tot);
-      if (!a || !a.folder) { p.stage = "denied"; redraw(m); return { refused: true, reason: "The person did not choose a folder, so nothing was saved." }; }
+      if (!a || !a.folder) { off(); return { refused: true, reason: "The person did not choose a folder, so nothing was saved." }; }
       chat.folderId = a.folder;
     }
     let about;
-    try { about = await api("useWsDescribe", { folderId: chat.folderId, name: "write_file", args }); }
+    try { about = await api("useWsDescribe", { folderId: chat.folderId, name: "write_file", args: wargs }); }
     catch (e) { return fail(t(e.message), e.message); }
-    p.verb = about.replaces ? "change" : about.appends ? "add" : "create"; p.whole = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
+    // p.next is what the file will be if this is allowed; p.whole stays what is saved
+    p.verb = about.replaces ? "change" : about.appends ? "add" : "create"; p.next = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
     p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
     const a = await gate(R, tot);
     if (a !== "allow") {
-      p.stage = "denied"; redraw(m);
+      off();
       if (U.pane && U.pane.part === p) { U.pane = null; renderPane(); }
       return { refused: true, reason: "The person did not allow this file to be saved." };
     }
     try {
-      const res = await api("useWsRun", { folderId: chat.folderId, name: "write_file", args });
-      p.stage = "done"; p.lines = lineCount(p.whole); m.state = "answering"; redraw(m);
-      // what was built opens beside the talk, when the person is looking at this chat
-      if (looking(chat)) { U.pane = { name: p.name, text: p.whole, saved: true, folderId: chat.folderId, tab: isPage(p.name) ? "preview" : "code", part: p }; renderPane(); }
+      const res = await api("useWsRun", { folderId: chat.folderId, name: "write_file", args: wargs });
+      p.whole = p.next; delete p.next; if (!p.first) p.first = p.verb;
+      p.lines = lineCount(p.whole); m.state = "answering";
+      // "See what it will write" showed it before it was saved; saved, it opens once, when the answer is over
+      if (U.pane && U.pane.part === p && !U.pane.saved) { U.pane = null; renderPane(); }
+      if (cutOff) {
+        // the rest is still to come: the card goes on as "writing", and the model is told where to go on
+        p.stage = "writing"; redraw(m);
+        if (!R.gone) persist(chat, msgs);
+        return { error: "Your reply was cut off before this write_file call was complete. What arrived was kept and saved: " + name + " now has " + (lineCount(p.whole) - 1) + " lines, and its last line is " + JSON.stringify(text.replace(/\s+$/, "").split("\n").pop().slice(0, 200)) + ". Go on from the very next line with write_file and append true. Do not repeat anything that is already in the file, and write a shorter part this time." };
+      }
+      p.stage = "done"; redraw(m);
       if (!R.gone) persist(chat, msgs);
       return { ...res, folder: (folderById(chat.folderId) || {}).name };
     } catch (e) { return fail(t(e.message), e.message); }
@@ -1036,7 +1184,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     if (!b) return;
     const m = U.msgs.find((x) => x.id === b.dataset.m); if (!m) return;
     const p = m.parts[Number(b.dataset.i)], act = b.dataset.act; if (!p) return;
-    if (act === "see") { U.pane = { name: p.name, text: p.whole != null ? p.whole : p.content, saved: false, tab: "code", part: p }; renderPane(); return; }
+    if (act === "see") { U.pane = { name: p.name, text: p.next != null ? p.next : p.whole != null ? p.whole : p.content, saved: false, tab: "code", part: p }; renderPane(); return; }
     if (act === "open" || act === "code") {
       if (U.pane && U.pane.part === p) { U.pane.tab = act === "open" ? "preview" : "code"; renderPane(); return; }
       const tab = act === "open" && isPage(p.name) ? "preview" : "code";
@@ -1112,9 +1260,6 @@ Only use write_file when the person asks for something to keep: a page, a progra
       body = `<p class="a-lead">${esc(say)}</p>`;
     } else {
       const models = ((U.info && U.info.models) || []).map((m) => Object.assign({}, m, (u.byModel || []).find((x) => x.id === m.id) || { n: 0, tokens: 0, ngonka: 0 }));
-      // one time line for all models: from the day the first of them came to Gonka until today
-      const sinceAll = models.map((m) => m.since).filter(Boolean);
-      const from = sinceAll.length ? Math.min.apply(null, sinceAll) : 0, to = Date.now(), at = (ms) => Math.max(0, Math.min(100, ((ms - from) / Math.max(1, to - from)) * 100));
       const adds = u.adds || [];
       body = `
       <div class="a-tiles">
@@ -1129,8 +1274,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
           <summary><b>${esc(m.name)}</b><span>${esc(m.n ? answersWord(m.n) : t("Not used yet"))}</span><i>${ICON.chev}</i></summary>
           <div class="a-model-in">
             <div class="a-model-nums"><div><span>${esc(t("Answers"))}</span><b>${num(m.n)}</b></div><div><span>${esc(t("Tokens"))}</span><b>${num(m.tokens)}</b></div><div><span>GNK</span><b>${gnk(m.ngonka)}</b></div></div>
-            ${m.since > 0 ? `<div class="a-line" role="img" aria-label="${esc(t("On Gonka since {date}", { date: dayUtc(m.since) }))}"><i style="left:${at(m.since)}%;right:0%"></i></div>
-            <div class="a-line-say"><span>${esc(t("On Gonka since {date}", { date: dayUtc(m.since) }))}${m.sinceEpoch ? " · " + esc(t("epoch {n}", { n: m.sinceEpoch })) : ""}</span><span>${esc(t("today"))}</span></div>` : ""}
+            ${m.since > 0 ? `<div class="a-line-say">${esc(t("On Gonka since {date}", { date: dayUtc(m.since) }))}${m.sinceEpoch ? " · " + esc(t("epoch {n}", { n: m.sinceEpoch })) : ""}</div>` : ""}
           </div>
         </details>`).join("")}</div>` : ""}
       <h4>${esc(t("GNK that came in"))}</h4>
@@ -1177,7 +1321,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     [t("Keep it private."), mode === "device" ? t("Whoever has your code can use your GNK.") : t("Whoever has your code can use your GNK and read your chats.")]
   ];
   // SAVE_ASK: the change that is being explained. SAVE_SAID / CODE_SAID: { text, no } said after something was done.
-  let SAVE_ASK = null, SAVE_SAID = null, CODE_SAID = null, CODE_MORE = false, FILE_NEED = false, SHEET_BUSY = false;
+  let SAVE_ASK = null, SAVE_SAID = null, CODE_SAID = null, FILE_NEED = false, SHEET_BUSY = false;
   const saidHtml = (s) => (s ? `<div class="a-code-said${s.no ? " is-no" : ""}">${esc(s.text)}</div>` : "");
   function saveSection() {
     const w = saveWords(), mode = U.chatsMode;
@@ -1218,7 +1362,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
         <ul class="a-code-facts">${codeFacts(U.chatsMode).map((x) => `<li><b>${esc(x[0])}</b> ${esc(x[1])}</li>`).join("")}</ul>
         <label class="a-code-tick${U.codeSaved ? " is-on" : ""}"><input type="checkbox" id="a-tick"${U.codeSaved ? " checked" : ""}><span>${esc(t("I wrote my code down, on paper or somewhere safe."))}</span></label>
         ${saveSection()}
-        <details class="a-more-d" id="a-code-more"${CODE_MORE ? " open" : ""}><summary>${esc(t("I already have another code"))}</summary>${typeCode(true)}</details>`
+        <section class="a-have" id="a-have"><h4>${esc(t("I already have another code"))}</h4>${typeCode(true)}</section>`
       : `
         <p class="a-lead">${esc(t("No sign-up. With your first question you get a code of your own. That code is your account: your GNK is under it, and your chats go with it."))}</p>
         <h4>${esc(t("Already have a code?"))}</h4>
@@ -1231,7 +1375,6 @@ Only use write_file when the person asks for something to keep: a page, a progra
     copyButtons(sheet);
     const box = sheet.firstElementChild;
     const tick = $("#a-tick"); if (tick) tick.onchange = () => setCodeSaved(tick.checked);
-    const more = $("#a-code-more"); if (more) more.ontoggle = () => { CODE_MORE = more.open; };
 
     // the way of saving: a press on the other way explains the change; only the button under it makes it
     const w = saveWords(), mode = U.chatsMode;
@@ -1289,7 +1432,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
           CODE_SAID = { text: me.same ? t("This is the code already in use here.")
             : U.chatsMode !== "device" ? t("Done. This code is now in use here: {n} GNK is under it, and its chats are here.", { n: gnk(me.balance) })
             : t("Done. This code is now in use here: {n} GNK is under it.", { n: gnk(me.balance) }) };
-          CODE_MORE = false; SAVE_ASK = null; SAVE_SAID = null;
+          SAVE_ASK = null; SAVE_SAID = null;
           await afterChange();
           renderBalance(); renderTree(); renderThread();
           SHEET_BUSY = false;
@@ -1299,8 +1442,10 @@ Only use write_file when the person asks for something to keep: a page, a progra
       $("#a-code-go").onclick = go;
       input.onkeydown = (e) => { if (e.key === "Enter") go(); };
     }
-    const part = $("#a-save");
+    const part = $("#a-save"), have = $("#a-have");
     if (at === "save" && part) { part.scrollIntoView({ block: "center" }); part.classList.add("is-shown"); }
+    // "Already have a code? Enter it here": the place to type it is brought into view, ready to be typed in
+    else if (at === "have" && input) { (have || input).scrollIntoView({ block: "center" }); if (have) have.classList.add("is-shown"); input.focus({ preventScroll: true }); }
     else if (box && keep) box.scrollTop = keep;
   }
 
