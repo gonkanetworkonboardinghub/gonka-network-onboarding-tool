@@ -68,6 +68,14 @@ function newestCuda(images) {
   return best;
 }
 
+// Spheron's catalog writes a region "Warsaw Poland 1", "JP East 1", "Finland 2" (seen on its site 2026-12-18); its
+// list gives "ad83ad6b:warsaw-poland-1", "jp-east-1", "Finland 2". It also names the company behind each offer.
+const placeName = (s) => String(s || "").replace(/^[0-9a-f]{6,}:/i, "").split(/[-\s]+/).filter(Boolean)
+  .map((w) => (/^[a-z]{1,2}$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+const BY = { "data-crunch": "Verda", "massed-compute": "Massed Compute" };
+const byName = (id) => BY[id] || String(id || "").split("-").filter(Boolean)
+  .map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+
 /** Spheron's dedicated offers, in the shared shape. */
 async function spheron() {
   const j = await getJson("https://app.spheron.ai/api/gpu-offers?page=1&limit=200&computeType=gpu");
@@ -89,6 +97,9 @@ async function spheron() {
         cpus: Number(o.vcpus) || 0,
         // Some regions carry an internal prefix: "ce32df2f:tokyo-japan-5".
         region: String((o.clusters || [])[0] || "").replace(/^[0-9a-f]{6,}:/i, ""),
+        // The same place and the company behind the offer, written as Spheron's own catalog writes them.
+        place: placeName((o.clusters || [])[0]),
+        by: byName(o.provider),
         pricePerHour: Number(o.price) || 0,
         // The newest CUDA among the images on offer ("Ubuntu 24.04 LTS (CUDA 13.0)",
         // "Ubuntu Server 22.04 LTS R570 CUDA 12.8"), or null when none comes with it.
@@ -99,7 +110,7 @@ async function spheron() {
   return out.filter((o) => o.gpus > 0 && o.pricePerHour > 0);
 }
 
-const PROVIDERS = [{ id: "spheron", name: "Spheron", site: "https://www.spheron.network/", read: spheron }];
+const PROVIDERS = [{ id: "spheron", name: "Spheron", site: "https://www.spheron.network/", catalog: "https://app.spheron.ai/", read: spheron }];
 
 /** What an offer lacks for a node: "memory", "disk" and/or "driver". */
 function shortOf(o) {
@@ -184,6 +195,40 @@ function compare(earnings, offers) {
 }
 
 /**
+ * What a server costs: one row for each configuration a Gonka node can run. That is a kind of GPU with 1, 2, 4 or
+ * 8 of them, where that many is a whole number of copies of a setup Gonka publishes for the kind (earnings.setups),
+ * and each setup's own size. A row holds the cheapest dedicated offer with everything a node needs, with what the
+ * provider's own catalog shows for it, so that exact server can be found there; or no price, and how many
+ * dedicated offers of that size are listed at all. Nothing here says what a server would earn: how much weight
+ * a server makes is only known once the network has measured it.
+ */
+const SERVER_SIZES = [1, 2, 4, 8];
+const SERVER_ORDER = ["A100", "H100", "H200", "B200", "B300"];
+function servers(earnings, offers) {
+  const setups = (earnings && earnings.setups) || [...((earnings && earnings.configs) || []), ...((earnings && earnings.noHosts) || [])]
+    .filter((c) => c.deployable !== false && !(c.copies > 1));
+  const sizes = new Map();
+  const want = (gpu, n) => { if (!sizes.has(gpu)) sizes.set(gpu, new Set()); sizes.get(gpu).add(n); };
+  for (const s of setups) {
+    if (!s.gpuClass || !(s.gpuCount > 0)) continue;
+    want(s.gpuClass, s.gpuCount);
+    for (const n of SERVER_SIZES) if (n % s.gpuCount === 0) want(s.gpuClass, n);
+  }
+  const rows = [];
+  for (const [gpu, counts] of sizes) for (const n of counts) {
+    const here = offers.filter((o) => o.gpu === gpu && o.gpus === n).map((o) => ({ ...o, short: shortOf(o) }))
+      .sort((a, b) => a.pricePerHour - b.pricePerHour);
+    const o = here.find((x) => !x.short.length) || null;
+    rows.push(o
+      ? { gpu, n, dedicated: here.length, price: o.pricePerHour, card: o.gpuName, by: o.by || "", region: o.place || o.region || "",
+          gpuGB: o.gpuGB, cpus: o.cpus, ramGB: o.ramGB, diskGB: o.diskGB, cuda: o.cuda }
+      : { gpu, n, dedicated: here.length, price: null });
+  }
+  const at = (g) => (SERVER_ORDER.indexOf(g) < 0 ? SERVER_ORDER.length : SERVER_ORDER.indexOf(g));
+  return rows.sort((a, b) => at(a.gpu) - at(b.gpu) || a.gpu.localeCompare(b.gpu) || a.n - b.n);
+}
+
+/**
  * The rigs the network runs and pays for that have no ready-made configuration
  * (marked † in the table): possible on Gonka, so they are compared too, each
  * with its own row, after the rigs GNOT can set up.
@@ -241,9 +286,10 @@ async function estimate(earnings, { force = false } = {}) {
     const at = new Date().toISOString();
     try {
       const list = await readFull(p);
-      providers.push({ id: p.id, name: p.name, site: p.site, at, offers: list.length, error: null, rows: compare(earnings, list), ownRows: compareOwn(earnings, list) });
+      providers.push({ id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: list.length, error: null,
+        servers: servers(earnings, list), rows: compare(earnings, list), ownRows: compareOwn(earnings, list) });
     } catch (e) {
-      providers.push({ id: p.id, name: p.name, site: p.site, at, offers: 0, error: e.message, rows: [], ownRows: [] });
+      providers.push({ id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: 0, error: e.message, servers: [], rows: [], ownRows: [] });
     }
   }
   const data = { asOf: new Date().toISOString(), providers };
@@ -251,7 +297,7 @@ async function estimate(earnings, { force = false } = {}) {
   return data;
 }
 
-module.exports = { estimate, compare, compareOwn, spheron, shortOf };
+module.exports = { estimate, compare, compareOwn, servers, spheron, shortOf };
 // The pieces the website's own function is built from,
 // so the website compares with exactly this code.
-module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, spheron, PROVIDERS, shortOf, compare, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };
+module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, placeName, byName, spheron, PROVIDERS, shortOf, compare, servers, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };

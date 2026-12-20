@@ -29,11 +29,12 @@
  * (GNOT_NETWORK_FILE, or the published one). It only reads public data.
  *
  * WHAT IS MEASURED AND WHAT IS AN ESTIMATE. Made, lost, cut and fees are the
- * chain's records. A move's gain is an estimate: it trusts what a host reports
- * about its own hardware and assumes the other hosts stay as they are. A gain
- * is the host's share of the network with the extra work, minus its share now,
- * times the GNK minted per epoch. Moving GPUs to another model is given per
- * GPU and never as a total, because a model's rate falls as machines join it.
+ * chain's records. A move's gain is an estimate: it compares a node's machines
+ * with each other, as the node itself describes them, and assumes the other
+ * hosts stay as they are. A gain is the host's share of the network with the
+ * extra work, minus its share now, times the GNK minted per epoch. Nothing
+ * compares one host's machines with another's: what hosts report about their
+ * GPUs is not checked by the network.
  */
 const fs = require("fs");
 const path = require("path");
@@ -345,47 +346,10 @@ async function build({ storePath, epochsFile, networkFile, note, readMachinesToo
   const eff = (x) => x.w * (Number(rates[x.model]) || 0);       // what the work counts for after the model's rate
   const trusted = (a) => !(net.hosts[a] && net.hosts[a].underReported);
   const clean = (x) => x.counted && x.w > 0 && x.gpus > 0 && !x.mixed && x.kind;
-  const hostGroup = new Map();                   // per host, per (GPU kind, model): its machines
-  for (const x of machines) if (clean(x)) {
-    const key = `${x.host}|${x.kind}|${x.model}`;
-    if (!hostGroup.has(key)) hostGroup.set(key, []);
-    hostGroup.get(key).push(x);
-  }
-  const peer = {};                               // per (GPU kind, model): each host's middle machine per GPU, hosts whose hardware adds up
-  for (const [key, ms] of hostGroup) {
-    const [host, kind, model] = key.split("|");
-    if (!trusted(host)) continue;
-    (peer[`${kind}|${model}`] = peer[`${kind}|${model}`] || []).push({ host, per: med(ms.map((x) => x.w / x.gpus)), n: ms.length,
-      v: most(ms.map((x) => x.version).filter(Boolean)) || "", each: most(ms.map((x) => x.gpus)) });
-  }
-
-  // Software versions: what machines of one GPU kind on one model prove per GPU on each version, across hosts
-  // whose hardware adds up. This is the evidence behind "try this software": how many machines, at how many hosts.
+  // Nothing here compares a host's machines with another host's. How many GPUs a machine has, and of what kind, is
+  // what its host reports, and the network does not check it: so no "other hosts' same GPUs prove more", no "this
+  // software proves more per GPU", no "move GPUs to another model". What is left compares a node with itself.
   const soft2 = await publishedSoftware();
-  // true: Gonka publishes a version by exactly this name; "family": only longer names that start with it (3.0.14 → 3.0.14-post2);
-  // false: nothing like it, so a build of the host's own; null: the list could not be read.
-  const isPublished = (v) => (!soft2 ? null : soft2.tags.has(v) ? true : [...soft2.tags].some((x) => x.startsWith(v + "-")) ? "family" : false);
-  // WHAT CAN BE TRUSTED HERE. The network checks the work a machine proves. How many GPUs the machine has, and of
-  // what kind, is what its host reports, and a host can report it wrong: a machine with more GPUs than it reports
-  // looks as if each GPU did wonders. Hosts whose figures are far off are left out (network-snapshot.js marks them),
-  // but a smaller misreport passes that test. So nothing here rests on one host's word: a version's figure is what
-  // at least two separate hosts both reach (the lower of their middle machines), and so is the figure a host's
-  // machines are compared with.
-  const byVersion = {};
-  for (const x of machines) if (clean(x) && x.version && trusted(x.host)) {
-    const g = `${x.kind}|${short(x.model)}`;
-    byVersion[g] = byVersion[g] || {};
-    const v = (byVersion[g][x.version] = byVersion[g][x.version] || { per: [], byHost: new Map() });
-    v.per.push(x.w / x.gpus);
-    if (!v.byHost.has(x.host)) v.byHost.set(x.host, []);
-    v.byHost.get(x.host).push(x.w / x.gpus);
-  }
-  const versionRows = (g) => Object.entries(byVersion[g] || {}).map(([version, v]) => ({
-    version, machines: v.per.length, hosts: v.byHost.size, perGpu: Math.round(med(v.per)),
-    // what every host on this version reaches with its middle machine; null when only one host runs it
-    low: v.byHost.size >= 2 ? Math.round(Math.min(...[...v.byHost.values()].map(med))) : null,
-    published: isPublished(version)
-  })).sort((x, y) => y.perGpu - x.perGpu);
 
   const hosts = {};
   for (const p of ps) {
@@ -421,10 +385,10 @@ async function build({ storePath, epochsFile, networkFile, note, readMachinesToo
     const down = mine.filter((x) => !WORKING.test(x.status));
     if (down.length) {
       const idle = down.filter((x) => !(x.counted && x.w > 0)), proved = down.length - idle.length;
-      const gp = down.reduce((s, x) => s + x.gpus, 0), gpIdle = idle.reduce((s, x) => s + x.gpus, 0);
+      const gpIdle = idle.reduce((s, x) => s + x.gpus, 0);
       const ok = mine.filter((x) => x.counted && x.w > 0 && x.gpus > 0);
       const perGpuEff = ok.length ? med(ok.map((x) => eff(x) / x.gpus)) : 0;
-      moves.push({ kind: "down", gnkDay: !idle.length ? 0 : trusted(a) ? gnkOf(perGpuEff * gpIdle) : null, n: down.length, of: mine.length, gpus: gp, proved,
+      moves.push({ kind: "down", gnkDay: !idle.length ? 0 : trusted(a) ? gnkOf(perGpuEff * gpIdle) : null, n: down.length, of: mine.length, proved,
         list: down.slice(0, 8).map((x) => ({ id: x.id, status: x.status })) });
     }
 
@@ -446,7 +410,7 @@ async function build({ storePath, epochsFile, networkFile, note, readMachinesToo
       if (!behind.length) continue;
       const lost = ms.reduce((s, x) => s + Math.max(0, best - x.w), 0) * (Number(rates[model]) || 0);
       unevenKeys.add(`${kind}|${model}`);
-      moves.push({ kind: "uneven", key: `uneven|${n}|${kind}|${short(model)}`, gnkDay: gnkOf(lost), machines: ms.length, behind: behind.length, each: Number(n), gpu: kind, model: short(model),
+      moves.push({ kind: "uneven", key: `uneven|${n}|${kind}|${short(model)}`, gnkDay: gnkOf(lost), machines: ms.length, behind: behind.length, model: short(model),
         best: Math.round(best), lowest: Math.round(ws[ws.length - 1]),
         // which ones, and whether they run other software than its best ones do
         list: behind.slice().sort((x, y) => x.w - y.w).slice(0, 8).map((x) => ({ id: x.id, w: Math.round(x.w), v: x.version || "" })),
@@ -454,58 +418,16 @@ async function build({ storePath, epochsFile, networkFile, note, readMachinesToo
         vSlow: [...new Set(behind.map((x) => x.version).filter(Boolean))] });
     }
 
-    if (trusted(a)) {
-      for (const [key, ms] of hostGroup) {
-        const [host, kind, model] = key.split("|");
-        if (host !== a) continue;
-        const mid = med(ms.map((x) => x.w / x.gpus));
-        // the same GPUs on the same model at other hosts (not said twice where its own machines of that kind are uneven)
-        const others = (peer[`${kind}|${model}`] || []).filter((o) => o.host !== a && o.n >= 2).sort((x, y) => y.per - x.per);
-        const ahead = others.filter((o) => o.per > mid * 1.1);
-        if (ahead.length && !unevenKeys.has(`${kind}|${model}`)) {
-          // With two or more hosts ahead, the figure is what at least two of them reach (the second best), and each of
-          // its machines is brought up to that. With only one ahead there is no figure: one host's report cannot be
-          // checked against another's.
-          const single = ahead.length < 2, ref = single ? ahead[0] : ahead[1];
-          const gap = single ? 0 : ms.reduce((s, x) => s + Math.max(0, ref.per * x.gpus - x.w), 0) * (Number(rates[model]) || 0);
-          const rows = versionRows(`${kind}|${short(model)}`);
-          moves.push({ kind: "peer", key: `peer|${kind}|${short(model)}`, gnkDay: single ? null : gnkOf(gap), single, ahead: ahead.length,
-            gpu: kind, model: short(model), less: 1 - mid / ref.per, others: others.length,
-            // what can be compared from outside: work per GPU, software version, GPUs in a machine
-            per: Math.round(mid), bestPer: Math.round(ref.per), bestHost: ref.host,
-            v: most(ms.map((x) => x.version).filter(Boolean)) || "", bestV: ref.v || "", each: most(ms.map((x) => x.gpus)), bestEach: ref.each,
-            // The evidence, and the version worth a try: one Gonka publishes, that these machines do not run, on which
-            // at least two separate hosts (3 machines or more between them) each prove 10% more or better.
-            table: rows.slice(0, 6),
-            tryV: rows.filter((r) => r.published === true && r.hosts >= 2 && r.machines >= 3 && !ms.some((x) => x.version === r.version) && r.low > mid * 1.1).sort((x, y) => y.low - x.low)[0] || null });
-        }
-        // the same GPUs on another model, at this epoch's rates: per GPU, only in machines big enough for it
-        const mineEff = mid * (Number(rates[model]) || 0);
-        let alt = null;
-        for (const m2 of counted) {
-          if (m2 === model) continue;
-          const ref = (peer[`${kind}|${m2}`] || []).filter((o) => o.host !== a);
-          if (!ref.length) continue;
-          const e2 = med(ref.map((o) => o.per)) * (Number(rates[m2]) || 0);
-          // the smallest machine of this kind that runs that model anywhere: what one copy of it takes
-          const need = Math.min(...machines.filter((x) => x.kind === kind && x.model === m2 && clean(x)).map((x) => x.gpus));
-          if (!alt || e2 > alt.e2) alt = { m2, e2, n: ref.length, need };
-        }
-        if (alt && alt.e2 > mineEff * 1.15) {
-          const fits = ms.filter((x) => x.gpus >= alt.need).reduce((s, x) => s + x.gpus, 0);
-          if (fits > 0) moves.push({ kind: "model", key: `model|${kind}|${short(model)}`, gnkDay: null, perGpuDay: gnkOf(alt.e2 - mineEff), fits, times: alt.e2 / mineEff,
-            gpu: kind, from: short(model), to: short(alt.m2), hosts: alt.n, need: alt.need });
-        }
-      }
-    }
     // The order of the list. A move with no figure (machines down at a host whose reported hardware does not add
     // up) is placed by the share of its machines that are down; that placing figure is never shown.
     for (const m of moves) m.size = m.kind === "down" ? Math.max(m.gnkDay || 0, (mine.length ? (m.gnkDay == null ? m.n : m.proved) / mine.length : 0) * fullDay)
-      : m.gnkDay != null ? m.gnkDay : (m.perGpuDay || 0) * Math.min(m.fits || 0, 8);
-    const machineDay = moves.filter((m) => ["down", "uneven", "peer"].includes(m.kind) && m.gnkDay != null).reduce((s, m) => s + m.gnkDay, 0);
+      : m.gnkDay || 0;
+    const machineDay = moves.filter((m) => ["down", "uneven"].includes(m.kind) && m.gnkDay != null).reduce((s, m) => s + m.gnkDay, 0);
     const sum = C.summarize(days.get(a) || [], window, machineDay);
     hosts[a] = {
       share, fullDay, weight: W,
+      // its size in H100 equivalents: its measured weight over one fixed yardstick (knowledge h100Weight), as on the network page
+      h100: k.h100Weight > 0 ? W / k.h100Weight : null,
       // its usual share of the network over those epochs (it can differ a lot from today's)
       avgShare: sum.epochs ? sum.worth / (sum.epochs * netSum.minted / window.length) : null,
       machines: mine.length, machinesDown: down.length, gpus: nh.gpus || 0, kinds: nh.kinds || {}, models: (p.models || []).map(short),
@@ -524,7 +446,7 @@ async function build({ storePath, epochsFile, networkFile, note, readMachinesToo
   // hosts that took part in the window but are not in this epoch: only what the records say they lost
   const gone = [...days.entries()].filter(([a]) => !hosts[a]).map(([a, ds]) => { const s = C.summarize(ds, window); return { address: a, epochs: s.epochs, made: s.made, lost: s.lost, times: s.zero.length }; });
 
-  const versions = Object.keys(byVersion).map((g) => ({ gpu: g.split("|")[0], model: g.split("|")[1], rows: versionRows(g) })).filter((g) => g.rows.length > 1);
+  const versions = [];      // (work per GPU by software version, across hosts, is no longer worked out: it rested on the GPUs hosts report)
 
   const lostAll = Object.values(netSum.lost).reduce((s, v) => s + v.gnk, 0);
   const hit = new Set([...days.entries()].filter(([, ds]) => ds.some((x) => x.cause)).map(([a]) => a));

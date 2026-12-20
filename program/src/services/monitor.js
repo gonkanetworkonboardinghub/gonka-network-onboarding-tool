@@ -20,6 +20,7 @@ const path = require("path");
 const K = require("../knowledge");
 const Checkup = require("./checkup");
 const Others = require("./others");
+const TOKENS_PAST = require("./tokens-past");
 
 const INF = "/chain-api/productscience/inference";
 
@@ -855,7 +856,7 @@ async function overview(seeds, address, { epochs = 30, start = null, own = false
   // Its weight in H100s, and whether it reports far fewer GPUs than that weight
   // takes (scripts/network-snapshot.js): hosts report their own hardware.
   const g = file && file.hosts && file.hosts[address];
-  view.hardware.h100 = g && g.h100 != null ? g.h100 : null;
+  view.hardware.h100 = view.standing.weight > 0 ? view.standing.weight / K.get().h100Weight : null;
   view.hardware.underReported = !!(g && g.underReported);
   if (!view.own) {                                    // somebody else's node: no Checkup & Optimizer, and it is not even read
     view.checkup = null;
@@ -1145,7 +1146,10 @@ function sizeBand(rank, of) {
  * NAME (decided 2026-12-07: the list should show that even the big ones miss, and point at nobody). A row says which
  * part of the hosts it belongs to by size and what it missed; the rows come with the most missed first. Size and
  * amount are of the same epochs: the size is what the host's weight was worth over them. A row carries
- * no address, no share of the network and no pay: nothing that stands beside a host's name anywhere else.
+ * no address and no share of the network. Since 2026-12-15 it does carry what the host was paid over the list's epochs
+ * ("mined": the same figure a node's own Checkup & Optimizer calls Paid), so that what it missed stands in proportion:
+ * 190,000 GNK missed reads differently beside 400,000 mined than beside 4,000,000. `lost` is the part of the missed
+ * that was whole epochs with no pay.
  *   mine:  the asker's own nodes (src/services/proof.js). Only their rows carry an address, so a person finds theirs.
  *   named: the rows as they are worked out, host by host. GNOT's own checks ask for it; no screen does.
  * null when there is no file yet.
@@ -1179,7 +1183,7 @@ async function checkupNetwork(seeds, { mine = [], named = false } = {}) {
   const bySize = new Map([...hosts].sort((a, b) => worthOf(b) - worthOf(a) || b.made - a.made).map((h, i) => [h.address, i]));
   const rows = hosts.map((h) => {
     const worth = worthOf(h);
-    const row = { band: sizeBand(bySize.get(h.address), hosts.length), epochs: h.epochs, zero: h.zero, missed: h.missed, part: worth > 0 ? h.missed / worth : null,
+    const row = { band: sizeBand(bySize.get(h.address), hosts.length), epochs: h.epochs, zero: h.zero, mined: h.made, missed: h.missed, lost: h.lost, part: worth > 0 ? h.missed / worth : null,
       lostPart: worth > 0 ? h.lost / worth : 0, cutPart: worth > 0 ? h.cut / worth : 0 };
     if (own.has(h.address)) row.mine = h.address;
     return row;
@@ -1318,6 +1322,8 @@ async function epochPayout(seeds, e, rows) {
  * paid out, what exists, and how all of it moved over the recent epochs.
  */
 async function networkOverview(seeds, { epochs = 180 } = {}) {
+  // An H100 equivalent is weight over one fixed yardstick: measured, never from what hosts report.
+  const yardstick = K.get().h100Weight;
   const [now, mem, file, kept, cap, use] = await Promise.all([epochNow(seeds), members(seeds), networkFile(), epochArchive(), capacityFile(), usageFile()]);
   const byEpoch = kept || {};
   const totalWeight = mem.hosts.reduce((a, h) => a + h.weight, 0);
@@ -1355,7 +1361,7 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
       kinds: g ? g.kinds : null,
       // It reports far fewer GPUs than its weight takes, and its weight in H100s (scripts/network-snapshot.js).
       underReported: !!(g && g.underReported),
-      h100: g && g.h100 != null ? g.h100 : null,
+      h100: h.weight > 0 ? h.weight / yardstick : null,
       lastReward: last ? last.rewarded : null,
       missedShare: last && lastRecorded ? missedShare(last) : null,
       invalidShare: last && last.validated + last.invalidated > 0 ? invalidShare(last) : null
@@ -1391,6 +1397,8 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     hosts: hosts.map((h) => ({ ...h, excluded: out.has(h.address) })),
     excluded: mem.excluded,
     totalWeight,
+    // The network's compute, said in H100 GPUs: all the weight over the yardstick.
+    h100: totalWeight > 0 ? { weight: totalWeight, per: yardstick, equivalent: Math.round(totalWeight / yardstick) } : null,
     // The GPUs hosts report — not checked by the network — and what is real: the
     // network's weight in H100s, and the hosts whose weight their GPUs cannot make.
     gpus: took ? { total: took.gpus, epoch: took.epoch, kinds: took.kinds, measured: took.measured,
@@ -1407,8 +1415,35 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     usage: ((use && use.epochs) || []).filter((u) => u.e > now.index - epochs).map((u) => ({
       epoch: u.e, ...epochWhen(u.e, now),
       weight: u.w > 0 ? u.w : null
-    }))
+    })),
+    // Tokens, epoch by epoch, from the first epoch they were counted in (oldest
+    // first; null = an epoch nobody read while the network still kept it).
+    tokens: tokensLine(use, now.index).map((x) => ({ ...x, ...epochWhen(x.epoch, now) }))
   };
+}
+
+/**
+ * The tokens the network processed in each finished epoch. usage.json carries
+ * the whole line once scripts/usage-snapshot.js writes it (`tok`); until then it
+ * is put together here the same way: the past as it was read once
+ * (tokens-past.js), then each epoch's "paid" divided by the price of one token.
+ */
+function tokensLine(use, current) {
+  const { from, unit } = TOKENS_PAST;
+  let v = use && use.tok && Array.isArray(use.tok.v) && use.tok.from === from && use.tok.v.length >= TOKENS_PAST.v.length ? use.tok.v : null;
+  if (!v) {
+    v = TOKENS_PAST.v.slice();
+    const price = K.get().devshardTokenPrice;
+    const paid = {};
+    for (const u of (use && use.epochs) || []) if (u.paid != null) paid[u.e] = u;
+    for (let e = from + v.length; e < current; e++) {
+      const u = paid[e];
+      if (u) v.push(Math.round(u.paid / (u.tp || price) / unit));
+      else if (e < current - 2) v.push(null);      // the network no longer keeps it
+      else break;                                  // not settled yet, or not read yet
+    }
+  }
+  return v.map((x, i) => ({ epoch: from + i, tokens: x == null ? null : x * unit })).filter((x) => x.epoch < current);
 }
 
 /** Who is on the network right now — to pick a node from, and to compare with. */

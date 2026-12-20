@@ -139,8 +139,8 @@ function todo(host, now) {
   return list.sort((a, b) => (b.size || 0) - (a.size || 0));
 }
 
-/** What today's fixes would add per epoch: everything with a figure of its own (a model move is per GPU, so it is left out). */
-const couldAdd = (host) => (host.moves || []).filter((m) => m.kind !== "model" && m.gnkDay != null).reduce((s, m) => s + m.gnkDay, 0);
+/** What today's fixes would add per epoch: everything with a figure of its own. (Kinds kept from before that rested on reported GPUs are left out.) */
+const couldAdd = (host) => (host.moves || []).filter((m) => m.kind !== "model" && m.kind !== "peer" && m.gnkDay != null).reduce((s, m) => s + m.gnkDay, 0);
 
 /*
  * MEASURED AGAIN, machine by machine (read in Gonka's own code and on the live

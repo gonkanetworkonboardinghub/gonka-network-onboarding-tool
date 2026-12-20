@@ -820,7 +820,7 @@ function checkupText(address, d) {
     L.push(g ? `This node took part in ${g.epochs} of the last ${c.window.epochs} epochs and is not in the current one. It made ${gnk(g.made)}.` : "The Checkup & Optimizer covers the hosts in the current epoch. This node is not among them.");
     return L.join("\n");
   }
-  L.push(`This node: ${Words.num(h.machines || 0)} machines listed now (${Words.num(h.gpus || 0)} GPUs reported), ${pct(h.share || 0, 1)} of the network's weight this epoch, running ${(h.models || []).join(", ") || "no model"}.`);
+  L.push(`This node: ${Words.num(h.machines || 0)} machines listed now${h.h100 > 0 ? ` (${Words.num(h.h100, h.h100 < 10 ? 1 : 0)} H100 equivalents, from its measured weight)` : ""}, ${pct(h.share || 0, 1)} of the network's weight this epoch, running ${(h.models || []).join(", ") || "no model"}.`);
   L.push(`Not counted yet: ${c.window.to + 1 < c.epoch ? `epoch ${c.window.to + 1} (its pay is still being settled) and ` : ""}epoch ${c.epoch}, which is running now.`, "");
   // As on the page (renderer/checkup.js): what it was paid and what it missed, each with its share of what its
   // weight was worth; what is happening now; this epoch's re-checks; what to do (its figures add up to "Missed,
@@ -835,6 +835,7 @@ function checkupText(address, d) {
     L.push(name(p.key) + (none ? "nothing".padStart(wide) : fig(p.gnk) + (hero.whole > 0 ? `   ${String(p.share).padStart(5)} of what its weight was worth` : "")) + `   (${p.sub})`);
   }
   if (hero.whole > 0) L.push(name("Its weight was worth") + fig(hero.whole) + "   (paid, plus everything it missed)");
+  if (h.h100 > 0) L.push(name("H100 equivalents") + Words.num(h.h100, h.h100 < 10 ? 1 : 0) + "   (its measured weight this epoch, said in H100 GPUs; not a count of GPUs)");
   L.push(name("Place") + (pl ? `${pl.place} of ${pl.of} hosts, the least missed first` : "it took part in too few epochs to compare"));
   if (hero.trend) L.push(name("Last 7 epochs") + `${pct(hero.trend.now, 0)} of its worth paid · the 7 before: ${pct(hero.trend.before, 0)}`);
   L.push("");
@@ -890,7 +891,7 @@ function checkupText(address, d) {
     if (mw.renamed && mw.note) L.push(mw.note, "");
     const look = mw.rows.filter((x) => !x.fine), fine = mw.rows.filter((x) => x.fine);
     const list = (rows, max) => {
-      table({ cols: [{ t: "Machine" }, { t: "What" }, { t: "Last time" }], rows: rows.slice(0, max).map((x) => [x.id, x.say || "-", x.last || "-"]) });
+      table({ cols: [{ t: "Machine" }, { t: "What" }, { t: "Last time" }], rows: rows.slice(0, max).map((x) => [x.id + (x.eq ? " (" + x.eq + ")" : ""), x.say || "-", x.last || "-"]) });
       if (rows.length > max) L.push(`     and ${rows.length - max} more`);
     };
     if (look.length) list(look, 40);
@@ -917,7 +918,7 @@ function checkupText(address, d) {
     }
     for (const y of [mw.rest, mw.renamed ? "" : mw.note]) if (y) L.push("", y);
   } else if (mw) L.push(mw.calm);
-  if (h.underReported) L.push("", "Its reported hardware does not add up to the work it does, so nothing here compares it per GPU with other hosts.");
+  if (h.underReported && h.machinesDown > 0) L.push("", "What this node reports about its machines does not add up to the work it does, so a machine that is down gets no figure here.");
   L.push("");
 
   // the reminders: what this folder tells without being asked, and how to switch each on
