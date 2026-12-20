@@ -77,7 +77,10 @@ function valueStart(text, key) {
 function readFileAndContent(text) {
   const out = {};
   const fileAt = valueStart(text, "file");
-  const contentAt = valueStart(text, "content");
+  // the file's text is called "text" ("content" before): whichever key comes first is the real one, the other
+  // is a word inside the file
+  const tAt = valueStart(text, "text"), cAt = valueStart(text, "content");
+  const contentAt = tAt < 0 ? cAt : cAt < 0 ? tAt : Math.min(tAt, cAt);
   if (contentAt < 0) return null;
 
   // the name: an ordinary short string, so the plain reading is enough
@@ -126,7 +129,35 @@ function readShort(text) {
   return Object.keys(out).length ? out : null;
 }
 
+/** A write whose call was cut off on the way: its name, and the text that did arrive, to the end of what came. */
+function cutWrite(raw) {
+  const s = String(raw || "");
+  const name = /"file"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(s);
+  const tAt = valueStart(s, "text"), cAt = valueStart(s, "content"), at = tAt < 0 ? cAt : cAt < 0 ? tAt : Math.min(tAt, cAt);
+  const text = at >= 0 && s[at] === '"' ? unescape(s.slice(at + 1).replace(/\\(?:u[0-9a-fA-F]{0,3})?$/, "")) : "";
+  return { file: name ? unescape(name[1]) : "", append: /"append"\s*:\s*true/.test(s), text: unspill(text) };
+}
+
+/** Some models escape a file's line breaks twice, and the file arrives as one long line with \n written in it. */
+function unspill(text) {
+  const s = String(text == null ? "" : text);
+  if (s.includes("\n") || (s.match(/\\n/g) || []).length < 2) return s;
+  return s.replace(/\\r/g, "").replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
+}
+
+/**
+ * From here on a file's text has one name, "content", whichever of the two the model used ("text" is what the
+ * tool asks for now, so that the file's name arrives before its text), and its line breaks are real ones.
+ */
 function read(raw, toolName) {
+  const r = read0(raw, toolName);
+  if (toolName !== "write_file" || !r.args || typeof r.args !== "object") return r;
+  const a = r.args;
+  if (a.content == null && a.text != null) { a.content = a.text; delete a.text; }
+  if (typeof a.content === "string") a.content = unspill(a.content);
+  return r;
+}
+function read0(raw, toolName) {
   if (raw && typeof raw === "object") return { args: raw, how: "clean" };
   let text = String(raw == null ? "" : raw).trim();
   if (!text) return { args: {}, how: "clean" };
@@ -154,4 +185,4 @@ function read(raw, toolName) {
   return { args: {}, how: "unreadable" };
 }
 
-module.exports = { read, escapeRawControls, looksCut };
+module.exports = { read, escapeRawControls, looksCut, cutWrite, unspill };

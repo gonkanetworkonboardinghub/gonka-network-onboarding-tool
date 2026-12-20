@@ -37,7 +37,8 @@
  * reachable, and the home screen shows no Use Gonka card.
  *
  * make(dir, deps) keeps everything under `dir`. deps: base() the service's
- * address, safeStorage (Electron's, optional), maxTokens(), timeoutMs(), fetch.
+ * address, safeStorage (Electron's, optional), maxTokens(), timeoutMs(), fetch,
+ * turnWaitMs() and turnEveryMs() (how long an answer waits its turn, and how often it asks again).
  */
 const fs = require("fs");
 const path = require("path");
@@ -88,6 +89,15 @@ function make(dir, deps = {}) {
    */
   const maxTokens = deps.maxTokens || (() => 8192);
   const timeoutMs = deps.timeoutMs || (() => 600000);
+  // The service writes a few answers at a time for one code. One more waits its turn here and starts by itself.
+  const turnWaitMs = deps.turnWaitMs || (() => 5 * 60 * 1000);
+  const turnEveryMs = deps.turnEveryMs || (() => 2500);
+  const pause = (ms, signal) => new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
   const fetchFn = deps.fetch || fetch;
 
   const stateFile = () => path.join(dir, "state.json");
@@ -256,7 +266,7 @@ function make(dir, deps = {}) {
   function peek(raw) {
     const s = String(raw || "");
     const name = /"file"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(s);
-    const at = /"content"\s*:\s*"/.exec(s);
+    const at = /"(?:text|content)"\s*:\s*"/.exec(s);
     let text = "";
     if (at) {
       const rest = s.slice(at.index + at[0].length);
@@ -265,7 +275,7 @@ function make(dir, deps = {}) {
       text = body.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_m, c) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c[0] === "u" ? String.fromCharCode(parseInt(c.slice(1), 16)) : c));
     }
     const lines = text ? text.split("\n") : [];
-    return { file: name ? name[1].replace(/\\(.)/g, "$1") : "", lines: lines.length, chars: text.length, tail: lines.slice(-5).map((l) => l.slice(0, 160)).join("\n") };
+    return { file: name ? name[1].replace(/\\(.)/g, "$1") : "", append: /"append"\s*:\s*true/.test(s), lines: lines.length, chars: text.length, tail: lines.slice(-5).map((l) => l.slice(0, 160)).join("\n") };
   }
 
   /**
@@ -278,6 +288,10 @@ function make(dir, deps = {}) {
    * long file is seen being written instead of waited for in silence. A call is only handed back once all of
    * it is here; one that was cut off in the middle is marked, never run. Stopped by the person: the words that
    * had arrived are the answer, and no tool call comes back.
+   *
+   * When the service says it is already writing as many answers for this code as it writes at a time, this one
+   * waits its turn: onEvent gets { type: "wait", on: true }, the ask is made again every little while, and
+   * { type: "wait", on: false } follows when it was taken. Only after turnWaitMs() does it give up.
    */
   async function turn({ id, model, messages, tools, round } = {}, onEvent = () => {}) {
     const m = model || state().model;
@@ -291,14 +305,27 @@ function make(dir, deps = {}) {
         // x_round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
         body: { model: m, messages, ...withTools, stream, ...(stream ? { stream_options: { include_usage: true } } : {}), ...(room ? { max_tokens: maxTokens() } : {}), x_round: num(round) }
       });
-      let res;
-      try { res = await ask(true, true); }
-      catch (e) {
-        if (roomRefused(e)) res = await ask(true, false);
-        // A service that will not stream an answer that may call tools is asked for the whole answer at once.
-        else if (withTools.tools && (e.status === 400 || e.status === 422)) res = await ask(false, true);
-        else throw e;
+      const first = async () => {
+        try { return await ask(true, true); }
+        catch (e) {
+          if (roomRefused(e)) return ask(true, false);
+          // A service that will not stream an answer that may call tools is asked for the whole answer at once.
+          if (withTools.tools && (e.status === 400 || e.status === 422)) return ask(false, true);
+          throw e;
+        }
+      };
+      let res, waited = false;
+      for (const from = Date.now(); ;) {
+        try { res = await first(); break; }
+        catch (e) {
+          if (e.status !== 429 || Date.now() - from >= turnWaitMs()) throw e;
+          waited = true;
+          onEvent({ type: "wait", on: true });
+          await pause(turnEveryMs(), ctl.signal);
+          if (ctl.signal.aborted) { const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
+        }
       }
+      if (waited) onEvent({ type: "wait", on: false });
 
       let content = "", reasoning = "", finish = null, stopped = false;
       const last = {}, calls = [];
@@ -372,7 +399,9 @@ function make(dir, deps = {}) {
         toolCalls: stopped ? [] : calls.filter(Boolean).map((c, i) => {
           const raw = c.raw || "{}";
           const { args, how } = toolArgs.read(raw, c.name);
-          return { id: c.id || "call_" + i, name: c.name, args, rawArgs: raw, how, whole: how === "clean" || how === "repaired" };
+          // a write that was cut off on the way: what did arrive of it, so that it need not be written all over again
+          const cut = how === "cut" && c.name === "write_file" ? toolArgs.cutWrite(raw) : undefined;
+          return { id: c.id || "call_" + i, name: c.name, args, rawArgs: raw, how, whole: how === "clean" || how === "repaired", cut };
         }),
         // A service does not always admit to stopping at the limit, so the token count is checked too.
         hitLimit: finish === "length" || (usage.tout > 0 && usage.tout >= maxTokens() - 8)
@@ -426,6 +455,8 @@ function make(dir, deps = {}) {
     const c = loadChat(id);
     if (typeof change.title === "string" && change.title.trim()) c.title = change.title.trim().slice(0, 80);
     if ("folderId" in change) c.folderId = change.folderId && state().folders.some((f) => f.id === change.folderId) ? change.folderId : null;
+    // the model this chat is answered by: each chat keeps its own
+    if (typeof change.model === "string") c.model = change.model.slice(0, 160) || null;
     return saveChat(c);
   }
   function deleteChat(id) {
