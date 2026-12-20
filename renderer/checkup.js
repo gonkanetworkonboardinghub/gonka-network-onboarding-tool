@@ -24,7 +24,7 @@ const chkGnk = (n) => `${monNum(Math.round(n))} GNK`;
 /** A share rounded to a whole percent (or to d decimals), marked as rounded: "≈ 85%". */
 const chkAbout = (x, d = 0) => "≈ " + monPct(x, d);
 const chkEpochs = (n) => t(n === 1 ? "1 epoch" : "{n} epochs", { n: monNum(n) });
-const chkEst = () => `<span class="chk-est" title="${esc(t("An estimate: it trusts what the host reports about its own hardware and assumes the other hosts stay as they are."))}">${esc(t("estimate"))}</span>`;
+const chkEst = () => `<span class="chk-est" title="${esc(t("An estimate: it compares this node's machines with each other, as the node itself describes them, and assumes the other hosts stay as they are."))}">${esc(t("estimate"))}</span>`;
 
 /* ---- "i": what a title, a figure or a column means, read by pointing at it ------------------------------------ */
 
@@ -49,10 +49,10 @@ const CHK_INFO = {
   // what to do
   "What to do": [null, "What it missed in these epochs that was within its reach, the biggest first.", "The figures are from the records, and add up to \"Missed, within its reach\" above."],
   "Right now": [null, "Things that cost GNK while they last: a warning about the epoch that is running, or a machine that is not working."],
-  "What else could add": [null, "Things that could make it earn more from here on.", "Estimates: they trust the hardware hosts report, and the network changes."],
+  "What else could add": [null, "Things that could make it earn more from here on.", "Estimates: they compare the node's own machines with each other, and the network changes."],
   "Checked, and fine": [null, "What the Checkup & Optimizer looked for and did not find."],
   "fig:past": ["From the records", "GNK it missed to this in these epochs.", "No estimate."],
-  "fig:day": ["An estimate", "About how much more GNK a day with this done. An epoch is about a day.", "It trusts the hardware the host reports and takes the other hosts as they are."],
+  "fig:day": ["An estimate", "About how much more GNK a day with this done. An epoch is about a day.", "It compares the node's own machines with each other and takes the other hosts as they are."],
   "fig:live": ["At stake", "What this epoch is worth to it. Over the line, the whole epoch pays nothing."],
   // machines
   "Machines": [null, "Every machine of this node, the one with the most trouble first.", "Open a machine for its epochs."],
@@ -68,7 +68,7 @@ const CHK_INFO = {
   "Work it proved": [null, "The work the network measured for this machine at this epoch's Proof of Compute. More work is more pay."],
   "Next to its best ones": [null, "Its work as a share of what this node's best machines of the same kind prove."],
   "ML node software": [null, "The version of Gonka's ML node software the machine reports."],
-  "Work per GPU": [null, "The work one GPU proves in machines of this kind on this model, across the network."],
+  "H100 equivalents": [null, "Its measured weight in this epoch, said in H100 GPUs.", "It is not a count of GPUs, and it does not depend on what the node reports."],
   "Hosts": [null, "How many separate hosts the figure rests on. One host alone is not proof."],
   // one epoch, opened from the picture
   "One epoch": [null, "What the records hold about this one epoch for this node.", "The line is the epoch from its start to its end. A dot is a re-check. Red: a machine failed it. Green: every machine passed. Grey: a machine has no result on record.", "Earlier and Later step to the epoch before and after."],
@@ -134,8 +134,6 @@ function chkTitle(m) {
     case "fees": return t("Run all {n} models", { n: m.of });
     case "down": return m.n === 1 ? t("Bring back 1 machine") : t("Bring back {n} machines", { n: monNum(m.n) });
     case "uneven": return m.behind === 1 ? t("Speed up 1 slower machine") : t("Speed up {n} slower machines", { n: monNum(m.behind) });
-    case "peer": return m.tryV ? t("Try ML node software {v}", { v: m.tryV.version }) : t("Find what slows its {gpu} machines", { gpu: m.gpu });
-    case "model": return t("Move {gpu} GPUs to {model}", { gpu: m.gpu, model: m.to });
     default: return m.kind;
   }
 }
@@ -148,8 +146,6 @@ function chkAmount(m) {
     case "lost": return esc(chkGnk(m.gnk));
     case "confirm": return esc(chkGnk(m.gnk));
     case "fees": return m.gnkDay > 0 ? esc(t("about +{gnk} a day", { gnk: chkGnk(m.gnkDay) })) : "";
-    case "peer": return m.single || !(m.gnkDay >= 0.5) ? "" : day(m.gnkDay);
-    case "model": return m.perGpuDay > 0 ? esc(t("about +{gnk} a day per GPU", { gnk: chkGnk(m.perGpuDay) })) + " " + chkEst() : "";
     default: return m.gnkDay >= 0.5 ? day(m.gnkDay) : "";
   }
 }
@@ -170,13 +166,8 @@ function chkText(m) {
     case "fees": return t("It runs {run} of the {of} models, and gives up {pct} of its pay for the rest.", { run: m.run, of: m.of, pct: monPct(m.rate, 0) });
     case "down": return t(m.n === 1 ? "1 of its {of} machines is not working right now." : "{n} of its {of} machines are not working right now.", { n: monNum(m.n), of: monNum(m.of) })
       + (m.proved > 0 ? " " + t(m.proved === 1 ? "1 proved work this epoch: it counts as zero at the next re-check." : "{k} proved work this epoch: they count as zero at the next re-check.", { k: monNum(m.proved) }) : "");
-    case "uneven": return t(m.behind === 1 ? "1 of its {machines} like machines ({each} × {gpu}) does under 70% of what its best ones do." : "{behind} of its {machines} like machines ({each} × {gpu}) do under 70% of what its best ones do.",
-      { machines: monNum(m.machines), each: m.each, gpu: m.gpu, behind: monNum(m.behind) });
-    case "peer": return m.single
-      ? t("On {model}, one other host's {gpu} GPUs prove about {best} each. These prove about {mine}.", { model: m.model, gpu: m.gpu, mine: monNum(m.per), best: monNum(m.bestPer) })
-      : m.tryV ? t("On {model}, hosts with the same {gpu} GPUs prove about {pct} more per GPU with it.", { model: m.model, gpu: m.gpu, pct: monPct(m.tryV.low / m.per - 1, 0) })
-      : t("On {model}, other hosts' {gpu} GPUs prove {pct} more per GPU.", { model: m.model, gpu: m.gpu, pct: monPct(m.bestPer / m.per - 1, 0) });
-    case "model": return t("This epoch a {gpu} GPU counts {times} times as much on {to} as on {from}.", { gpu: m.gpu, times: monNum(m.times, 1), to: m.to, from: m.from });
+    case "uneven": return t(m.behind === 1 ? "1 of its {machines} like machines does under 70% of what its best ones do." : "{behind} of its {machines} like machines do under 70% of what its best ones do.",
+      { machines: monNum(m.machines), behind: monNum(m.behind) });
     default: return "";
   }
 }
@@ -235,21 +226,6 @@ function chkDo(m, d) {
         chkChecklist(),
         t("Compare what it proves after the next Proof of Compute.")].filter(Boolean);
     }
-    case "peer": {
-      if (m.tryV) return [
-        t("On one machine, set the ML node's image to {image} and restart it.", { image: "ghcr.io/gonka-ai/mlnode:" + m.tryV.version }),
-        t("Compare what it proves after the next Proof of Compute."),
-        t("If it proves more, do the rest. A try, not a promise.")];
-      const rows = m.table || [], bestRow = rows.find((x) => x.version === m.bestV);
-      return [
-        m.v && m.bestV && m.v === m.bestV ? t("Same ML node software ({v}), so that is not it.", { v: m.v })
-          : m.v && m.bestV && bestRow && bestRow.published === false ? t("The faster host runs a build of its own (\"{v}\"): nothing to copy there.", { v: m.bestV }) : "",
-        chkChecklist(),
-        m.bestHost ? t("A host to compare with: {host}.", { host: `${m.bestHost.slice(0, 10)}…${m.bestHost.slice(-6)}` }) : ""].filter(Boolean);
-    }
-    case "model": return [
-      t("Set the model on a machine before a Proof of Compute. It counts from that epoch."),
-      t("Move a few GPUs first: the more GPUs on a model, the less each one counts.")];
     default: return [];
   }
 }
@@ -411,6 +387,8 @@ function chkMachinesWords(c) {
   const list = [...by.values()].sort((a, b) => Number(!!b.down) - Number(!!a.down) || Number(!!b.less) - Number(!!a.less) || trouble(b) - trouble(a) || b.epochs - a.epochs || a.worst - b.worst
     || newestOf(b) - newestOf(a) || a.id.localeCompare(b.id, undefined, { numeric: true }));
   const epochCell = (e, at) => ({ t: t("Epoch {n}", { n: e }), sub: at ? chkWhenPast(at) : "", e });
+  const partOf = new Map((Array.isArray(h.mnow) ? h.mnow : []).map((x) => [String(x[0]), Number(x[2]) || 0]));
+  const eqOf = (id) => { const v = h.h100 > 0 && partOf.has(String(id)) ? partOf.get(String(id)) * h.h100 : 0; return v > 0 ? t("{n} H100 eq.", { n: monNum(v, v < 10 ? 1 : 0) }) : ""; };
   const rows = list.map((m) => {
     const say = [], lines = [];
     let steps = [];
@@ -429,7 +407,7 @@ function chkMachinesWords(c) {
       .concat(m.quiet.map(([e, at]) => [e, 1, [epochCell(e, at), { t: t("may have failed: no result on record") }]]))
       .sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((x) => x[2]);
     const newest = [m.at[0] ? [m.at[0][0], m.at[0][2]] : null, m.quiet[0] ? [m.quiet[0][0], m.quiet[0][1]] : null].filter(Boolean).sort((a, b) => b[0] - a[0])[0] || null;
-    return { id: m.id, fine: false, cur: !!(m.down || m.less || m.slow), cls: m.down || m.less || m.epochs >= 2 || (m.epochs && m.worst < 0.5) ? "bad" : "warn", say: say.join(" · "),
+    return { id: m.id, eq: eqOf(m.id), fine: false, cur: !!(m.down || m.less || m.slow), cls: m.down || m.less || m.epochs >= 2 || (m.epochs && m.worst < 0.5) ? "bad" : "warn", say: say.join(" · "),
       last: newest ? (newest[1] ? chkWhenPast(newest[1]) : t("Epoch {n}", { n: newest[0] })) : "",
       lines, steps, table: its.length ? { cols: [chkCol("Epoch"), { t: t("In a re-check"), wide: 1 }], rows: its } : null };
   });
@@ -445,10 +423,10 @@ function chkMachinesWords(c) {
   const fine = renamed || !nowIds ? [] : [...nowIds].filter((id) => !by.has(id)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((id) => {
     const up = better.get(id), on = onRecord.get(id) || 0;
     return up
-      ? { id, fine: true, cur: false, cls: "ok", say: t("fine · proves {pct} more since epoch {e}", { pct: monPct(up.by, 0), e: up.since }), last: "",
+      ? { id, eq: eqOf(id), fine: true, cur: false, cls: "ok", say: t("fine · proves {pct} more since epoch {e}", { pct: monPct(up.by, 0), e: up.since }), last: "",
         lines: [t("It proved about {before} up to epoch {e}, and about {after} since.", { before: monNum(up.before), after: monNum(up.after), e: up.since }),
           t("If something was changed on it around epoch {e}, it worked. Try the same on a like machine that proves less.", { e: up.since })], steps: [], table: null }
-      : { id, fine: true, cur: false, cls: "ok", say: on > 0 ? t(on === 1 ? "fine · no failed re-check in its 1 epoch" : "fine · no failed re-check in its {n} epochs", { n: monNum(on) }) : t("new · no finished epoch yet"),
+      : { id, eq: eqOf(id), fine: true, cur: false, cls: "ok", say: on > 0 ? t(on === 1 ? "fine · no failed re-check in its 1 epoch" : "fine · no failed re-check in its {n} epochs", { n: monNum(on) }) : t("new · no finished epoch yet"),
         last: "", lines: [], steps: [], table: null };
   });
   fine.sort((a, b) => Number(better.has(b.id)) - Number(better.has(a.id)));      // (the ones that prove more first; the rest stay by name)
@@ -471,7 +449,7 @@ function chkMachinesHtml(c, words) {
   const SHOWN = 8, GONE = 60;
   const row = (r) => {
     const inside = `${r.lines.map((x) => `<p class="small">${esc(x)}</p>`).join("")}${r.steps.length ? `<div class="chk-do"><b>${esc(t("What to try"))}</b><ol>${r.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>` : ""}${r.table ? chkFindingTable(r.table) : ""}`;
-    const line = `<i class="chk-dot ${r.cls}" aria-hidden="true"></i><b class="nm">${esc(r.id)}</b><span class="say">${esc(r.say)}</span>${r.last ? `<span class="last">${esc(t("last: {when}", { when: r.last }))}</span>` : `<span class="last"></span>`}`;
+    const line = `<i class="chk-dot ${r.cls}" aria-hidden="true"></i><b class="nm">${esc(r.id)}</b><span class="eq">${esc(r.eq || "")}</span><span class="say">${esc(r.say)}</span>${r.last ? `<span class="last">${esc(t("last: {when}", { when: r.last }))}</span>` : `<span class="last"></span>`}`;
     return inside ? `<details class="chk-mrow"><summary>${line}</summary>${inside}</details>` : `<div class="chk-mrow flat"><div class="sum">${line}</div></div>`;
   };
   const fold = (label, rows, more) => (rows.length ? `<details class="chk-more-row chk-mfold"><summary>${esc(label)}</summary><div class="chk-mlist">${rows.map(row).join("")}</div>${more ? `<p class="small">${esc(more)}</p>` : ""}</details>` : "");
@@ -988,16 +966,11 @@ function chkFindings(c, d) {
   if (together && !confirmCan) reach.push(thing({ group: "reach", key: "together", kind: "together", title: t("Machines that failed together"), fact: together, steps: [t("Read their logs for those minutes.")] }));
 
   /* what could make it earn more, as found today: estimates */
-  for (const m of todo.filter((x) => !/^live-/.test(x.kind) && !["lost", "confirm", "fees", "down"].includes(x.kind))) {
+  for (const m of todo.filter((x) => !/^live-/.test(x.kind) && !["lost", "confirm", "fees", "down", "peer", "model"].includes(x.kind))) {
     let table = null;
     if (m.kind === "uneven") table = { what: "machines", cols: [chkCol("Machine"), chkCol("Work it proved", { n: true }), chkCol("Next to its best ones", { n: true }), chkCol("ML node software")],
       rows: (m.list || []).map((x) => [x.id, monNum(x.w), m.best > 0 ? monPct(x.w / m.best, 0) : "—", x.v || "—"])
         .concat([[{ t: t("Its best ones"), cls: "dim" }, { t: monNum(m.best), cls: "dim" }, { t: monPct(1, 0), cls: "dim" }, { t: m.vBest || "—", cls: "dim" }]]) };
-    else if (m.kind === "peer") {
-      const rows = (m.table || []).slice(0, 5);
-      if (rows.length > 1) table = { what: "figures", cols: [chkCol("ML node software"), chkCol("Work per GPU", { n: true }), { t: t("Machines"), n: true }, chkCol("Hosts", { n: true })],
-        rows: rows.map((r) => [r.version === m.v ? { t: r.version + " · " + t("its own"), cls: "dim" } : String(r.version), monNum(r.perGpu), monNum(r.machines), monNum(r.hosts)]) };
-    }
     more.push(thing({ group: "more", key: m.key, kind: m.kind, m, gnk: m.gnkDay || 0, size: m.size || 0, est: true, fig: chkAmount(m), figKey: "fig:day", title: chkTitle(m), fact: chkText(m), steps: chkDo(m, d), table }));
   }
 
@@ -1113,11 +1086,12 @@ function chkHeroHtml(c, found) {
     return `<i class="${p.cls}${part < 0.08 ? " narrow" : ""}" style="flex:${part.toFixed(5)} 1 0" data-chk-tip="${esc(JSON.stringify([t(p.key), `${chkGnk(p.gnk)} · ${p.share}`]))}">${text ? `<b>${esc(text)}</b>` : ""}</i>`;
   }).join("")}</div>` : "";
   const worth = !none && w.whole > 0 ? `<span>${esc(t("Its weight was worth"))}${chkI("Its weight was worth")}: <b>${esc(chkGnk(w.whole))}</b></span>` : "";
+  const eq = h.h100 > 0 ? `<span>${esc(t("H100 equivalents"))}${chkI("H100 equivalents")}: <b>${esc(monNum(h.h100, h.h100 < 10 ? 1 : 0))}</b></span>` : "";
   const tr = w.trend ? `<span class="chk-trend ${w.trend.dir}">${esc(t("Last 7 epochs"))}${chkI("Last 7 epochs")}: <b>${esc(monPct(w.trend.now, 0))}</b> ${esc(t("of its worth paid"))} · ${esc(t("the 7 before: {pct}", { pct: monPct(w.trend.before, 0) }))}</span>` : "";
   return `<div class="chk-hero">
     <div class="chk-hero-figs">${w.parts.map(fig).join("")}</div>
     ${bar}
-    <div class="chk-hero-foot">${worth}${w.place ? `<span>${esc(t("Place"))}${chkI("Place")}: <b>${esc(t("{place} of {of} hosts", { place: monNum(w.place.place), of: monNum(w.place.of) }))}</b></span>` : ""}${tr}</div>
+    <div class="chk-hero-foot">${worth}${eq}${w.place ? `<span>${esc(t("Place"))}${chkI("Place")}: <b>${esc(t("{place} of {of} hosts", { place: monNum(w.place.place), of: monNum(w.place.of) }))}</b></span>` : ""}${tr}</div>
   </div>`;
 }
 
@@ -1346,7 +1320,7 @@ function chkCardHtml(d) {
   const mw = chkMachinesWords(c);
   const machines = `<div class="chk-sub"><h4>${chkH("Machines")}</h4>${mw && mw.head ? `<span>${esc(mw.head)}</span>` : ""}</div>${chkMachinesHtml(c, mw)}`;
   const tools = [chkRemindHtml(d), chkBeforeAfterHtml(d)].filter(Boolean).join("");
-  const note = h.underReported ? `<p class="small"><i>${esc(t("Its reported hardware does not add up to the work it does, so nothing here compares it per GPU with other hosts."))}</i></p>` : "";
+  const note = h.underReported && h.machinesDown > 0 ? `<p class="small"><i>${esc(t("What this node reports about its machines does not add up to the work it does, so a machine that is down gets no figure here."))}</i></p>` : "";
 
   // the closed bar: the same three figures as the top of the open card, each with its share, and its place
   const pl = c.place || null, none = !(h.epochs > 0), ofWorth = (v) => t("{pct} of what its weight was worth", { pct: chkShare(v, found.whole) });

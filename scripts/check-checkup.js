@@ -77,13 +77,13 @@ check("already left out of the epoch: said once, as lost", l.level === 3 && l.fl
 check("no record at all: nothing to say", C.live(null) === null);
 
 // ---- the to-do list ----
-const host = { ...s, fullDay: 100, moves: [{ kind: "fees", gnkDay: 9, size: 9 }, { kind: "down", gnkDay: 40, size: 40 }, { kind: "model", gnkDay: null, perGpuDay: 3, fits: 8, size: 24 }] };
+const host = { ...s, fullDay: 100, moves: [{ kind: "fees", gnkDay: 9, size: 9 }, { kind: "down", gnkDay: 40, size: 40 }, { kind: "uneven", gnkDay: null, size: 24 }] };
 let list = C.todo(host, null);
-check("biggest first: by GNK per epoch", list.map((m) => m.kind).join(",") === "down,lost,model,fees,confirm", list.map((m) => [m.kind, m.size]));
+check("biggest first: by GNK per epoch", list.map((m) => m.kind).join(",") === "down,lost,uneven,fees,confirm", list.map((m) => [m.kind, m.size]));
 list = C.todo(host, C.live({ requests: 850, missed: 150, confirmation: 1 }));
 check("an epoch being lost now comes first, with what is at stake", list[0].kind === "live-missed" && list[0].atStake === 100 && list[0].level === 2, list[0]);
 check("every thing has a key to be marked by", list.every((m) => typeof m.key === "string" && m.key.length > 0), list.map((m) => m.key));
-check("could add: the moves with a figure, never a model move", near(C.couldAdd(host), 49));
+check("could add: the moves with a figure, never one without", near(C.couldAdd(host), 49));
 check("a host with nothing found has an empty list", C.todo({ epochs: 30, zero: [], lost: 0, confirmCut: 0, paidWorth: 3000, moves: [] }, C.live({ requests: 9000, missed: 9, confirmation: 1 })).length === 0);
 check("a cut under 1% of its pay is not worth a line", !C.todo({ epochs: 30, zero: [], lost: 0, confirmCut: 20, paidWorth: 3000, moves: [] }, null).some((m) => m.kind === "confirm"));
 

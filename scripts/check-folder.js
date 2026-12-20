@@ -35,7 +35,8 @@ const gnot = (...a) => spawnSync(process.execPath, [path.join(root, "folder", "p
   check("…and one word for one thing: a re-check, in the text, the notices and the commands", !/Stop losing|Earn more|re-measure|[Mm]easured again|[Nn]o reading|[Cc]ame out low|measured lower|confirmed at/.test(said.join("\n")),
     (said.join("\n").match(/.{0,50}(Stop losing|Earn more|re-measure|[Mm]easured again|[Nn]o reading|[Cc]ame out low|measured lower|confirmed at).{0,50}/) || [])[0]);
   check("screen markup becomes plain text", Words.plain("<p>one</p><b>two</b> &amp; three") === "one\ntwo & three", Words.plain("<p>one</p><b>two</b> &amp; three"));
-  check("steps come as plain lines", Array.isArray(W.chkDo({ kind: "model", gpu: "H100", to: "X" }, {})) && W.chkDo({ kind: "model", gpu: "H100", to: "X" }, {}).length === 2);
+  check("steps come as plain lines", Array.isArray(W.chkDo({ kind: "uneven", vBest: "3.0.12", vSlow: ["3.0.12"] }, {})) && W.chkDo({ kind: "uneven", vBest: "3.0.12", vSlow: ["3.0.12"] }, {}).length === 3);
+  check("no steps for advice that rested on reported GPUs", W.chkDo({ kind: "model", gpu: "H100", to: "X" }, {}).length === 0 && W.chkDo({ kind: "peer", gpu: "H100" }, {}).length === 0 && W.chkText({ kind: "peer" }) === "");
 
   /* the setup's own rules */
   const state = {};

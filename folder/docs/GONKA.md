@@ -485,6 +485,9 @@ log at that time says which.
     cause may not be this node, and there is nothing to do.
   - *Last 7 epochs* says which way it is going: the share of its worth that
     was paid, next to the 7 epochs before.
+  - *H100 equivalents* is the node's size: its measured weight in this epoch,
+    said in H100 GPUs. It is not a count of GPUs, and it does not depend on
+    what the node reports about its hardware.
 - **Right now.** What needs a look today: machines that are not working, an
   epoch close to being lost. Each with its steps.
 - **This epoch.** The running epoch: each re-check so far, when, and the
@@ -496,9 +499,10 @@ log at that time says which.
   sentence, a few steps, and the epochs it happened in with the machines that
   failed. Its figure is what it cost in those epochs; the figures add up to
   "Missed, within its reach". Nothing has to be ticked off.
-- **What else could add.** Estimates, kept apart from the records: software
-  that proves more on the same hardware, machines that do less than its best
-  ones. Each figure says "about … a day".
+- **What else could add.** Estimates, kept apart from the records: machines
+  that do less than the node's best ones. Each figure says "about … a day".
+  Nothing here compares the node's machines with another host's: what hosts
+  report about their GPUs is not checked by the network.
 - **Checked, and fine.** What was looked at and needs nothing.
 - **Machines.** Every machine of the node, the one with the most trouble
   first: the ones not working, then in how many epochs each failed a re-check,
@@ -525,12 +529,15 @@ How to say it to the person:
 - Say it short: what happened, when, on which machine, and what to do next.
   Leave out what needs nothing.
 - A figure from the records is a fact. An "about … a day" figure is an
-  estimate: it trusts what hosts report about their own hardware (some reports
-  do not add up, and those hosts are left out of comparisons), and it assumes
-  the other hosts stay as they are.
-- A line that says "try" means exactly that: other hosts with the same GPUs
-  prove more on that software, which is not proof it is the cause. Try it on
-  one machine first and compare after the next Proof of Compute.
+  estimate: it compares the node's own machines with each other, as the node
+  itself describes them, and it assumes the other hosts stay as they are.
+- A line that says "try" means exactly that: the node's best machines run
+  that software and its slower ones another, which is not proof it is the
+  cause. Try it on one machine first and compare after the next Proof of
+  Compute.
+- Sizes are said in H100 equivalents, from measured weight. Do not name a
+  GPU kind or a GPU count as a fact about a node: that is only what it
+  reports.
 - From outside, the Checkup & Optimizer sees *that* a re-check failed, not
   *why*. Do not tell the person what they "should have done"; go and look at
   the machine.
