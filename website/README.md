@@ -1,9 +1,10 @@
 # The Gonka Network Onboarding Tool (GNOT)
 
-An app for Windows and macOS ([gonkanetworkonboardingtool.com](https://gonkanetworkonboardingtool.com)) that takes a GPU server to a registered Gonka node in about an hour or two. It never asks for your money or holds any.
+An app for Windows and macOS ([gonkanetworkonboardingtool.com](https://gonkanetworkonboardingtool.com)) that takes a GPU server to a registered Gonka node in about an hour or two, and lets you ask Gonka's models. Setting up and following a node never asks for your money or holds any.
 
 GNOT is an independent tool. It is not made by Gonka's developers and does not speak for them. Gonka's own code and guide are at [gonka.ai](https://gonka.ai).
 
+- **Use Gonka** asks Gonka's models from the app: ask, write, or have something built in a folder you choose. The Gonka network answers. There is no sign-up: a code made on your own computer is the account, and the GNK for the answers is under it.
 - **Gonka Host Setup** takes a GPU server from bare metal to a registered Gonka node, step by step: it checks the server, fixes what's missing, creates your wallet on your own computer, and sets up and registers the node.
 - **Gonka Host Monitor/Vote/Optimize** follows any node from public network data, shows every host and what the network is voting on, and for your own node votes with it and shuts it down safely. Inside it, the **Checkup & Optimizer** shows what all hosts were paid and what they missed, and, for a node you run, what it missed, why, and what to do about it.
 
