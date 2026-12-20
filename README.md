@@ -27,6 +27,11 @@ Official builds, their checksums and the install scripts live in
 
 GNOT opens on a home screen of tools:
 
+- **Use Gonka** asks Gonka's models from the app: ask, write, or have
+  something built in a folder you choose. The Gonka network answers. There is
+  no sign-up: a code made on your own computer is the account, and the GNK for
+  the answers is under it. The same code brings the same balance and chats on
+  GNOT's website.
 - **Gonka Host Setup** takes a GPU server to a registered Gonka node, step by
   step: connect over SSH, health check and fixes, wallet, network and SSL,
   model and GPU configuration, model weights, launch and registration,
@@ -101,7 +106,7 @@ The short version:
   never saves your server password or your passphrase on your computer, and
   your wallet's passphrase never goes to your server. Step
   by step: [docs/what-gnot-does-on-your-server.md](docs/what-gnot-does-on-your-server.md).
-- **No accounts, and nothing about you is collected.** From your computer the
+- **No sign-up, no name, no email, and nothing about you is collected.** From your computer the
   app talks to:
   - Gonka network nodes: Gonka's own public nodes, for the chain's data and to
     send what you sign, and the public address of a node you follow, to see
@@ -121,6 +126,16 @@ The short version:
     a random number made for that computer and which of the two it is, nothing
     else (`src/services/usage.js`). That is how the website counts the
     computers that use the app; the app says so on its first screen.
+  - GNOT's website again, only when you use Use Gonka: what you ask, and what
+    is needed to answer it, goes to GNOT's Use Gonka service, which passes it
+    to the Gonka network and brings the answer back. The service and the Gonka
+    hosts that work on an answer can read the question and the answer, so keep
+    passwords, keys and other secrets out of your questions. Your code never
+    leaves your computer: the service gets a login key made from it, a one-way
+    fingerprint. Chats saved "with my code" are locked on your computer with a
+    second key made from the code before they are sent, so the service keeps
+    pieces it cannot open; chats saved "on this device" are not sent
+    (`src/services/use.js`).
 
   That is the whole list. To see it for yourself, search `main.js` and `src`
   for `https://`.
