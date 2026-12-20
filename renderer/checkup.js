@@ -1690,7 +1690,7 @@ const CHK_PEEK = [
   ["peek-3-epoch-by-epoch.png", "Epoch by epoch", "One column for each epoch: paid, cut or lost. Pressing a column shows what happened in that epoch."],
   ["peek-4-this-epoch.png", "This epoch, as it runs", "The running epoch as a line, with every re-check on it: which machines passed, which fell short, and what that has cost so far."],
   ["peek-5-what-to-do.png", "What to do, biggest first", "A numbered list. Each line gives the GNK that was missed, names the epochs and the machines, and says what to do next."],
-  ["peek-6-what-else-could-add.png", "What else could add", "Changes that could add to the node's pay, such as a model it does not run or a machine that is slower than its others. These are estimates, and are marked as estimates."],
+  ["peek-6-what-else-could-add.png", "What else could add", "Changes that could add to the node's pay, such as a machine that does less than the node's best ones. These are estimates, and are marked as estimates."],
   ["peek-7-machines.png", "Machines", "Every machine of the node, the one with the most trouble first, and what to try on it."]
 ];
 const CHK_LOCK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>`;
