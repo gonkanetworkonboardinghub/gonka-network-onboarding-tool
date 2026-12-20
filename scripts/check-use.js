@@ -1,0 +1,366 @@
+/**
+ * check-use.js — Use Gonka's engine (src/services/use.js, workspace.js), checked without the network.
+ *
+ *   node scripts/check-use.js
+ *
+ * A small made-up service runs on this computer for the length of the check and answers the way the real one
+ * is meant to. Looked at: nothing is reachable until the service has an address; the code is made here, kept
+ * sealed and never sent (the service gets a login key made from it); a balance, an answer that streams, an answer
+ * that asks for a file to be written, a stop in the middle, an empty balance; chats saved with the code as locked
+ * pieces, between two computers; and that the folder tools never leave the folder that was chosen.
+ * Everything is written under a throwaway folder in the system's temp place.
+ */
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const http = require("http");
+const Use = require("../src/services/use");
+
+let ok = 0, bad = 0;
+function check(name, pass, detail) {
+  if (pass) ok++; else { bad++; console.log(`FAIL  ${name}${detail !== undefined ? "\n   " + JSON.stringify(detail) : ""}`); }
+}
+const throwsWith = async (fn, re) => { try { await fn(); return false; } catch (e) { return re.test(e.message) ? true : e.message; } };
+
+const seen = [];                 // every request the made-up service got
+let balance = 100000000;         // 0.1 GNK
+let mode = "ok";
+const accounts = new Map();      // login key -> { mode, pieces: name -> { t, data } }
+
+const server = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => { raw += c; });
+  req.on("end", () => {
+    const body = raw ? JSON.parse(raw) : null;
+    seen.push({ method: req.method, url: req.url, auth: req.headers.authorization || null, body });
+    // the same service as one website function, asked with ?do=
+    const fn = /^\/functions\/gnot-use\?do=(start|me|models|chat|pieces|piece|put|drop|mode)(?:&(.*))?$/.exec(req.url);
+    if (fn) req.url = "/v1/" + (fn[1] === "chat" ? "chat/completions" : fn[1]) + (fn[2] ? "?" + fn[2] : "");
+    const json = (status, v) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(v)); };
+    // the service never sees a code: only a login key made from it, 64 hex digits
+    const key = (/^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization || "") || [])[1] || "";
+    const acc = accounts.get(key) || null, known = !!acc;
+    if (req.url === "/v1/start" && req.method === "POST") {
+      if (!key) return json(400, { error: { message: "no login key" } });
+      if (!acc) accounts.set(key, { mode: "code", pieces: new Map() });
+      return json(200, { balance_ngonka: balance, started_ngonka: 100000000 });
+    }
+    if (req.url === "/v1/models") return json(200, { data: [{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", note: "", since: "2026-08-13", since_epoch: 359 }, { id: "glm-5.3-flash", name: "GLM 5.3 Flash" }, { name: "no id" }], start_ngonka: 100000000, start_full_ngonka: 100000000, per_token_ngonka: 15 });
+    if (/^\/v1\/(pieces|piece|put|drop|mode)\b/.test(req.url)) {
+      if (!known) return json(401, { error: { message: "unknown code" } });
+      const what = /^\/v1\/(\w+)/.exec(req.url)[1];
+      if (what === "pieces") return json(200, { mode: acc.mode, pieces: [...acc.pieces].map(([name, p]) => ({ name, t: p.t, size: p.data.length })), used: 0, max: 3000000 });
+      if (what === "piece") { const name = decodeURIComponent((/name=([^&]*)/.exec(req.url) || [])[1] || ""); const p = acc.pieces.get(name); return p ? json(200, { name, t: p.t, data: p.data }) : json(404, { error: "no such piece" }); }
+      if (what === "put") { if (acc.mode === "device") return json(409, { error: "Your chats are kept on your devices only." }); if (mode === "full") return json(413, { error: "The room for chats saved with your code is full. Delete some chats, or keep them on this device." }); acc.pieces.set(body.name, { t: body.t, data: body.data }); return json(200, { ok: true }); }
+      if (what === "drop") { acc.pieces.delete(body.name); return json(200, { ok: true }); }
+      acc.mode = body.mode === "device" ? "device" : "code"; if (acc.mode === "device") acc.pieces.clear();
+      return json(200, { ok: true, mode: acc.mode });
+    }
+    if (req.url === "/v1/me") {
+      if (!known) return json(401, { error: { message: "unknown code" } });
+      return json(200, { balance_ngonka: balance, started_ngonka: 100000000, added_ngonka: 0, spent_ngonka: 100000000 - balance, tokens: 846, per_token_ngonka: 15,
+        answers: 3, by_model: [{ id: "deepseek-v4-flash", answers: 3, tokens: 846, ngonka: 12690 }], chats: acc.mode, since: 1765600000000,
+        pay: { address: "gonka1madeupaddressforthecheck", memo: global.__memoIsCode ? global.__theCode : "GNOT-4821-7F" },
+        adds: [{ t: 1765700000000, ngonka: 100000000, tx: "7c1f3a09b2e44d51a6c08f2be5d7913c40aa6e18f3b9d2c7e6a1054bd9a9e2f0" }, { t: 1765600000000, ngonka: 5, tx: "not a transaction" }] });
+    }
+    if (req.url === "/v1/chat/completions") {
+      if (!known) return json(401, { error: "unknown code" });
+      if (mode === "empty") return json(402, { error: { message: "no balance" } });
+      if (mode === "busy") return json(429, { error: { message: "full" } });
+      if (mode === "room" && body.max_tokens) return json(400, { error: { message: "max_tokens is too large for this model" } });
+      if (mode === "nostream" && body.stream && body.tools) return json(400, { error: { message: "streaming is not available with tools" } });
+      const x = { ngonka: 12690, balance_ngonka: (balance -= 12690) };
+      const last = body.messages[body.messages.length - 1];
+      const wantsFile = body.tools && last.role !== "tool";
+      // the file's text packed badly, the way models do: real line breaks inside the JSON string
+      const args = mode === "badly" ? '{"file": "index.html", "content": "<h1>Sunrise</h1>\n<p>Bread at six.</p>"}' : JSON.stringify({ file: "index.html", content: "<h1>Sunrise</h1>\n" });
+      if (body.stream && wantsFile) {
+        // a tool call arrives in pieces: its name first, then its arguments a few characters at a time
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const send = (v) => res.write("data: " + JSON.stringify(v) + "\n\n");
+        send({ choices: [{ delta: { content: "One moment. " } }] });
+        send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "write_file", arguments: "" } }] } }] });
+        const cut = mode === "cut" ? Math.floor(args.length / 2) : args.length;
+        for (let i = 0; i < cut; i += 9) send({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, Math.min(cut, i + 9)) } }] } }] });
+        send({ choices: [{ delta: {}, finish_reason: mode === "cut" ? "length" : "tool_calls" }] });
+        send({ choices: [], usage: { prompt_tokens: 300, completion_tokens: 40 }, x_gonka: x });
+        res.write("data: [DONE]\n\n"); return res.end();
+      }
+      if (body.stream) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const send = (v) => res.write("data: " + JSON.stringify(v) + "\n\n");
+        if (body.tools) { send({ choices: [{ delta: { content: "The page is in your folder." }, finish_reason: "stop" }] }); send({ choices: [], usage: { prompt_tokens: 380, completion_tokens: 9 }, x_gonka: x }); res.write("data: [DONE]\n\n"); return res.end(); }
+        send({ id: "r1", choices: [{ delta: { reasoning_content: "thinking " } }] });
+        send({ id: "r1", choices: [{ delta: { content: "Gonka is " } }] });
+        const rest = () => {
+          send({ id: "r1", choices: [{ delta: { content: "a network." }, finish_reason: "stop" }] });
+          send({ id: "r1", choices: [], usage: { prompt_tokens: 49, completion_tokens: 797 }, x_gonka: x });
+          res.write("data: [DONE]\n\n"); res.end();
+        };
+        if (mode === "slow") { const timer = setTimeout(rest, 4000); req.on("close", () => clearTimeout(timer)); res.on("close", () => clearTimeout(timer)); } else rest();
+        return;
+      }
+      if (wantsFile) return json(200, { choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "write_file", arguments: args } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 300, completion_tokens: 40 }, x_gonka: x });
+      return json(200, { choices: [{ message: { content: "The page is in your folder." }, finish_reason: "stop" }], usage: { prompt_tokens: 380, completion_tokens: 9 }, x_gonka: x });
+    }
+    json(404, { error: "not here" });
+  });
+});
+
+(async () => {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const BASE = `http://127.0.0.1:${server.address().port}/v1`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gnot-check-use-"));
+  // a stand-in for the system's key store: what it seals cannot be read as text
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(s, "utf8").map((b) => b ^ 0x5a),
+    decryptString: (b) => Buffer.from(b).map((x) => x ^ 0x5a).toString("utf8")
+  };
+
+  /* ---- not switched on ---- */
+  const off = Use.make(path.join(tmp, "off"), { base: () => "" });
+  check("no address: Use Gonka says it is off", off.status().on === false);
+  check("no address: nothing can be started", (await throwsWith(() => off.start(), /not switched on/)) === true);
+  const plainHttp = Use.make(path.join(tmp, "http"), { base: () => "http://example.com/v1" });
+  check("an address without https is refused", plainHttp.status().on === false && (await throwsWith(() => plainHttp.models(), /not switched on/)) === true);
+  check("nothing was sent anywhere so far", seen.length === 0, seen);
+
+  /* ---- the code ---- */
+  const dir = path.join(tmp, "use");
+  const U = Use.make(dir, { base: () => BASE, safeStorage, maxTokens: () => 4096, timeoutMs: () => 20000 });
+  check("switched on, no code yet", U.status().on === true && U.status().hasCode === false);
+  check("asking without a code says so", (await throwsWith(() => U.me(), /no code on this computer/)) === true);
+  const first = await U.start();
+  const CODE = first.code;
+  global.__theCode = CODE;
+  check("start: a code made on this computer, four groups of five signs, and what the service put on it", Use.CODE_SHAPE.test(CODE) && first.balance === 100000000 && first.started === 100000000, first);
+  const stored = fs.readFileSync(path.join(dir, "state.json"), "utf8");
+  check("the code is not kept as readable text", !stored.includes(CODE) && /"code": "s:/.test(stored), stored);
+  const KEY = "Bearer " + Use.loginOf(CODE);
+  check("start and me carry the login key made from the code", /^Bearer [0-9a-f]{64}$/.test(KEY) && seen.find((r) => r.url === "/v1/start").auth === KEY && seen.find((r) => r.url === "/v1/me").auth === KEY);
+  check("the login key cannot be turned back into the code, and another code makes another key", !KEY.includes(CODE) && Use.loginOf("ABCDE-FGHJK-LMNPQ-RSTUV") !== Use.loginOf(CODE));
+  check("usage from the service: answers, by model, how the chats are saved", first.answersN === 3 && first.byModel.length === 1 && first.byModel[0].n === 3 && first.byModel[0].tokens === 846 && first.chatsMode === "code" && first.since === 1765600000000, first);
+  const starts = seen.filter((r) => r.url === "/v1/start").length;
+  await U.start();
+  check("a second start asks for no second code", seen.filter((r) => r.url === "/v1/start").length === starts);
+  check("me: where to send GNK, and a mark for the memo that is not the code", first.pay && first.pay.address === "gonka1madeupaddressforthecheck" && first.pay.memo === "GNOT-4821-7F" && first.pay.memo !== CODE && first.perToken === 15 && first.adds.length === 2, first);
+  check("a payment carries its transaction; what is no transaction is left out", first.adds[0].tx === "7C1F3A09B2E44D51A6C08F2BE5D7913C40AA6E18F3B9D2C7E6A1054BD9A9E2F0" && first.adds[1].tx === "", first.adds);
+  global.__memoIsCode = true;
+  check("a service that wants the code itself in the memo: adding GNK stays shut, the chain is public", (await U.me()).pay === null);
+  global.__memoIsCode = false;
+  check("a code of the wrong shape is refused", (await throwsWith(() => U.setCode("not a code!"), /does not look like/)) === true);
+  check("a code the service does not know is refused", (await throwsWith(() => U.setCode("ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ"), /does not know this code/)) === true);
+  check("a code typed with small letters and spaces is read as the same code", Use.tidyCode(CODE.toLowerCase().replace(/-/g, " ")) === CODE && (await U.setCode(" " + CODE.toLowerCase().replace(/-/g, "  "))).same === true);
+  check("writing the code down is remembered, and a new code forgets it", U.setCodeSaved(true) === true && U.status().codeSaved === true);
+  check("and the code that was there is kept", (await U.me()).code === CODE);
+  const noStore = Use.make(path.join(tmp, "nostore"), { base: () => BASE });
+  const plain = await noStore.start();
+  check("without a key store the code is still not written as it reads", !fs.readFileSync(path.join(tmp, "nostore", "state.json"), "utf8").includes(plain.code) && (await noStore.me()).code === plain.code && plain.code !== CODE);
+  const copied = Use.make(dir, { base: () => BASE, safeStorage: { ...safeStorage, decryptString: () => { throw new Error("other computer"); } } });
+  check("a code that can't be read back counts as none", copied.status().hasCode === false && copied.status().codeUnreadable === true);
+
+  /* ---- models ---- */
+  const info = await U.info();
+  const models = info.models;
+  check("models: listed, the nameless one left out, with the day each came to Gonka", models.length === 2 && models[0].id === "deepseek-v4-flash" && models[0].since === Date.parse("2026-08-13") && models[0].sinceEpoch === 359 && models[1].name === "GLM 5.3 Flash" && models[1].since === 0, models);
+  check("with them: what a newcomer starts with today, on a full day, and the price", info.start === 100000000 && info.startFull === 100000000 && info.perToken === 15, info);
+  check("models are asked for without the code", seen.filter((r) => r.url === "/v1/models").every((r) => r.auth === null));
+  check("no model chosen: says so", (await throwsWith(() => U.turn({ id: "x", messages: [] }), /No model chosen/)) === true);
+  U.setModel("deepseek-v4-flash");
+  check("the chosen model is remembered", U.status().model === "deepseek-v4-flash");
+  const lastAsk = () => seen.filter((r) => r.url === "/v1/chat/completions").pop().body;
+
+  /* ---- an answer that streams ---- */
+  const pieces = [];
+  const a = await U.turn({ id: "a1", messages: [{ role: "user", content: "What is Gonka?" }] }, (ev) => pieces.push(ev));
+  check("stream: the words arrive in pieces", pieces.filter((p) => p.content).length === 2 && pieces[0].reasoning === "thinking ", pieces);
+  check("stream: the whole answer, tokens and GNK", a.content === "Gonka is a network." && a.reasoning === "thinking " && a.usage.tin === 49 && a.usage.tout === 797 && a.usage.ngonka === 12690 && a.usage.balance === 100000000 - 12690 && a.finish === "stop" && a.toolCalls.length === 0 && a.hitLimit === false, a);
+  check("stream: the room for the answer is asked for, and no tools", lastAsk().max_tokens === 4096 && lastAsk().stream === true && lastAsk().model === "deepseek-v4-flash" && !("tools" in lastAsk()) && lastAsk().x_round === 0, lastAsk());
+
+  mode = "slow";
+  const slow = U.turn({ id: "a2", messages: [{ role: "user", content: "hello" }] }, (ev) => { if (ev.content) setTimeout(() => U.stop("a2"), 50); });
+  const stopped = await slow;
+  check("stop: what had arrived is the answer", stopped.stopped === true && stopped.content === "Gonka is " && stopped.toolCalls.length === 0, stopped);
+  check("stop: nothing left running", U.stop("a2") === false);
+  mode = "ok";
+
+  /* ---- an answer that asks for a file ---- */
+  const watched = [];
+  const turn = await U.turn({ id: "t1", messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("some-folder"), round: 2 }, (ev) => watched.push(ev));
+  check("a later ask inside one answer says which it is", lastAsk().x_round === 2);
+  check("tools: the call is read once all of it has come", turn.toolCalls.length === 1 && turn.toolCalls[0].id === "c1" && turn.toolCalls[0].name === "write_file" && turn.toolCalls[0].args.file === "index.html" && turn.toolCalls[0].args.content === "<h1>Sunrise</h1>\n" && turn.toolCalls[0].how === "clean" && turn.toolCalls[0].whole && turn.content === "One moment. ", turn);
+  const seenTool = watched.filter((e) => e.type === "tool");
+  check("tools: the file is seen while it is being written", seenTool.length >= 1 && seenTool[seenTool.length - 1].file === "index.html" && seenTool[seenTool.length - 1].tail.startsWith("<h1>Sunrise</h1>") && seenTool[seenTool.length - 1].name === "write_file", seenTool);
+  check("tools: asked with all three, streaming", lastAsk().stream === true && lastAsk().tools.length === 3 && lastAsk().tool_choice === "auto");
+  check("without a folder only the offer of a file goes along", U.toolsFor(null).length === 1 && U.toolsFor(null)[0].function.name === "write_file");
+  mode = "badly";
+  const packed = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
+  check("tools: a badly packed file is read out all the same, and says so", packed.toolCalls[0].how === "repaired" && packed.toolCalls[0].whole && /Bread at six/.test(packed.toolCalls[0].args.content), packed.toolCalls[0]);
+  mode = "cut";
+  const cut = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
+  check("tools: a call cut off in the middle is marked, never whole", cut.toolCalls.length === 1 && cut.toolCalls[0].whole === false && cut.hitLimit === true, cut);
+  mode = "nostream";
+  const whole = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") }, (ev) => watched.push(ev));
+  check("a service that won't stream with tools is asked for the whole answer", whole.toolCalls.length === 1 && whole.toolCalls[0].args.file === "index.html" && whole.toolCalls[0].whole && lastAsk().stream === false, whole);
+  mode = "ok";
+  const stopFile = U.turn({ id: "t2", messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") }, (ev) => { if (ev.type === "tool") U.stop("t2"); });
+  const halted = await stopFile;
+  check("stopped while a file was arriving: no call comes back", halted.stopped === true ? halted.toolCalls.length === 0 : halted.toolCalls.length === 1, halted);
+  mode = "room";
+  const again = await U.turn({ messages: [{ role: "user", content: "hi" }, { role: "tool", tool_call_id: "c1", content: "{}" }], tools: U.toolsFor("f") });
+  check("a service that refuses the room is asked again without it", again.content === "The page is in your folder." && seen.filter((r) => r.url === "/v1/chat/completions").slice(-2).map((r) => !!r.body.max_tokens).join() === "true,false");
+  mode = "empty";
+  check("an empty balance says to add GNK", (await throwsWith(() => U.turn({ messages: [{ role: "user", content: "hi" }] }), /used up\. Add GNK/)) === true);
+  mode = "busy";
+  check("a full service says to wait", (await throwsWith(() => U.turn({ id: "b", messages: [] }), /busy right now/)) === true);
+  mode = "ok";
+  const dead = Use.make(path.join(tmp, "dead"), { base: () => "http://127.0.0.1:9/v1" });
+  check("a service that can't be reached says so in plain words", (await throwsWith(() => dead.models(), /could not be reached/)) === true);
+
+  /* ---- on GNOT's website the service is one function ---- */
+  const site = Use.make(path.join(tmp, "site"), { base: () => BASE.replace(/\/v1$/, "/functions/gnot-use"), safeStorage, maxTokens: () => 4096, timeoutMs: () => 20000 });
+  const before = seen.length;
+  await site.start();
+  await site.models();
+  site.setModel("deepseek-v4-flash");
+  const viaSite = await site.turn({ id: "s1", messages: [{ role: "user", content: "What is Gonka?" }] });
+  const asked = seen.slice(before).map((r) => r.method + " " + r.url);
+  check("a website function is asked with ?do= and nothing else", asked.join(" | ") === "POST /functions/gnot-use?do=start | GET /functions/gnot-use?do=me | GET /functions/gnot-use?do=models | POST /functions/gnot-use?do=chat", asked);
+  check("and the answer comes back the same way", !!viaSite && typeof viaSite.content === "string" && viaSite.content.length > 0, viaSite);
+
+  /* ---- folders, and the tools inside one ---- */
+  const work = path.join(tmp, "my-website"), outside = path.join(tmp, "outside");
+  fs.mkdirSync(work); fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "secret.txt"), "not yours");
+  const fid = U.addFolder(work);
+  check("a chosen folder is on the list, under its own name", U.folders().length === 1 && U.folders()[0].name === "my-website" && U.folders()[0].there === true, U.folders());
+  check("choosing it twice lists it once", U.addFolder(work) === fid && U.folders().length === 1);
+  check("something that is not a folder is refused", (await throwsWith(() => U.addFolder(path.join(outside, "secret.txt")), /isn't a folder/)) === true);
+  const about = U.wsDescribe({ folderId: fid, name: "write_file", args: turn.toolCalls[0].args });
+  check("before a write: the whole text is there to be shown", about.file === "index.html" && about.content === "<h1>Sunrise</h1>\n" && about.replaces === false && !fs.existsSync(path.join(work, "index.html")), about);
+  const wrote = U.wsRun({ folderId: fid, name: "write_file", args: turn.toolCalls[0].args });
+  check("a write lands in the folder", wrote.file === "index.html" && fs.readFileSync(path.join(work, "index.html"), "utf8") === "<h1>Sunrise</h1>\n", wrote);
+  U.wsRun({ folderId: fid, name: "write_file", args: { file: "index.html", content: "<p>more</p>\n", append: true } });
+  check("adding to the end adds", fs.readFileSync(path.join(work, "index.html"), "utf8") === "<h1>Sunrise</h1>\n<p>more</p>\n");
+  check("a change says it replaces", U.wsDescribe({ folderId: fid, name: "write_file", args: { file: "index.html", content: "x" } }).replaces === true);
+  check("reading and listing", U.wsRun({ folderId: fid, name: "read_file", args: { file: "index.html" } }).text.startsWith("<h1>") && U.wsRun({ folderId: fid, name: "list_files", args: {} }).entries.some((e) => e.name === "index.html"));
+  for (const [name, file] of [["..", "../outside/secret.txt"], ["an absolute path", path.join(outside, "secret.txt")], ["a path that climbs back", "sub/../../outside/secret.txt"]]) {
+    check(`reading through ${name} is refused`, (await throwsWith(() => U.wsRun({ folderId: fid, name: "read_file", args: { file } }), /outside the folder/)) === true);
+    check(`writing through ${name} is refused`, (await throwsWith(() => U.wsRun({ folderId: fid, name: "write_file", args: { file, content: "x" } }), /outside the folder/)) === true);
+  }
+  check("nothing outside was touched", fs.readFileSync(path.join(outside, "secret.txt"), "utf8") === "not yours" && fs.readdirSync(outside).length === 1);
+  let linked = false;
+  try { fs.symlinkSync(outside, path.join(work, "way-out"), "junction"); linked = true; } catch (_) { /* this system won't make one */ }
+  if (linked) {
+    check("a link that leads out of the folder is not followed", (await throwsWith(() => U.wsRun({ folderId: fid, name: "read_file", args: { file: "way-out/secret.txt" } }), /outside the folder/)) === true);
+    check("nor written through", (await throwsWith(() => U.wsRun({ folderId: fid, name: "write_file", args: { file: "way-out/new.txt", content: "x" } }), /outside the folder/)) === true && !fs.existsSync(path.join(outside, "new.txt")));
+  }
+  check("a picture is refused by name", (() => { fs.writeFileSync(path.join(work, "a.png"), "x"); try { U.wsRun({ folderId: fid, name: "read_file", args: { file: "a.png" } }); return false; } catch (e) { return /picture/.test(e.message); } })());
+  check("a file without a name is refused", (await throwsWith(() => U.wsRun({ folderId: fid, name: "write_file", args: { content: "x" } }), /No file name/)) === true);
+  check("an unknown tool is refused", (await throwsWith(() => U.wsRun({ folderId: fid, name: "run_command", args: { cmd: "dir" } }), /Unknown tool/)) === true);
+  check("the path of a file for opening it stays inside too", U.wsPath({ folderId: fid, file: "index.html" }) === path.join(fs.realpathSync(work), "index.html") && (await throwsWith(() => U.wsPath({ folderId: fid, file: "../outside/secret.txt" }), /outside the folder/)) === true);
+  check("only write_file needs a yes", U.needsPermission("write_file") && !U.needsPermission("read_file") && !U.needsPermission("list_files"));
+  U.changeFolder(fid, { name: "  Bakery  ", open: false });
+  check("a folder's name here can change; its place cannot", U.folders()[0].name === "Bakery" && U.folders()[0].open === false && U.folders()[0].path === fs.realpathSync(work));
+
+  /* ---- conversations ---- */
+  const saved = U.saveChat({ id: "../../evil", title: "Build a page", folderId: fid, msgs: [{ who: "you", text: "Build a page" }] });
+  check("a conversation's name can't lead out of its folder", saved.id === "evil" && fs.existsSync(path.join(dir, "chats", "evil.json")) && fs.readdirSync(tmp).every((f) => !/evil/.test(f)));
+  const second = U.saveChat({ title: "What is Gonka?", msgs: [] });
+  check("conversations are listed, newest first, with their folder", U.listChats().length === 2 && U.listChats()[0].id === second.id && U.listChats().find((c) => c.id === "evil").folderId === fid, U.listChats());
+  await new Promise((r) => setTimeout(r, 5));
+  U.changeChat("evil", { title: "Sunrise page" });
+  check("a rename counts as a change: it comes first, and reaches the other places the code is used in", U.loadChat("evil").title === "Sunrise page" && U.listChats()[0].id === "evil");
+  U.changeChat(second.id, { folderId: "no-such-folder" });
+  check("a move to a folder that is not on the list lands in none", U.loadChat(second.id).folderId === null);
+  U.removeFolder(fid);
+  check("a folder taken off the list: its files stay, its tools stop", fs.existsSync(path.join(work, "index.html")) && U.folders().length === 0 && (await throwsWith(() => U.wsRun({ folderId: fid, name: "list_files", args: {} }), /not on the list/)) === true);
+  U.deleteChat("evil");
+  check("a deleted conversation is gone", U.listChats().length === 1 && (await throwsWith(() => U.loadChat("evil"), /not on this computer/)) === true);
+
+  /* ---- the list of answers ---- */
+  U.noteAnswer({ what: "  What   is Gonka,\n in a few sentences?  ", model: "MiniMax M2.7", tin: 49, tout: 797, ngonka: 12690, where: "app" });
+  const list = U.answers();
+  check("an answer is listed with its tokens and GNK", list.length === 1 && list[0].what === "What is Gonka, in a few sentences?" && list[0].tin === 49 && list[0].tout === 797 && list[0].ngonka === 12690 && list[0].t > 0, list);
+  for (let i = 0; i < 520; i++) U.noteAnswer({ what: "q" + i, model: "m", tin: 1, tout: 1, ngonka: 30 });
+  check("the list stops growing at 500, newest kept", U.answers().length === 500 && U.answers()[0].what === "q519");
+  check("the list comes with the balance", (await U.me()).answers.length === 500);
+  await U.flush();
+  check("the questions never went to the service's own calls", seen.filter((r) => r.url !== "/v1/chat/completions" && r.url !== "/functions/gnot-use?do=chat").every((r) => !r.body || !JSON.stringify(r.body).includes("Gonka")));
+  /* ---- chats saved with the code: locked pieces, between two computers ---- */
+  const A = Use.make(path.join(tmp, "pc-a"), { base: () => BASE, safeStorage }), B = Use.make(path.join(tmp, "pc-b"), { base: () => BASE, safeStorage });
+  const meA = await A.start();
+  const accA = accounts.get(Use.loginOf(meA.code));
+  const talk = { id: "capp000000001", title: "What is Gonka?", folderId: null, msgs: [{ id: "q", who: "you", text: "What is Gonka?" }, { id: "a", who: "gonka", state: "done", parts: [{ type: "text", text: "Gonka is a network." }, { type: "file", name: "index.html", verb: "create", stage: "done", lines: 2, content: "<h1>Sunrise</h1>\n", folderId: "abc123", where: "Bakery" }] }] };
+  A.saveChat(talk);
+  await A.flush();
+  check("a chat is saved with the code as one locked piece", accA.pieces.size === 1 && accA.pieces.has(talk.id) && /^[A-Za-z0-9+/=]+$/.test(accA.pieces.get(talk.id).data));
+  check("what the service keeps cannot be read: no words, no code", !JSON.stringify([...accA.pieces]).includes("Gonka") && !JSON.stringify([...accA.pieces]).includes(meA.code));
+  check("the lock opens with the code and with no other", Use.unlock(meA.code, accA.pieces.get(talk.id).data).title === "What is Gonka?" && (() => { try { Use.unlock(CODE, accA.pieces.get(talk.id).data); return false; } catch (_) { return true; } })());
+  // a chat locked in a browser by the website's Use Gonka page, with a made-up code: the same lock, so it opens here
+  check("a chat locked on the website opens here", Use.unlock("ABCDE-FGHJK-LMNPQ-RSTUV", "AQFrqSPtOYWuIBbSYghNH+AB1sUpq8ua4tKolOcgERxcU0ShnU8+3rnFIOwRP+fVamKe+sPkJfF8IiAv0Nh3KownYHoZfmRaltxixn1c8axhV4rGz+7c3wiTtLV22Nw9vp7E9HWji0Bgjocy9+MKH24R1ZzHjyBHvVQDo34U1GBqKYiSg4jtMpyE51TiuA==").title === "From the website");
+  const meB = await B.setCode(meA.code.toLowerCase());
+  check("a code that was typed counts as written down, one that was just made does not", B.status().codeSaved === true && A.status().codeSaved === false);
+  check("the code typed on another computer brings its chats, words and files", meB.code === meA.code && B.listChats().length === 1 && B.loadChat(talk.id).msgs[1].parts[1].content === "<h1>Sunrise</h1>\n" && B.loadChat(talk.id).files.length === 1, B.listChats());
+  await new Promise((r) => setTimeout(r, 5));
+  B.changeChat(talk.id, { title: "About Gonka" });
+  await B.flush();
+  const s1 = await A.sync(true);
+  check("a change on one computer reaches the other; the newer side wins", s1.changed === true && A.loadChat(talk.id).title === "About Gonka", s1);
+  check("a second look changes nothing", (await A.sync(true)).changed === false);
+  A.saveChat({ id: "capp000000002", title: "Second", folderId: null, msgs: [] });
+  await A.flush(); await B.sync(true);
+  B.deleteChat("capp000000002");
+  await B.flush(); await A.sync(true);
+  check("a chat deleted on one computer goes on the other", B.listChats().length === 1 && A.listChats().length === 1 && accA.pieces.size === 1, [...accA.pieces.keys()]);
+  mode = "full";
+  A.saveChat({ id: "capp000000003", title: "No room", folderId: null, msgs: [] });
+  await A.flush();
+  check("a full room says so in plain words, and the chat stays here", /room for chats saved with your code is full/.test(A.status().syncTrouble) && A.listChats().length === 2);
+  mode = "ok";
+  check("to this device only: the locked copy is deleted at once, the chats stay here", (await A.setChatsMode("device")) === "device" && accA.pieces.size === 0 && A.listChats().length === 2 && A.status().chatsMode === "device" && A.status().syncTrouble === "");
+  A.saveChat({ id: "capp000000004", title: "Only here", folderId: null, msgs: [] });
+  await A.flush();
+  check("from then on nothing is saved with the code", accA.pieces.size === 0);
+  const sB = await B.sync(true);
+  check("the other computer learns it and keeps what it has", sB.mode === "device" && B.status().chatsMode === "device" && B.listChats().length === 1, sB);
+  const fileAt = path.join(tmp, "chats.gnot");
+  check("everything into one file, locked with the code", A.exportFile(fileAt) === 3 && !fs.readFileSync(fileAt, "utf8").includes("Only here") && JSON.parse(fs.readFileSync(fileAt, "utf8")).gnot === "use-gonka-chats");
+  const C = Use.make(path.join(tmp, "pc-c"), { base: () => BASE, safeStorage });
+  check("a file from another code asks for that code", (() => { try { C.importFile(fileAt); return false; } catch (e) { return e.needsCode === true; } })());
+  check("with the code the file opens; opened twice it adds nothing", C.importFile(fileAt, meA.code) === 3 && C.listChats().length === 3 && C.importFile(fileAt, meA.code) === 0);
+  check("a file that is not from Use Gonka is refused", (() => { fs.writeFileSync(path.join(tmp, "x.gnot"), "{}"); try { C.importFile(path.join(tmp, "x.gnot")); return false; } catch (e) { return /not a file saved from Use Gonka/.test(e.message); } })());
+  check("back to with my code: everything here is locked and saved with it", (await A.setChatsMode("code")) === "code" && accA.pieces.size === 3, [...accA.pieces.keys()]);
+  // another code typed where chats are saved with the code used until now
+  const D = Use.make(path.join(tmp, "pc-d"), { base: () => BASE, safeStorage });
+  const meD = await D.start();
+  D.saveChat({ id: "cdev000000001", title: "Saved with D's code", folderId: null, msgs: [] });
+  await D.flush();
+  D.saveChat({ id: "cdev000000002", title: "Not saved yet", folderId: null, msgs: [] });
+  await D.setCode(meA.code);
+  const idsD = D.listChats().map((c) => c.id);
+  check("another code typed: its chats come, the saved ones of the old code make room, one that was nowhere else stays", idsD.includes(talk.id) && !idsD.includes("cdev000000001") && idsD.includes("cdev000000002") && accounts.get(Use.loginOf(meD.code)).pieces.has("cdev000000001"), idsD);
+  await D.flush(); await A.sync(true);
+  check("the website's groups of chats are left alone", (() => { accA.pieces.set("index", { t: Date.now(), data: Use.lock(meA.code, { v: 1, folders: [{ id: "fweb", name: "Recipes" }], t: 1 }) }); return true; })() && (await A.sync(true)).changed === false && accA.pieces.has("index") && A.folders().length === 0);
+
+  check("the code went nowhere: every call carries a login key or nothing", seen.every((r) => r.auth === null || /^Bearer [0-9a-f]{64}$/.test(r.auth)) && !JSON.stringify(seen).includes(CODE) && !JSON.stringify(seen).includes(meA.code));
+
+  // The app's bridge: while the tool is off, nothing of it answers but "is it on?"; and the screen only shows
+  // a model's words escaped, and a built page with scripts off.
+  const mainSrc = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  const handlers = [...mainSrc.matchAll(/ipcMain\.handle\("(use:[A-Za-z]+)",\s*(\w+)\(/g)].map((m) => ({ name: m[1], by: m[2] }));
+  check("the bridge has its handlers", handlers.length >= 20, handlers.length);
+  check("off means off: every action but the status is closed without an address", handlers.every((h) => (h.name === "use:status" ? h.by === "wrap" : h.by === "useWrap")), handlers.filter((h) => h.name !== "use:status" && h.by !== "useWrap"));
+  check("the closing looks at the address each time", /const useWrap = \(fn\) => wrap\(async \(a\) => \{ if \(!useGonka\.status\(\)\.on\) throw/.test(mainSrc));
+  const preloadSrc = fs.readFileSync(path.join(__dirname, "..", "preload.js"), "utf8");
+  check("every handler is reachable from the window, and no other use: channel is", handlers.every((h) => preloadSrc.includes("\"" + h.name + "\"")) && [...preloadSrc.matchAll(/"(use:[A-Za-z]+)"/g)].every((m) => m[1] === "use:event" || handlers.some((h) => h.name === m[1])));
+  const screen = fs.readFileSync(path.join(__dirname, "..", "renderer", "use.js"), "utf8");
+  check("a built page is looked at with everything switched off", /<iframe[^>]*sandbox=""/.test(screen) && !/sandbox="[^"]*allow/.test(screen));
+  check("the screen opens no window and runs no text as code", !/window\.open\(|\beval\(|new Function\(/.test(screen));
+
+  server.close();
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* the system clears it */ }
+  console.log(`check-use: ${ok} passed, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.log("check-use stopped: " + (e && e.stack || e)); process.exit(1); });

@@ -94,7 +94,12 @@ const overridable = {
   // rate). The app sends none, so it changes nothing here.
   // 2026-10-30: a node set up start to finish with GNOT 1.8.5 on a rented
   // 8× A100 took part in epoch 442 and claimed its reward on 31 October.
-  checkedAgainst: { chain: "v0.2.16", on: "2026-10-23", realRun: "2026-10-30", feeGroups: ["epoch", "cosmos", "wasm"] },
+  // 2026-12-19: looked at against v0.2.17, live since 2026-12-18. Unfunded registration is retired there (the seed
+  // answers 410 Gone): the wallet signs MsgSubmitNewParticipant, as built for it in October, and pays the one-time
+  // surcharge of 500,000 gas, about 0.001 GNK, well inside setupNgonka. New fee groups: "onboarding" (that
+  // registration, at the cosmos rate), and "ibc", "devshard" and "vesting", whose messages the app never sends.
+  // No node has been set up from start to finish on v0.2.17 yet: realRun still says so.
+  checkedAgainst: { chain: "v0.2.17", on: "2026-12-19", realRun: "2026-10-30", feeGroups: ["epoch", "cosmos", "wasm", "ibc", "onboarding", "devshard", "vesting"] },
 
   // Where the daily comparison with the live network is published. The app
   // reads it at start: to say so plainly when Gonka has changed and this copy
@@ -355,6 +360,12 @@ const overridable = {
   // the published manifest can set it without a release.
   usageEndpoint: "https://gonkanetworkonboardingtool.com/functions/gnot-usage",
 
+  // Use Gonka (src/services/use.js, renderer/use.js): asking Gonka's models from this app, through GNOT's own
+  // Use Gonka service. `base` is that service's address. Empty means the tool is not shown and nothing of it can
+  // be reached; the published manifest can set it without a release, and only to an address on GNOT's website.
+  // maxTokens is the room one answer gets; timeoutMs how long one is waited for (a long file takes minutes).
+  useGonka: { base: "https://gonkanetworkonboardingtool.com/functions/gnot-use", maxTokens: 8192, timeoutMs: 600000 },
+
   docs: {
     // Community-run explorer/dashboard (same site as the faucet) — usually the
     // fastest to update; participants list is the page people check for "am I in".
@@ -426,6 +437,8 @@ const SAFE_PATH = /^[A-Za-z0-9._\/-]{1,160}$/;
 const ours = text(400, /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/gonkanetworkonboardinghub\/[A-Za-z0-9._\/%-]+$/);
 const oursOrOff = (v) => (v === "" ? "" : noDots(ours(v)));
 const ourWebsite = (v) => (v === "" ? "" : text(200, /^https:\/\/gonkanetworkonboardingtool\.com\/functions\/[a-z0-9-]{1,60}$/)(v));
+// The Use Gonka service: GNOT's website or a name under it, never anywhere else.
+const ourService = (v) => (v === "" ? "" : text(200, /^https:\/\/([a-z0-9-]{1,40}\.)?gonkanetworkonboardingtool\.com(\/[a-z0-9-]{1,40}){0,4}$/)(v));
 // A link the app opens in the browser: Gonka's site, GitHub, Discord, GNOT's website.
 const link = text(400, /^https:\/\/((www\.)?gonka\.ai|github\.com|discord\.com|discord\.gg|(www\.)?gonkanetworkonboardingtool\.com)(\/[A-Za-z0-9._~\/#?&=%+-]*)?$/);
 const sha256 = text(64, /^[0-9a-f]{64}$/);
@@ -477,6 +490,7 @@ const ACCEPT = {
   setupTook: text(600),
   firstDayCostGnk: number(0, 1000),
   usageEndpoint: ourWebsite,
+  useGonka: shape({ base: ourService, maxTokens: number(256, 65536), timeoutMs: number(10000, 1800000) }),
   docs: shape(Object.fromEntries(Object.keys(overridable.docs).map((k) => [k, link]))),
   // The release channel (src/update.js). A download is only ever one of GNOT's own release files, with its fingerprint.
   app: shape({

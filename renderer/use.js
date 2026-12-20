@@ -1,0 +1,1287 @@
+/**
+ * use.js — the Use Gonka screen: ask Gonka's models, have something written, have something built in a folder.
+ *
+ * The talking to the service, the folders and the files are the main process's work (src/services/use.js,
+ * workspace.js); this file is the screen. Three things it must never get wrong:
+ *
+ *  - A file is only written after the person has seen it and said yes. The loop that answers the model's tool
+ *    calls lives here for that reason: a write stops, shows the file, and waits.
+ *  - Nothing the model wrote is ever run in this window. Its words are escaped before they are shown, and a
+ *    page it built is looked at in a frame with scripts and the internet switched off.
+ *  - What is shown as used and left is what the service said, never a guess of this screen's.
+ *
+ * The code is the account: it is made on this computer with the first question, and the person is told to write
+ * it down. Chats are saved "with my code" (locked here, so the service cannot read them) or "on this device".
+ * The website's Use Gonka page is the same thing with the same words; a change here is made there too.
+ *
+ * The tool shows only when the service has an address (knowledge.js useGonka.base).
+ */
+(function () {
+  "use strict";
+
+  const ICON = {
+    use: `<svg viewBox="0 0 24 24"><path d="M5 4.5h14a1.8 1.8 0 011.8 1.8v8.4a1.8 1.8 0 01-1.8 1.8h-6.2L8 20.3v-3.8H5a1.8 1.8 0 01-1.8-1.8V6.3A1.8 1.8 0 015 4.5z"/><path d="M12 7.3l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg>`,
+    gonka: `<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="17.5" r="2"/><circle cx="19" cy="17.5" r="2"/><circle cx="12" cy="12.5" r="1.4"/><path d="M12 7v4M10.8 13.4 6.6 16.3M13.2 13.4l4.2 2.9"/></svg>`,
+    folder: `<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.3h7a2 2 0 012 2v7.7a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>`,
+    file: `<svg viewBox="0 0 24 24"><path d="M14 3.5H7.5a2 2 0 00-2 2v13a2 2 0 002 2h9a2 2 0 002-2V8z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h4"/></svg>`,
+    ok: `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+    plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
+    copy: `<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 00-2-2h-7a2 2 0 00-2 2v7a2 2 0 002 2h2"/></svg>`,
+    up: `<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`,
+    stop: `<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>`,
+    chev: `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>`,
+    dots: `<svg viewBox="0 0 24 24" class="is-fill"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>`,
+    Ask: `<svg viewBox="0 0 24 24"><path d="M5 5.5h14A1.5 1.5 0 0120.500 7v8a1.5 1.5 0 01-1.5 1.5h-6L8.5 20v-3.5H5A1.5 1.5 0 013.5 15V7A1.5 1.5 0 015 5.500z"/></svg>`,
+    Build: `<svg viewBox="0 0 24 24"><path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13"/></svg>`,
+    Write: `<svg viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16 5a2.1 2.1 0 013 3L8.5 18.5z"/><path d="M14 7l3 3"/></svg>`,
+    Plan: `<svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>`
+  };
+  // Things to try first. Each is said in the person's language and asked as it reads.
+  const EXAMPLES = [
+    { kind: "Ask", q: "What is Gonka, in a few sentences?" },
+    { kind: "Build", q: "Build a web page for a bakery called Sunrise" },
+    { kind: "Write", q: "Write a short, polite message to my landlord about a broken heater" },
+    { kind: "Plan", q: "Plan three dinners for this week that share ingredients" }
+  ];
+  // where a payment's public record can be looked at: a page of GNOT's website that reads it from the chain
+  const PAY_PAGE = "https://gonkanetworkonboardingtool.com/use-gonka/payment#";
+  // where to write to GNOT: a page of the website with a form (no mail address is shown anywhere)
+  const CONTACT_PAGE = "https://gonkanetworkonboardingtool.com/contact";
+  const NGONKA = 1e9;       // 1 GNK
+  const MAX_STEPS = 12;     // a runaway loop costs real GNK, so it stops itself
+  const FILE_KEEP = 200000; // a made file's text is kept with its chat up to this length (src/services/use.js)
+
+  const U = {
+    info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, folders: [], chats: [], trouble: "",
+    cur: null, draft: null, msgs: [], run: null, live: null, gate: null, pane: null, edit: null, sheet: null, n: 0, timer: 0, syncTimer: 0, factsAt: 0
+  };
+  const useOn = () => !!(typeof S !== "undefined" && S.K && S.K.useGonka && S.K.useGonka.base);
+  const onScreen = () => document.body.classList.contains("on-use");
+  const mid = () => "m" + Date.now().toString(36) + (U.n++);
+  const folderById = (id) => U.folders.find((f) => f.id === id) || null;
+  const folderNow = () => folderById(U.cur ? U.cur.folderId : U.draft);
+  const lineCount = (s) => String(s || "").split("\n").length;
+  const isPage = (name) => /\.(html?|svg)$/i.test(String(name || ""));
+  // A long path, cut so that the part that tells folders apart stays: its end.
+  const nearEnd = (p) => { const parts = String(p || "").split(/[\\/]/).filter(Boolean); return parts.length <= 2 ? String(p || "") : "…" + (String(p).includes("\\") ? "\\" : "/") + parts.slice(-2, -1)[0]; };
+  const titleOf = (q) => { const s = q.trim().replace(/\s+/g, " "); return s.length <= 44 ? s : s.slice(0, s.lastIndexOf(" ", 44) > 20 ? s.lastIndexOf(" ", 44) : 44) + "…"; };
+
+  /* ---- numbers: GNK in few digits, tokens in plain words ---- */
+  // GNK in few digits: 240 · 12.3 · 0.1 · 0.062 · "< 0.001". The exact amount is the service's to keep, not the screen's.
+  const gnk = (n) => {
+    const g = (Number(n) || 0) / NGONKA;
+    if (g <= 0) return "0";
+    if (g < 0.001) return "< " + (0.001).toLocaleString(undefined, { maximumFractionDigits: 3 });
+    return g >= 100 ? Math.round(g).toLocaleString() : g >= 1 ? (Math.round(g * 10) / 10).toLocaleString() : Number(g.toPrecision(2)).toLocaleString(undefined, { maximumFractionDigits: 4 });
+  };
+  const num = (n) => Math.round(Number(n) || 0).toLocaleString();
+  const perToken = () => (U.me && U.me.perToken) || (U.info && U.info.perToken) || 0;
+  function tokensFor(ngonka) {
+    const p = perToken();
+    if (!p || ngonka <= 0) return "";
+    const n = ngonka / p;
+    return n >= 1e6 ? t("About {n} million tokens", { n: (n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 }) })
+      : t("About {n} tokens", { n: num(n >= 1000 ? Math.round(n / 1000) * 1000 : n) });
+  }
+  const modelName = (id) => { const m = U.info && U.info.models.find((x) => x.id === id); return m ? m.name : String(id || ""); };
+  const dayHere = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const dayUtc = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  // a code that never held anything: its day had no starting amount left, so nothing was "used up"
+  const never = (u) => !!u && u.balance <= 0 && !u.started && !u.added && !u.spent;
+
+  /* ---- the globe from GNOT's films (renderer/globe.js), in the app's own colours ---- */
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const globeOn = (cv, o) => (window.GonkaGlobe && cv ? window.GonkaGlobe(cv, Object.assign({ ink: () => cssVar("--text") || "#eaeae8", glow: () => cssVar("--glow") || "127,176,148" }, o)) : null);
+  // where the globe stands in the Use Gonka panel of the home screen: at the far end, running a little off the edge
+  const homePlace = (w, h) => (w < 720 ? { cx: w - 60, cy: 96, R: 120 } : { cx: w - Math.min(w * 0.19, 236), cy: h * 0.54, R: Math.min(h * 0.82, w * 0.2) });
+
+  /* ================= the home screen: Use Gonka is an ask box, ready to type into ================= */
+  window.ugHomePanel = () => (!useOn() ? "" : `
+      <section class="home-ask" id="home-ask">
+        <canvas class="home-ask-globe" id="home-globe" aria-hidden="true"></canvas>
+        <button class="home-ask-go" id="tool-use" aria-label="${esc(t("Open Use Gonka"))}"><i aria-hidden="true">→</i></button>
+        <div class="home-ask-in">
+          <div class="home-ask-head">
+            <span class="tool-icon" aria-hidden="true">${ICON.use}</span>
+            <div><div class="home-ask-name"><span class="tool-name">Use Gonka</span><span class="tool-badge live">${esc(t("New"))}</span></div><span class="tool-tag">${esc(t("Ask, write, build. The Gonka network answers."))}</span></div>
+          </div>
+          <div class="a-box home-box">
+            <textarea id="h-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
+            <button class="a-send" id="h-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
+          </div>
+          <div class="home-chips">${EXAMPLES.map((e, k) => { const q = t(e.q); return `<button class="home-chip" data-hex="${k}"><i>${esc(t(e.kind))}</i>${esc(q.length > 34 && q.lastIndexOf(" ", 34) > 10 ? q.slice(0, q.lastIndexOf(" ", 34)) + "…" : q)}</button>`; }).join("")}</div>
+          <div class="home-ask-foot"><span id="h-left"></span></div>
+        </div>
+      </section>`);
+  window.ugWireHome = () => {
+    const panel = $("#home-ask"), wrap = $("#home .home-wrap");
+    if (wrap) wrap.classList.toggle("has-use", !!panel);
+    if (!panel) return;
+    $("#tool-use").onclick = () => showUse();
+    // a click anywhere on the panel opens Use Gonka. The whole ask box and the examples keep their own work: type, or ask.
+    panel.onclick = (e) => {
+      if (e.target.closest(".home-box")) { if (!e.target.closest("button")) $("#h-input").focus(); return; }
+      if (e.target.closest("button")) return;
+      showUse();
+    };
+    // a question typed here starts a new chat in Use Gonka
+    const hIn = $("#h-input"), hSend = $("#h-send");
+    const fromHome = async (q) => { q = String(q || "").trim(); if (!q) return; await showUse(); newChat(null); ask(q); };
+    hIn.oninput = () => { if (hIn.value) hIn.dir = "auto"; else hIn.removeAttribute("dir"); hIn.style.height = "52px"; hIn.style.height = Math.min(120, Math.max(52, hIn.scrollHeight)) + "px"; hSend.disabled = !hIn.value.trim(); };
+    hIn.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); fromHome(hIn.value); } };
+    hSend.onclick = () => fromHome(hIn.value);
+    panel.querySelectorAll("[data-hex]").forEach((b) => { b.onclick = () => fromHome(t(EXAMPLES[Number(b.dataset.hex)].q)); });
+    globeOn($("#home-globe"), { n: 150, link: 0.44, place: homePlace });
+    // ready to type into, unless the person is doing something else on this screen
+    if (document.body.classList.contains("on-home") && (!document.activeElement || document.activeElement === document.body) && !$("#sheet")) hIn.focus({ preventScroll: true });
+    homeFacts();
+  };
+  // The line under the ask box: what a newcomer starts with, or what is left. Asked of the service at most once a minute.
+  function paintHomeLeft() {
+    const el = $("#h-left"); if (!el) return;
+    const u = U.hasCode ? U.me : null, start = U.info ? U.info.start : null;
+    if (u) el.textContent = never(u) ? t("Today's starting amounts are all taken.") : gnk(u.balance) + " " + t("GNK left");
+    else if (U.hasCode) el.textContent = "";
+    else if (start === 0) el.textContent = t("Today's starting amounts are all taken.");
+    else el.textContent = (start ? [gnk(start) + " " + t("GNK to start, on us"), tokensFor(start)] : []).concat(t("No sign-up, no card")).filter(Boolean).join(" · ");
+  }
+  async function homeFacts() {
+    paintHomeLeft();
+    if (Date.now() - U.factsAt < 60000) return;
+    U.factsAt = Date.now();
+    try {
+      const st = await api("useStatus");
+      applyStatus(st);
+      if (st.hasCode) U.me = await api("useMe"); else U.info = await api("useInfo");
+    } catch (_) { /* the line stays as it was */ }
+    paintHomeLeft();
+  }
+  window.ugRedraw = () => {
+    if (!onScreen()) return;
+    const box = $("#a-input"), kept = box ? box.value : "";
+    closeMenu(); renderUse();
+    const again = $("#a-input"); if (again && kept) { again.value = kept; again.oninput(); }
+    if (U.sheet === "use") openUsage(); else if (U.sheet === "code") openCode(); else if (U.sheet === "add") openAdd();
+  };
+
+  async function showUse() {
+    if (!useOn()) return;
+    document.body.classList.remove("on-home", "on-monitor");
+    document.body.classList.add("on-use");
+    document.title = "Use Gonka — GNOT";
+    window.gonka.setCloseGuard(!!S.connected && !S.setupFinished);
+    renderUse();
+    const b = $("#a-input"); if (b) b.focus();
+    clearInterval(U.syncTimer);
+    U.syncTimer = setInterval(() => { if (onScreen() && !document.hidden) syncNow(false); }, 45000);
+    await load();
+  }
+  window.showUse = showUse;
+  function leaveUse() {
+    halt(); closeMenu(); closeSheet();
+    clearInterval(U.syncTimer); U.syncTimer = 0;
+    document.body.classList.remove("on-use");
+    U.factsAt = 0;
+    showHome();
+  }
+
+  const applyStatus = (st) => { U.hasCode = !!st.hasCode; U.codeSaved = !!st.codeSaved; U.chatsMode = st.chatsMode === "device" ? "device" : "code"; U.syncTrouble = st.syncTrouble || ""; U.folders = st.folders || U.folders; };
+  async function load() {
+    try {
+      const st = await api("useStatus");
+      applyStatus(st); U.model = U.model || st.model;
+      U.chats = await api("useChats");
+      renderTree(); renderBalance();
+    } catch (e) { U.trouble = e.message; renderBalance(); return; }
+    api("useInfo").then((i) => {
+      U.info = i; U.trouble = "";
+      if (!U.model || !i.models.some((m) => m.id === U.model)) U.model = (i.models[0] || {}).id || null;
+      renderBalance();
+    }).catch((e) => { U.trouble = e.message; renderBalance(); });
+    if (U.hasCode) { refreshMe(); syncNow(false); }
+  }
+  async function refreshMe() {
+    try { U.me = await api("useMe"); U.hasCode = true; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; U.trouble = ""; } catch (e) { U.trouble = e.message; }
+    renderBalance(); renderTree(); drawCodeCard();
+    if (U.sheet === "use") openUsage();
+  }
+  async function reloadLists() {
+    try { U.folders = await api("useFolders"); U.chats = await api("useChats"); } catch (_) { /* the lists stay as they were */ }
+    renderTree(); renderHead();
+  }
+  /* Chats that are saved with the code: this computer and the locked copy are brought to the same state when the
+     screen opens, every little while it is open, and when the window is come back to. */
+  let syncBusy = false;
+  async function syncNow(force) {
+    if (syncBusy || !U.hasCode || U.chatsMode === "device") return;
+    syncBusy = true;
+    try {
+      const r = await api("useSync", { force: !!force });
+      U.syncTrouble = r.trouble || "";
+      if (r.mode === "device" && U.chatsMode !== "device") { U.chatsMode = "device"; renderTree(); if (U.sheet === "code") openCode(); }
+      if (r.changed) await afterChange();
+    } catch (_) { /* tried again at the next turn */ }
+    syncBusy = false;
+  }
+  // chats came or went: the list is read again, and the open chat too, unless it is being answered right now
+  async function afterChange() {
+    await reloadLists();
+    if (U.run || !U.cur) return;
+    const row = U.chats.find((c) => c.id === U.cur.id);
+    if (!row) { U.cur = null; U.msgs = []; U.pane = null; renderTree(); renderHead(); renderThread(); renderPane(); return; }
+    if (U.cur.updated && row.updated > U.cur.updated) await show(U.cur.id);
+  }
+  window.addEventListener("focus", () => { if (onScreen()) syncNow(false); });
+
+  /* ================= small menus ================= */
+  let MENU = null;
+  function closeMenu() { if (MENU) { MENU.el.remove(); if (MENU.anchor) MENU.anchor.classList.remove("is-open"); MENU = null; } }
+  // items: { text, onPick, danger, sure, on, note } or { head }
+  function openMenu(anchor, items, up) {
+    const same = MENU && MENU.anchor === anchor;
+    closeMenu();
+    if (same) return;
+    const el = document.createElement("div");
+    el.className = "a-menu"; el.setAttribute("role", "menu");
+    items.forEach((it) => {
+      if (it.head) { const h = document.createElement("i"); h.textContent = it.head; el.appendChild(h); return; }
+      const b = document.createElement("button");
+      b.className = (it.danger ? "is-danger" : "") + (it.on ? " is-on" : "");
+      b.innerHTML = `<span>${esc(it.text)}</span>${it.note ? `<em>${esc(it.note)}</em>` : ""}`;
+      let asked = false;
+      b.onclick = (e) => { e.stopPropagation(); if (it.sure && !asked) { asked = true; b.firstChild.textContent = it.sure; return; } closeMenu(); it.onPick(); };
+      el.appendChild(b);
+    });
+    document.body.appendChild(el);
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    const rtl = document.documentElement.dir === "rtl";
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, (up ? !rtl : rtl) ? r.left : r.right - w));
+    const top = up ? Math.max(8, r.top - h - 6) : Math.min(window.innerHeight - h - 8, r.bottom + 4);
+    el.style.left = left + "px"; el.style.top = top + "px";
+    anchor.classList.add("is-open");
+    MENU = { el, anchor };
+  }
+  document.addEventListener("mousedown", (e) => { if (MENU && !MENU.el.contains(e.target) && !MENU.anchor.contains(e.target)) closeMenu(); });
+  // a click anywhere in an ask box puts the cursor in it
+  document.addEventListener("click", (e) => {
+    const box = e.target.closest && e.target.closest("#use .a-box");
+    if (!box || e.target.closest("button, a, select, [role=menu]")) return;
+    const ta = box.querySelector("textarea"); if (ta) ta.focus();
+  });
+
+  /* ================= the screen ================= */
+  function renderUse() {
+    $("#use").innerHTML = `
+      <aside class="use-rail">
+        <div class="brand">
+          <a href="#" class="rail-home" id="a-home"><span aria-hidden="true">←</span> ${esc(t("All tools"))}</a>
+          <div class="title">Use Gonka</div>
+          <div class="sub">${esc(t("Ask · write · build"))}</div>
+        </div>
+        <div class="a-rail-top"><button class="a-rail-btn" id="a-new">${ICON.plus}${esc(t("New chat"))}</button></div>
+        <div class="use-rail-body" id="a-tree"></div>
+        <div class="a-rail-foot" id="a-bal-sec"></div>
+      </aside>
+      <div class="a-main">
+        <div class="a-head" id="a-head"></div>
+        <div class="a-thread" id="a-thread"><div class="a-col" id="a-col"></div></div>
+        <div class="a-composer"><div class="a-box">
+          <textarea id="a-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
+          <div class="a-box-row">
+            <button class="a-pill" id="a-pill"></button>
+            <button class="a-pill" id="a-model"></button>
+            <span class="a-box-hint"></span>
+            <button class="a-send" id="a-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
+          </div>
+        </div></div>
+      </div>`;
+    $("#a-home").onclick = (e) => { e.preventDefault(); leaveUse(); };
+    $("#a-new").onclick = () => newChat(null);
+    const input = $("#a-input"), send = $("#a-send");
+    input.oninput = () => { if (input.value) input.dir = "auto"; else input.removeAttribute("dir"); input.style.height = "54px"; input.style.height = Math.min(180, Math.max(54, input.scrollHeight)) + "px"; if (!U.run) send.disabled = !input.value.trim(); };
+    input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+    send.onclick = () => (U.run ? halt() : submit());
+    $("#a-pill").onclick = (e) => pickFolder(e.currentTarget, true);
+    $("#a-model").onclick = (e) => {
+      const models = (U.info && U.info.models) || [];
+      if (!models.length) return;
+      // no model carries a label: they are listed as the service gives them, the fastest first
+      openMenu(e.currentTarget, [{ head: t("Models run by Gonka's hosts. They read and write text.") },
+        ...models.map((m) => ({ text: m.name, on: m.id === U.model, onPick: () => { U.model = m.id; api("useSetModel", { id: m.id }).catch(() => {}); renderBalance(); } }))], true);
+    };
+    renderTree(); renderBalance(); renderHead(); renderThread(); renderPane(); paintSend();
+  }
+  const submit = () => { const input = $("#a-input"); const q = input.value.trim(); if (!q || U.run) return; input.value = ""; input.style.height = "54px"; ask(q); };
+  function paintSend() {
+    const send = $("#a-send"); if (!send) return;
+    const b = !!U.run;
+    send.classList.toggle("is-stop", b); send.innerHTML = b ? ICON.stop : ICON.up; send.setAttribute("aria-label", b ? t("Stop") : t("Send"));
+    send.disabled = b ? false : !$("#a-input").value.trim();
+  }
+
+  /* An answer that was still coming when the app closed, or the chat was left: it is over, and says so. */
+  const settle = (msgs) => (msgs || []).map((m) => (m.who === "gonka" && m.state !== "done"
+    ? { ...m, state: "done", stopped: true, parts: (m.parts || []).map((p) => (p && p.type === "file" && p.stage !== "done" && p.stage !== "failed" ? { ...p, stage: "denied" } : p)) } : m));
+  // What is kept of a conversation: the words, and for each file its name, what became of it, and its text when it
+  // was saved (up to FILE_KEEP signs), so the chat shows the file on another computer and on the website too.
+  // Where a folder is on this computer is never part of it.
+  const keepText = (p) => { const s = p.whole != null ? p.whole : p.content; return p.stage === "done" && typeof s === "string" && s.length <= FILE_KEEP ? s : undefined; };
+  const kept = (msgs) => msgs.map((m) => (m.who !== "gonka" ? m : {
+    ...m, parts: (m.parts || []).filter(Boolean).map((p) => (p.type === "file" ? { type: "file", name: p.name, verb: p.verb, stage: p.stage, lines: p.lines, folderId: p.folderId, where: p.where, error: p.error, content: keepText(p) } : { type: p.type, text: p.text }))
+  }));
+  async function persist(chat, msgs) {
+    if (!chat) return;
+    const files = [];
+    msgs.forEach((m) => (m.parts || []).forEach((p) => { if (p && p.type === "file" && p.stage === "done" && p.folderId && !files.some((x) => x.name === p.name && x.folderId === p.folderId)) files.push({ name: p.name, folderId: p.folderId }); }));
+    try { const r = await api("useChatSave", { chat: { id: chat.id, title: chat.title, folderId: chat.folderId || null, msgs: kept(msgs), files } }); if (r && r.updated) chat.updated = r.updated; } catch (_) { /* shown again next time it is saved */ }
+    await reloadLists();
+  }
+
+  async function show(id, folderId) {
+    let c = null;
+    if (id) { try { c = await api("useChatLoad", { id }); } catch (e) { toast(t(e.message)); } }
+    U.cur = c; U.draft = c ? null : (folderId || null); U.msgs = c ? settle(c.msgs) : []; U.pane = null;
+    renderTree(); renderHead(); renderThread(); renderPane();
+    const b = $("#a-input"); if (b) b.focus();
+  }
+  function newChat(folderId) { halt(); show(null, folderId); }
+  function openChat(id) { if (U.cur && id === U.cur.id) return; halt(); show(id); }
+
+  /* ----- the list at the left: folders, chats ----- */
+  // A folder here is a real folder on this computer: its chats may create and change files in it, after asking.
+  async function addFolder() {
+    let id = null;
+    try { id = await api("useFolderPick"); } catch (e) { toast(t(e.message)); }
+    if (id) await reloadLists();
+    return id;
+  }
+  async function setChatFolder(fid) {
+    if (U.cur) { U.cur.folderId = fid || null; try { const r = await api("useChatChange", { id: U.cur.id, change: { folderId: fid || null } }); if (r && r.updated) U.cur.updated = r.updated; } catch (_) { /* a chat not saved yet */ } await reloadLists(); }
+    else { U.draft = fid || null; renderTree(); renderHead(); }
+    renderThread.kicker();
+  }
+  // The folder for this chat. `gate` is a file waiting to know where it may go.
+  async function pickFolder(anchor, up, gate) {
+    const now = folderNow();
+    const chosen = async (fid) => { if (fid === undefined) return; await setChatFolder(fid); if (gate && fid) gate({ folder: fid }); };
+    const another = async () => { const id = await addFolder(); if (id) await chosen(id); };
+    if (!U.folders.length) return another();
+    openMenu(anchor, [
+      { head: t("Gonka works only inside the folder you choose.") },
+      ...U.folders.filter((f) => f.there).map((f) => ({ text: f.name, note: nearEnd(f.path), on: !!now && now.id === f.id, onPick: () => chosen(f.id) })),
+      { text: t("Another folder…"), onPick: another },
+      ...(now && !gate ? [{ text: t("No folder: only talk"), onPick: () => chosen(null) }] : [])
+    ], up);
+  }
+  function nameInput(initial, done) {
+    const el = document.createElement("input");
+    el.className = "a-name"; el.value = initial || ""; el.maxLength = 60;
+    let over = false;
+    const end = (v) => { if (over) return; over = true; done(v); };
+    el.onkeydown = (e) => { if (e.key === "Enter") end(el.value.trim()); if (e.key === "Escape") end(""); };
+    el.onblur = () => end(el.value.trim());
+    setTimeout(() => { el.focus(); el.select(); }, 0);
+    return el;
+  }
+  function renderTree() {
+    const box = $("#a-tree"); if (!box) return;
+    box.innerHTML = "";
+    const add = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); const el = d.firstChild; box.appendChild(el); return el; };
+    const curId = U.cur && U.cur.id;
+    const chatRow = (c, into) => {
+      if (U.edit && U.edit.kind === "chat" && U.edit.id === c.id) {
+        into.appendChild(nameInput(c.title, async (v) => { U.edit = null; if (v) { try { const r = await api("useChatChange", { id: c.id, change: { title: v } }); if (U.cur && U.cur.id === c.id) { U.cur.title = v; if (r && r.updated) U.cur.updated = r.updated; } } catch (e) { toast(t(e.message)); } } reloadLists(); }));
+        return;
+      }
+      const row = document.createElement("div");
+      row.className = "a-li" + (c.id === curId ? " is-on" : "");
+      row.innerHTML = `<button class="a-li-main" title="${esc(c.title)}"><span dir="auto">${esc(c.title || t("New chat"))}</span></button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button>`;
+      row.firstChild.onclick = () => openChat(c.id);
+      const move = async (fid) => { try { const r = await api("useChatChange", { id: c.id, change: { folderId: fid } }); if (U.cur && U.cur.id === c.id) { U.cur.folderId = fid; if (r && r.updated) U.cur.updated = r.updated; } } catch (e) { toast(t(e.message)); } reloadLists(); };
+      row.lastChild.onclick = (e) => openMenu(e.currentTarget, [
+        { text: t("Rename"), onPick: () => { U.edit = { kind: "chat", id: c.id }; renderTree(); } },
+        ...U.folders.filter((f) => f.id !== c.folderId).map((f) => ({ text: t("Move to “{name}”", { name: f.name }), onPick: () => move(f.id) })),
+        ...(folderById(c.folderId) ? [{ text: t("Take out of the folder"), onPick: () => move(null) }] : []),
+        { text: t("Delete"), danger: true, sure: t("Delete for good?"), onPick: async () => { if (c.id === curId) { halt(); U.cur = null; U.msgs = []; U.pane = null; renderThread(); renderPane(); } try { await api("useChatDelete", { id: c.id }); } catch (e) { toast(t(e.message)); } reloadLists(); } }
+      ]);
+      into.appendChild(row);
+    };
+
+    const fh = add(`<div class="a-list-h"><span>${esc(t("Folders"))}</span><button aria-label="${esc(t("Add a folder"))}" title="${esc(t("Add a folder"))}">${ICON.plus}</button></div>`);
+    fh.lastChild.onclick = () => addFolder();
+    U.folders.forEach((f) => {
+      const chats = U.chats.filter((c) => c.folderId === f.id);
+      if (U.edit && U.edit.kind === "folder" && U.edit.id === f.id) {
+        box.appendChild(nameInput(f.name, async (v) => { U.edit = null; if (v) { try { await api("useFolderChange", { id: f.id, change: { name: v } }); } catch (e) { toast(t(e.message)); } } reloadLists(); }));
+      } else {
+        const row = add(`<div class="a-li${!U.cur && U.draft === f.id ? " is-on" : ""}"><button class="a-li-main" title="${esc(f.there ? f.path : t("That folder can't be found on this computer any more."))}"><span class="a-chev${f.open ? " is-open" : ""}">${ICON.chev}</span>${ICON.folder}<span>${esc(f.name)}</span>${chats.length ? `<em>${chats.length}</em>` : ""}</button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button></div>`);
+        row.firstChild.onclick = async () => { f.open = !f.open; renderTree(); api("useFolderChange", { id: f.id, change: { open: f.open } }).catch(() => {}); };
+        row.lastChild.onclick = (e) => openMenu(e.currentTarget, [
+          { head: f.path },
+          ...(f.there ? [{ text: t("New chat in this folder"), onPick: () => newChat(f.id) }] : []),
+          { text: t("Rename here"), onPick: () => { U.edit = { kind: "folder", id: f.id }; renderTree(); } },
+          { text: t("Take off the list"), danger: true, sure: t("Take it off? The folder itself stays."), onPick: async () => { try { await api("useFolderRemove", { id: f.id }); } catch (e) { toast(t(e.message)); } if (U.cur && U.cur.folderId === f.id) U.cur.folderId = null; if (U.draft === f.id) U.draft = null; if (U.pane && U.pane.folderId === f.id) { U.pane = null; renderPane(); } await reloadLists(); if (!U.run && U.msgs.length) renderThread(); } }
+        ]);
+      }
+      if (f.open) {
+        const inside = add(`<div class="a-folder-in"></div>`);
+        chats.forEach((c) => chatRow(c, inside));
+        const files = [];
+        chats.forEach((c) => (c.files || []).forEach((x) => { if (x.folderId === f.id && !files.includes(x.name)) files.push(x.name); }));
+        files.slice(0, 12).forEach((name) => { const b = document.createElement("button"); b.className = "a-li-file"; b.innerHTML = `<i></i>${esc(name)}`; b.title = t("Open what Gonka built"); b.onclick = () => openFile(f.id, name); inside.appendChild(b); });
+        if (f.there) { const nb = document.createElement("button"); nb.className = "a-li-new"; nb.innerHTML = ICON.plus + esc(t("New chat here")); nb.onclick = () => newChat(f.id); inside.appendChild(nb); }
+      }
+    });
+    if (!U.folders.length) add(`<p class="a-list-none">${esc(t("Add a folder for Gonka to build in. It asks before it saves a file."))}</p>`);
+
+    add(`<div class="a-list-h"><span>${esc(t("Chats"))}</span></div>`);
+    const loose = U.chats.filter((c) => !folderById(c.folderId));
+    loose.forEach((c) => chatRow(c, box));
+    if (!loose.length) add(`<p class="a-list-none">${esc(U.chats.length ? t("All your chats are in folders.") : t("No chats yet."))}</p>`);
+    // how the chats are saved, said openly; a press opens the place where it is changed
+    if (U.hasCode) {
+      const k = add(`<button class="a-kept" title="${esc(t("How your chats are saved"))}">${esc(saveWords()[U.chatsMode].now)}<i aria-hidden="true">›</i></button>`);
+      k.onclick = () => openCode("save");
+    }
+
+    const pill = $("#a-pill"), f = folderNow();
+    if (pill) { pill.className = "a-pill" + (f ? " is-set" : ""); pill.innerHTML = ICON.folder + "<span>" + esc(f ? f.name : t("No folder yet")) + "</span>"; }
+  }
+  function renderHead() {
+    const el = $("#a-head"); if (!el) return;
+    const f = folderNow();
+    el.innerHTML = `${f ? `${ICON.folder}<b>${esc(f.name)}</b><i>/</i>` : ""}<span dir="auto">${esc(U.cur ? U.cur.title : t("New chat"))}</span>`;
+  }
+  /** A file Gonka built, opened from the list: read from the folder as it is now. */
+  async function openFile(folderId, name) {
+    try {
+      const r = await api("useWsRead", { folderId, file: name });
+      U.pane = { name, text: r.text, cut: !!r.truncated, saved: true, folderId, tab: isPage(name) ? "preview" : "code" };
+      renderPane();
+    } catch (e) { toast(t(e.message)); }
+  }
+
+  /* ----- what is left ----- */
+  const share = (u) => Math.max(0, Math.min(1, u.balance / Math.max(u.started + u.added, u.balance, 1)));
+  const level = (u) => (u.balance <= 0 ? " is-out" : share(u) < 0.2 ? " is-low" : "");
+  /** How much is left, in percent with one decimal. Rounded down, so it never says 100 once something was used. */
+  const leftPct = (u) => {
+    const p = share(u) * 100;
+    if (u.balance <= 0) return "0";
+    if (p >= 100) return "100";
+    return Math.max(0.1, Math.floor(p * 10) / 10).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  };
+  const meter = (u) => `<span class="a-meter${level(u)}" role="img" aria-label="${esc(t("{n}% left", { n: leftPct(u) }))}"><i style="width:${(share(u) * 100).toFixed(2)}%"></i></span>`;
+  function renderBalance() {
+    const m = $("#a-model");
+    if (m) m.innerHTML = `<span>${esc(U.model ? modelName(U.model) : t("Model"))}</span><span class="a-pill-chev">${ICON.chev}</span>`;
+    const sec = $("#a-bal-sec"); if (!sec) return;
+    const u = U.me, taken = t("Today's starting amounts are all taken. Add GNK to start, or come back tomorrow.");
+    const due = U.hasCode && !U.codeSaved;                       // the code is made and not yet written down
+    const head = (mark) => `<span class="a-use-h"><span>${esc(t("Your usage"))}</span>${mark ? `<em>${esc(mark)}</em>` : ""}<i>${ICON.chev}</i></span>`;
+    let card, again = false;
+    if (u && never(u)) card = `${head("")}<span class="a-bal-note is-first">${esc(taken)}</span>`;
+    else if (u) card = `${head(level(u) ? (u.balance <= 0 ? t("Used up") : t("Almost used up")) : "")}<span class="a-bal">${gnk(u.balance)}<small>${esc(t("GNK left"))}</small></span>${meter(u)}<span class="a-bal-note">${esc(u.balance > 0 ? tokensFor(u.balance) : t("Add GNK to go on"))}</span>`;
+    else if (U.hasCode || U.trouble) { card = `${head("")}<span class="a-bal-note is-first">${esc(U.trouble ? t(U.trouble) : t("Asking the service…"))}</span>`; again = true; }
+    else {
+      // nothing asked yet: what you start with
+      const start = U.info ? U.info.start : null, about = start ? tokensFor(start) : "";
+      card = start === 0 ? `${head("")}<span class="a-bal-note is-first">${esc(taken)}</span>`
+        : `${head("")}<span class="a-bal">${start ? gnk(start) : "…"}<small>${esc(t("GNK to start, on us"))}</small></span><span class="a-bal-note is-first">${about ? esc(about) + ".<br>" : ""}${esc(t("No sign-up, no card."))}</span>`;
+    }
+    sec.innerHTML = `<button class="a-use-btn" id="a-bal" title="${esc(t("Open your usage"))}">${card}</button>
+      <div class="a-bal-row">${again ? `<button id="a-again">${esc(t("Try again"))}</button>` : `<button id="a-add">${ICON.plus}${esc(t("Add GNK"))}</button>`}<button id="a-code" class="${due ? "is-due" : ""}">${due ? `<i class="a-dot"></i>` : ""}${esc(U.hasCode ? t("Your code") : t("I have a code"))}</button></div>`;
+    const on = (id, f) => { const b = $("#" + id); if (b) b.onclick = f; };
+    on("a-add", () => openAdd()); on("a-bal", () => openUsage()); on("a-code", () => openCode()); on("a-again", () => { U.trouble = ""; renderBalance(); load(); });
+  }
+
+  /* ----- showing an answer: everything is escaped first, and only a few shapes are turned back into markup ----- */
+  function inline(s) {
+    let h = esc(s);
+    h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+    h = h.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    h = h.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
+    h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, url) => `<a href="#" data-href="${url}">${label}</a>`);
+    return h;
+  }
+  function md(src) {
+    const out = [];
+    String(src || "").split(/```/).forEach((block, bi) => {
+      if (bi % 2 === 1) { const nl = block.indexOf("\n"); out.push(`<pre><code>${esc((nl >= 0 ? block.slice(nl + 1) : block).replace(/\n$/, ""))}</code></pre>`); return; }
+      let list = null, para = [];
+      const flushPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; } };
+      const flushList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
+      for (const line of block.split("\n")) {
+        const h = /^(#{1,6})\s+(.*)$/.exec(line), ul = /^\s*[-*•]\s+(.*)$/.exec(line), ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+        if (h) { flushPara(); flushList(); out.push(`<h4>${inline(h[2])}</h4>`); }
+        else if (ul || ol) { flushPara(); const tag = ul ? "ul" : "ol"; if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; } list.items.push((ul || ol)[1]); }
+        else if (!line.trim()) { flushPara(); flushList(); }
+        else { flushList(); para.push(line); }
+      }
+      flushPara(); flushList();
+    });
+    return out.join("");
+  }
+  /** Reasoning models put their thinking inside <think>…</think> in the text. */
+  function splitThinking(text) {
+    const s = String(text || ""), open = s.indexOf("<think>");
+    if (open < 0) return { thinking: "", answer: s };
+    const close = s.indexOf("</think>", open);
+    if (close < 0) return { thinking: s.slice(open + 7), answer: s.slice(0, open) };
+    return { thinking: s.slice(open + 7, close), answer: (s.slice(0, open) + s.slice(close + 8)).replace(/^\s+/, "") };
+  }
+  /** Some models spill the shape of their tool calls into ordinary text. */
+  const cleanAnswer = (text) => String(text || "")
+    .replace(/<\/?(?:invoke|parameter|function_calls|tool_call|tools?)[^>]*>/gi, "")
+    .replace(/\|?\s*DSML\s*\|?/g, "")
+    .replace(/<\/?\s*\|?\s*tool_calls?\s*\|?\s*>?\]?\}?/gi, "")
+    .replace(/\n{3,}/g, "\n\n").trim();
+
+  // The answer comes from the network, not from one machine: the words say so.
+  const STATE = () => ({ finding: t("Asking the Gonka network"), answering: t("Gonka is answering"), writing: t("Writing the file"), waiting: t("Waiting for you") });
+  /** Is this file in a folder that is on this computer? Otherwise only its kept text can be shown. */
+  const inFolderHere = (p) => { const f = p.folderId ? folderById(p.folderId) : null; return !!(f && f.there); };
+  const hasText = (p) => typeof p.content === "string" || typeof p.whole === "string";
+  function fileHtml(m, i) {
+    const p = m.parts[i], f = folderById(p.folderId) || folderNow(), where = f ? f.name : p.where || "";
+    const at = `data-m="${m.id}" data-i="${i}"`, name = esc(p.name || t("a file"));
+    const top = (meta, ok) => `<div class="a-file-top"><span class="a-file-ico${ok ? " is-ok" : ""}">${ok ? ICON.ok : ICON.file}</span><div><div class="a-file-name">${name}</div><div class="a-file-meta">${esc(meta)}</div></div>`;
+    const ready = t("{n} lines · ready, not saved yet", { n: num(p.lines) });
+    if (p.stage === "writing") return `${top(t("writing · line {n}", { n: num(p.lines || 1) }))}</div><pre class="a-file-tail">${esc(p.tail || "")}</pre>`;
+    if (p.stage === "folder") return `${top(ready)}</div>
+      <div class="a-ask"><h5>${esc(t("Where may Gonka put it?"))}</h5>
+        <p>${esc(t("Gonka works only inside the folder you choose."))}</p>
+        <div class="btn-row"><button class="primary" data-act="folder" ${at}>${esc(t("Choose a folder"))}</button><button data-act="deny" ${at}>${esc(t("Not now"))}</button><button class="a-link" data-act="see" ${at}>${esc(t("See what it will write"))}</button></div></div>`;
+    if (p.stage === "ask") {
+      const head = p.verb === "change" ? t("Gonka wants to change {file} in {folder}") : p.verb === "add" ? t("Gonka wants to add to {file} in {folder}") : t("Gonka wants to create {file} in {folder}");
+      const what = p.verb === "change" ? t("The file is already in your folder. Allowing this replaces it with the new version.")
+        : p.verb === "add" ? t("The file is already in your folder. Allowing this adds to the end of it.") : t("Nothing is on your computer yet. Allowing this saves the file into your folder.");
+      return `${top(ready)}</div>
+      <div class="a-ask"><h5>${esc(head).replace("{file}", `<code>${name}</code>`).replace("{folder}", esc(where))}</h5>
+        <p>${esc(what)}</p>
+        ${p.repaired ? `<p class="a-file-warn">${esc(t("The model packed this file badly, so the app read it out as well as it could. Look at it before allowing it."))}</p>` : ""}
+        <div class="btn-row"><button class="primary" data-act="allow" ${at}>${esc(t("Allow"))}</button><button data-act="deny" ${at}>${esc(t("Not now"))}</button><button class="a-link" data-act="see" ${at}>${esc(t("See what it will write"))}</button></div></div>`;
+    }
+    if (p.stage === "denied") return `${top(t("not saved"))}</div>`;
+    if (p.stage === "failed") return `${top(t("not saved"))}</div><div class="a-file-err">${esc(p.error || "")}</div>`;
+    const go = `<div class="a-file-go"><button data-act="code" ${at}>${esc(isPage(p.name) ? t("Code") : t("Text"))}</button>${isPage(p.name) ? `<button class="primary" data-act="open" ${at}>${esc(t("Open it"))}</button>` : ""}</div>`;
+    // saved in a folder of this computer: it is read from there
+    if (inFolderHere(p)) {
+      const did = p.verb === "change" ? t("changed in {folder} · {n} lines") : p.verb === "add" ? t("added to in {folder} · {n} lines") : t("created in {folder} · {n} lines");
+      return `${top(did.replace("{folder}", where).replace("{n}", num(p.lines)), true)}${go}</div>`;
+    }
+    // made somewhere else (the website, another computer): its text came with the chat, or it did not
+    return hasText(p) ? `${top(t("{n} lines · ready", { n: num(p.lines || lineCount(p.content)) }), true)}${go}</div>`
+      : `${top(t("{n} lines · saved in a folder on another computer", { n: num(p.lines) }), true)}</div>`;
+  }
+  function drawPart(m, i) {
+    const box = $(`#m-${m.id} .a-parts`); if (!box) return;
+    const p = m.parts[i]; if (!p) return;
+    let el = box.querySelector(`:scope > [data-i="${i}"]`);
+    if (!el) { el = document.createElement("div"); el.dataset.i = i; box.appendChild(el); }
+    if (p.type === "file") { el.className = "a-file" + (p.stage === "ask" || p.stage === "folder" ? " is-ask" : ""); el.innerHTML = fileHtml(m, i); }
+    else if (p.type === "did") { el.className = "a-did"; el.innerHTML = `<i></i>${esc(p.text)}`; }
+    else { el.className = "a-text"; el.dir = "auto"; el.innerHTML = md(p.text); if (p.live && el.lastElementChild) el.lastElementChild.classList.add("a-caret"); }
+  }
+  // Words arrive many times a second; the screen is redrawn once a frame at most.
+  const waitingDraw = new Set();
+  function queueDraw(m, p) {
+    const key = m.id + ":" + m.parts.indexOf(p);
+    if (waitingDraw.has(key)) return;
+    waitingDraw.add(key);
+    requestAnimationFrame(() => { waitingDraw.delete(key); const i = m.parts.indexOf(p); if (i >= 0) drawPart(m, i); toBottom(); });
+  }
+  /** What an answer said in words (the files it made are not part of it). */
+  const wordsOf = (m) => (m.parts || []).filter((p) => p && p.type !== "file" && p.type !== "did" && p.text).map((p) => p.text).join("\n\n");
+
+  /* While the answer is on its way, it shows the globe with the whole network at work and one short line.
+     When the first words arrive, the globe folds away and leaves the room to them. */
+  const ROUTES = new Map();     // answer id -> { el, globe, phase, timer }
+  function routeStart(m) {
+    const box = $(`#m-${m.id} .a-route-box`); if (!box) return;
+    box.innerHTML = `<div class="a-route" role="status"><canvas class="a-route-globe" aria-hidden="true"></canvas><b>${esc(t("Asking the Gonka network"))}</b></div>`;
+    const el = box.firstChild, globe = globeOn(el.querySelector("canvas"), { n: 64, link: 0.62, seed: 11, speed: 0.3 });
+    if (globe) globe.set("working");
+    ROUTES.set(m.id, { el, globe, phase: "asking", timer: 0 });
+  }
+  function routeEnd(m, now) {
+    const r = ROUTES.get(m.id); if (!r) return;
+    clearTimeout(r.timer);
+    const away = () => { if (r.globe) r.globe.stop(); r.el.remove(); ROUTES.delete(m.id); drawState(m); };
+    if (now) return away();
+    r.phase = "gone"; r.el.classList.add("is-gone"); r.timer = setTimeout(away, 520);
+  }
+  function routeStep(m) {
+    const r = ROUTES.get(m.id); if (!r) return;
+    if (m.state === "done") { routeEnd(m, true); return; }
+    if (r.phase !== "asking" || m.state === "finding") return;
+    r.phase = "here";
+    r.el.querySelector("b").textContent = t("Gonka is answering");
+    r.timer = setTimeout(() => routeEnd(m), 1100);
+  }
+  function routesOff() { ROUTES.forEach((r) => { clearTimeout(r.timer); if (r.globe) r.globe.stop(); }); ROUTES.clear(); }
+
+  function drawState(m) {
+    const root = $(`#m-${m.id}`); if (!root) return;
+    routeStep(m);
+    const el = root.querySelector(".a-state");
+    if (ROUTES.has(m.id)) el.innerHTML = "";
+    else if (m.state === "done") el.textContent = m.stopped ? t("Stopped") : "";
+    else el.innerHTML = (m.state === "waiting" ? "" : `<span class="a-find"><i></i><i></i><i></i></span>`) + esc(STATE()[m.state] || "");
+    const note = root.querySelector(".a-note");
+    note.innerHTML = m.empty ? `<div class="a-out"><b>${esc(m.empty === "taken" ? t("Today's starting amounts are all taken.") : t("Your GNK is used up."))}</b><p>${esc(m.empty === "taken" ? t("Add GNK to go on, or come back tomorrow.") : t("Add GNK to go on."))}</p><button class="primary" data-add>${ICON.plus}${esc(t("Add GNK"))}</button></div>`
+      : m.error ? `<div class="a-err">${esc(t(m.error))}</div>` : "";
+    const th = root.querySelector(".a-think");
+    th.hidden = !(m.thinking && m.state === "done");
+    if (!th.hidden) th.innerHTML = `<summary>${esc(t("What it thought first"))}</summary><div>${esc(m.thinking)}</div>`;
+    const r = root.querySelector(".a-receipt");
+    r.hidden = !m.receipt;
+    if (m.receipt) r.innerHTML = [`<b>${esc(m.receipt.model)}</b>`, esc(t("{n} tokens", { n: num(m.receipt.tokens) })), esc(t("{n} s", { n: Number(m.receipt.seconds || 0).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))]
+      .filter(Boolean).map((x) => `<span>${x}</span>`).join("<span>·</span>") + (wordsOf(m) ? `<button data-copy-m="${esc(m.id)}">${ICON.copy}<span>${esc(t("Copy"))}</span></button>` : "");
+  }
+  function addMsgEl(m) {
+    const col = $("#a-col"); if (!col) return;
+    const el = document.createElement("div");
+    if (m.who === "you") { el.className = "a-you"; el.dir = "auto"; el.textContent = m.text; col.appendChild(el); return; }
+    el.className = "a-gonka"; el.id = "m-" + m.id;
+    el.innerHTML = `<span class="a-ava">${ICON.gonka}</span><div><div class="a-who"><b>Gonka</b><span class="a-state"></span></div><details class="a-think" hidden></details><div class="a-route-box"></div><div class="a-parts"></div><div class="a-note"></div><div class="a-receipt" hidden></div></div>`;
+    col.appendChild(el);
+    (m.parts || []).forEach((p, i) => drawPart(m, i)); drawState(m);
+  }
+  function renderThread() {
+    const col = $("#a-col"); if (!col) return;
+    routesOff();
+    col.innerHTML = "";
+    if (!U.msgs.length) {
+      col.innerHTML = `<div class="a-hello">
+        <div class="a-hello-top">
+          <div>
+            <span class="a-kicker" id="a-kicker"></span>
+            <h1>${esc(t("What shall Gonka do for you?"))}</h1>
+            <p>${esc(t("Ask, write or build. The Gonka network answers."))}</p>
+          </div>
+          <canvas class="a-hello-globe" aria-hidden="true"></canvas>
+        </div>
+        <div class="a-starts">${EXAMPLES.map((e, k) => `<button class="a-start" data-ex="${k}"><i>${ICON[e.kind]}${esc(t(e.kind))}</i><b>${esc(t(e.q))}</b></button>`).join("")}</div>
+        ${U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`}
+      </div>`;
+      col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!U.run) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
+      const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode();
+      globeOn(col.querySelector(".a-hello-globe"), { n: 100, link: 0.52 });
+      renderThread.kicker();
+      return;
+    }
+    U.msgs.forEach(addMsgEl);
+    drawCodeCard();
+    toBottom(true);
+  }
+  renderThread.kicker = () => { const k = $("#a-kicker"), f = folderNow(); if (k) k.textContent = "Use Gonka" + (f ? " · " + t("in the folder “{name}”", { name: f.name }) : ""); };
+  function toBottom(force) { const el = $("#a-thread"); if (el && (force || el.scrollHeight - el.scrollTop - el.clientHeight < 260)) el.scrollTop = el.scrollHeight; }
+
+  /* In the talk, once, after the first answer: the code that was just made, and why it must be kept. */
+  function drawCodeCard() {
+    const col = $("#a-col"); if (!col) return;
+    const old = col.querySelector(".a-codecard");
+    const code = U.me && U.me.code;
+    const answered = U.msgs.some((m) => m.who === "gonka" && m.state === "done" && !m.empty);
+    const want = U.hasCode && !!code && !U.codeSaved && !U.run && answered;
+    if (!want) { if (old) old.remove(); return; }
+    const w = saveWords(), mode = U.chatsMode;
+    if (old && old.dataset.mode === mode && old.dataset.code === code) return;
+    const th = $("#a-thread"), near = th && th.scrollHeight - th.scrollTop - th.clientHeight < 260 + (old ? old.offsetHeight : 0);
+    if (old) old.remove();
+    const el = document.createElement("div"); el.className = "a-codecard"; el.dataset.mode = mode; el.dataset.code = code;
+    el.innerHTML = `<div class="a-codecard-h"><i class="a-dot"></i><b>${esc(t("Your code was made. It is your account."))}</b></div>
+      <div class="a-code-big"><span>${esc(code)}</span><button data-copy="${esc(code)}">${esc(t("Copy"))}</button></div>
+      <p>${esc(t("It gets you in from anywhere, and your GNK is under it. GNOT does not keep it: if you lose it, what is under it is lost. Write it down on paper."))}</p>
+      <div class="a-codecard-save">
+        <span class="a-label">${esc(t("How your chats are saved now"))}</span>
+        <p><b>${esc(w[mode].name)}.</b> ${esc(w[mode].line)}</p>
+        <p class="a-small">${esc(t("Want it another way?"))} <button id="a-code-save">${esc(t("Change it here"))}</button>${esc(t(", or later under “Your code”."))}</p>
+      </div>
+      <div class="btn-row"><button class="primary" id="a-code-ok">${esc(t("I wrote it down"))}</button><button id="a-code-more-btn">${esc(t("More about the code"))}</button></div>`;
+    col.appendChild(el);
+    el.querySelector("#a-code-ok").onclick = () => setCodeSaved(true);
+    el.querySelector("#a-code-more-btn").onclick = () => openCode();
+    el.querySelector("#a-code-save").onclick = () => openCode("save");
+    copyButtons(el);
+    // the card is not left under the edge when the reader was at the end; taller than the room, its top is shown (the code first)
+    if (near && th && el.offsetHeight > th.clientHeight - 24) th.scrollTop += el.getBoundingClientRect().top - th.getBoundingClientRect().top - 12;
+    else toBottom(near);
+  }
+  async function setCodeSaved(yes) {
+    U.codeSaved = !!yes;
+    renderBalance(); drawCodeCard();
+    if (U.sheet === "code") openCode(); else if (U.sheet === "add") openAdd();
+    try { await api("useCodeSaved", { yes: !!yes }); } catch (_) { /* asked again the next time the app opens */ }
+  }
+
+  /* ----- asking ----- */
+  const SAYS = `You are an AI assistant answering through Use Gonka, in the GNOT app. Your answers are computed on the Gonka network. Answer in the language the person writes in. Be clear and to the point.
+About where you are, for when the person asks. Gonka is a decentralized AI network: people called hosts run AI models on GPUs they own, or on GPU servers they rent, and are paid for the work in GNK, the network's coin. No single company holds the switch; the rules are voted on by the hosts. GNOT (The Gonka Network Onboarding Tool) is an independent app and website for Gonka: with it people use Gonka, become hosts and follow the network. GNOT is not a coin, not a token and not a network, and there is no GNOT token. Use Gonka is the part of GNOT you are answering in; answers here are paid for in GNK. Say nothing about Gonka, GNK or GNOT beyond this that you are not sure of: say you do not know, and point to the FAQ at gonkanetworkonboardingtool.com/faq.`;
+  const FILE_RULES = `Write real, complete files, never a sketch or a placeholder. The person is shown each file and asked before it is saved, so do not ask for permission in words: call write_file.
+Write one file per turn, and write a long file in parts: the first part with append false, then each further part with append true. There is a limit on how long a single reply can be, and a reply that reaches it is cut off in the middle of the file, which saves nothing at all. Several small parts always work; one long one may not.
+The file's text travels inside a JSON string, so every line break in it must be written as \\n and every quote escaped. Getting that wrong is the commonest way a write fails.
+A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet.
+Only use write_file when the person asks for something to keep: a page, a program, a document, a file. Otherwise answer in the chat. Never say a file was saved unless the tool said so.`;
+  function systemFor(folder) {
+    return folder
+      ? `${SAYS}\nYou are working inside one folder on the person's own computer, called "${folder.name}". Use the tools to look at what is there before changing anything. Paths are always relative to that folder.\n${FILE_RULES}\nYou can read and write text: notes, markdown, CSV, JSON, code, web pages. You cannot read pictures, PDFs, Word or Excel files; if asked about one, say so plainly instead of guessing. When you are done, say plainly what you did in one or two sentences.`
+      : `${SAYS}\nYou have no folder on this computer yet, so you cannot look at or read any files. You can offer one file with write_file; the person is then asked where it may go.\n${FILE_RULES}`;
+  }
+  /** What went before, as the model is told it: the words, and what became of each file. */
+  function historyOf(msgs, upTo) {
+    const out = [];
+    for (const m of msgs) {
+      if (m === upTo) break;
+      if (m.who === "you") { out.push({ role: "user", content: m.text }); continue; }
+      const said = (m.parts || []).filter(Boolean).map((p) => (p.type === "text" ? p.text : p.type === "file" ? (p.stage === "done" ? `[The file ${p.name} was saved.]` : `[The file ${p.name} was not saved.]`) : "")).filter(Boolean).join("\n\n");
+      if (said) out.push({ role: "assistant", content: said });
+    }
+    let kept2 = out.slice(-40), size = kept2.reduce((n, x) => n + x.content.length, 0);
+    while (kept2.length > 1 && size > 80000) { size -= kept2[0].content.length; kept2 = kept2.slice(1); }
+    return kept2;
+  }
+  /** A file waits here until the person answers: "allow", "deny", { folder } or, when the answer is stopped, "stop". */
+  const gate = (tot) => new Promise((resolve) => { const since = Date.now(); U.gate = { resolve: (v) => { U.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
+
+  async function ask(q) {
+    if (U.run) return;
+    if (!U.msgs.length) { const col = $("#a-col"); if (col) col.innerHTML = ""; }
+    const id = mid(), run = id;
+    const you = { id: id + "y", who: "you", text: q }, m = { id, who: "gonka", state: "finding", parts: [] };
+    const msgs = U.msgs;
+    msgs.push(you, m);
+    if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q), folderId: U.draft || null }; U.draft = null; }
+    const chat = U.cur;
+    U.run = run; paintSend();
+    addMsgEl(you); addMsgEl(m); routeStart(m); drawCodeCard(); toBottom(true);
+    renderHead();
+    persist(chat, msgs);
+    const began = Date.now(), tot = { tin: 0, tout: 0, ngonka: 0, priced: true, model: "", waited: 0 };
+    try {
+      // the code is made on this computer with the first question
+      if (!U.hasCode) { U.me = await api("useStart"); U.hasCode = true; U.codeSaved = false; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; renderBalance(); renderTree(); }
+      if (!U.model) { if (!U.info) U.info = await api("useInfo"); U.model = (U.info.models[0] || {}).id || null; renderBalance(); }
+      if (U.me && U.me.balance <= 0) m.empty = U.me.started === 0 && U.me.added === 0 ? "taken" : "used";
+      else await answer(m, run, chat, msgs, tot);
+    } catch (e) {
+      if (/^Your GNK is used up/.test(e.message)) m.empty = "used";
+      else if (U.run === run) m.error = e.message;
+    }
+    if (U.run !== run) m.stopped = true;
+    m.state = "done";
+    m.parts.forEach((p) => { if (p.type === "file" && (p.stage === "writing" || p.stage === "ask" || p.stage === "folder")) p.stage = "denied"; p.live = false; });
+    if (tot.tin + tot.tout > 0) {
+      m.receipt = { model: modelName(tot.model), tokens: tot.tin + tot.tout, ngonka: tot.priced ? tot.ngonka : null, seconds: Math.max(0, Date.now() - began - tot.waited) / 1000 };
+      api("useNoteAnswer", { what: q, model: modelName(tot.model), tin: tot.tin, tout: tot.tout, ngonka: tot.priced ? tot.ngonka : null, where: "app" }).catch(() => {});
+    }
+    if (U.run === run) { U.run = null; U.live = null; }
+    if (U.msgs === msgs) { m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); drawCodeCard(); }
+    paintSend(); toBottom();
+    await persist(chat, msgs);
+    if (U.hasCode) refreshMe();
+  }
+
+  /** One answer: turn after turn until the model has nothing left to ask for. */
+  async function answer(m, run, chat, msgs, tot) {
+    const convo = [{ role: "system", content: systemFor(folderById(chat.folderId)) }, ...historyOf(msgs, m)];
+    const seen = new Map();   // the same call over and over means it is stuck
+    for (let round = 0; ; round++) {
+      if (U.run !== run) return;
+      if (round >= MAX_STEPS) { m.parts.push({ type: "text", text: t("Stopped after {n} steps, so this doesn't run away on its own. Ask it to carry on if it should keep going.", { n: MAX_STEPS }) }); return; }
+      m.state = "finding"; drawState(m);
+      let text = null, raw = "";
+      const files = {};
+      U.live = {
+        run,
+        delta: (ev) => {
+          raw += ev.content || "";
+          if (ev.reasoning) m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000);
+          if (m.state === "finding") { m.state = "answering"; drawState(m); }
+          const shown = cleanAnswer(splitThinking(raw).answer);
+          if (!shown) return;
+          if (!text) { text = { type: "text", text: "", live: true }; m.parts.push(text); }
+          text.text = shown; queueDraw(m, text);
+        },
+        tool: (ev) => {
+          if (ev.name !== "write_file") { if (m.state === "finding") { m.state = "answering"; drawState(m); } return; }
+          let p = files[ev.index];
+          if (!p) { if (text) { text.live = false; queueDraw(m, text); } p = files[ev.index] = { type: "file", name: "", stage: "writing", lines: 0, tail: "" }; m.parts.push(p); }
+          p.name = ev.file || p.name; p.lines = ev.lines; p.tail = ev.tail;
+          if (m.state !== "writing") { m.state = "writing"; drawState(m); }
+          queueDraw(m, p);
+        }
+      };
+      let r;
+      // round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
+      try { r = await api("useTurn", { id: run, model: U.model, messages: convo, folderId: chat.folderId || null, round }); }
+      finally { if (U.live && U.live.run === run) U.live = null; }
+      if (text) text.live = false;
+      tot.tin += r.usage.tin; tot.tout += r.usage.tout; tot.model = r.model;
+      if (r.usage.ngonka == null) tot.priced = false; else tot.ngonka += r.usage.ngonka;
+      if (r.usage.balance != null && U.me) { U.me.balance = r.usage.balance; renderBalance(); }
+      if (U.run !== run || r.stopped) return;
+
+      const parts = splitThinking(r.content);
+      let words = cleanAnswer(parts.answer);
+      const thought = (parts.thinking || r.reasoning || "").trim();
+      if (thought) m.thinking = thought.slice(0, 6000);
+      if (!r.toolCalls.length) {
+        // Some models put the whole reply inside their thinking, leaving nothing to show. Then that IS the answer.
+        if (!words && thought && !m.parts.some((p) => p.type === "text" && p.text)) { words = thought; m.thinking = ""; }
+        if (r.finish === "length" || r.hitLimit) words += (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
+        if (words) { if (!text) { text = { type: "text", text: "" }; m.parts.push(text); } text.text = words; }
+        else if (text) m.parts.splice(m.parts.indexOf(text), 1);
+        redraw(m);
+        return;
+      }
+      if (text) { if (words) text.text = words; else m.parts.splice(m.parts.indexOf(text), 1); redraw(m); }
+      convo.push({ role: "assistant", content: r.content || "", tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.rawArgs } })) });
+      let stuck = false;
+      for (let i = 0; i < r.toolCalls.length; i++) {
+        const tc = r.toolCalls[i];
+        const print = tc.name + " " + JSON.stringify(tc.args || {});
+        seen.set(print, (seen.get(print) || 0) + 1);
+        let result;
+        if (U.run !== run) result = { error: "Stopped by the person." };
+        else if (seen.get(print) > 3) { stuck = true; result = { error: "The same call was made too many times." }; }
+        else result = await doCall(m, tc, r, files[i], chat, msgs, tot);
+        convo.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result).slice(0, 20000) });
+      }
+      if (stuck) { m.parts.push({ type: "text", text: t("It kept trying the same thing over and over, so it was stopped. Try asking in a different way.") }); redraw(m); return; }
+    }
+  }
+  function redraw(m) { const box = $(`#m-${m.id} .a-parts`); if (!box) return; box.innerHTML = ""; m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); toBottom(); }
+
+  /** One thing the model asked for. What comes back is what the model is told happened. */
+  async function doCall(m, tc, r, live, chat, msgs, tot) {
+    const args = tc.args || {};
+    if (tc.name !== "write_file") {
+      // looking and reading need a folder, and happen straight away
+      if (!chat.folderId) return { error: "There is no folder yet. Offer a file with write_file, or answer in the chat." };
+      try {
+        const res = await api("useWsRun", { folderId: chat.folderId, name: tc.name, args });
+        m.parts.push({ type: "did", text: tc.name === "read_file" ? t("Read {file}", { file: args.file || "" }) : (!args.folder || args.folder === ".") ? t("Looked at the folder") : t("Looked at {folder}", { folder: args.folder }) });
+        redraw(m);
+        return res;
+      } catch (e) { return { error: e.message }; }
+    }
+    let p = live;
+    if (!p) { p = { type: "file", name: "", stage: "writing", lines: 0 }; m.parts.push(p); }
+    p.name = String(args.file || p.name || "").trim(); p.content = String(args.content == null ? "" : args.content);
+    p.lines = lineCount(p.content); p.repaired = tc.how === "repaired"; delete p.tail;
+    const fail = (shown, told) => { p.stage = "failed"; p.error = shown; redraw(m); return { error: told }; };
+    // A call that stops in the middle is refused: the rest of the file never arrived.
+    if (!tc.whole) {
+      return r.hitLimit
+        ? fail(t("The answer was cut off part-way through this file, because it reached its length limit. Nothing was saved."), "Your reply was cut off at its length limit before this tool call was complete, so it was not run. Nothing was saved. Write less in one go: put the first part in the file now, then add the rest with another write_file using append: true.")
+        : fail(t("This file arrived in pieces and the rest never came. Nothing was saved."), "This tool call arrived incomplete, so it was not run. Nothing was saved. Send it again. The arguments must be one valid JSON object: every line break inside the file's text written as \\n and every quote escaped. If the file is long, write the first part now and add the rest with another write_file using append: true.");
+    }
+    if (!p.name) return fail(t("No file name was given. Nothing was saved."), "No file name was given. Say which file to write, such as notes.md.");
+    // where may it go?
+    const folder = folderById(chat.folderId);
+    if (!folder || !folder.there) {
+      p.stage = "folder"; m.state = "waiting"; redraw(m); toBottom(true);
+      const a = await gate(tot);
+      if (!a || !a.folder) { p.stage = "denied"; redraw(m); return { refused: true, reason: "The person did not choose a folder, so nothing was saved." }; }
+      chat.folderId = a.folder;
+    }
+    let about;
+    try { about = await api("useWsDescribe", { folderId: chat.folderId, name: "write_file", args }); }
+    catch (e) { return fail(t(e.message), e.message); }
+    p.verb = about.replaces ? "change" : about.appends ? "add" : "create"; p.whole = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
+    p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
+    const a = await gate(tot);
+    if (a !== "allow") {
+      p.stage = "denied"; redraw(m);
+      if (U.pane && U.pane.part === p) { U.pane = null; renderPane(); }
+      return { refused: true, reason: "The person did not allow this file to be saved." };
+    }
+    try {
+      const res = await api("useWsRun", { folderId: chat.folderId, name: "write_file", args });
+      p.stage = "done"; p.lines = lineCount(p.whole); m.state = "answering"; redraw(m);
+      U.pane = { name: p.name, text: p.whole, saved: true, folderId: chat.folderId, tab: isPage(p.name) ? "preview" : "code", part: p };
+      renderPane();
+      persist(chat, msgs);
+      return { ...res, folder: (folderById(chat.folderId) || {}).name };
+    } catch (e) { return fail(t(e.message), e.message); }
+  }
+  function halt() {
+    const run = U.run;
+    if (!run) return;
+    U.run = null; U.live = null;
+    api("useStop", { id: run }).catch(() => {});
+    if (U.gate) U.gate.resolve("stop");
+    paintSend();
+  }
+  window.gonka.onUseEvent((ev) => {
+    if (!U.live || ev.id !== U.run || U.live.run !== ev.id) return;
+    if (ev.type === "delta") U.live.delta(ev); else if (ev.type === "tool") U.live.tool(ev);
+  });
+
+  // the buttons inside the talk
+  document.addEventListener("click", (e) => {
+    if (!onScreen() || !e.target.closest) return;
+    const link = e.target.closest("#use a[data-href]");
+    if (link) { e.preventDefault(); api("openExternal", { url: link.dataset.href }).catch((err) => toast(t(err.message))); return; }
+    if (e.target.closest("#use [data-add]")) { openAdd(); return; }
+    // "Copy" under an answer: its words, not the files it made
+    const cp = e.target.closest("#use [data-copy-m]");
+    if (cp) {
+      const m = U.msgs.find((x) => x.id === cp.dataset.copyM), say = (w) => { cp.lastElementChild.textContent = w; };
+      if (m) navigator.clipboard.writeText(wordsOf(m)).then(() => say(t("Copied")), () => say(t("Could not copy"))).then(() => setTimeout(() => say(t("Copy")), 1400));
+      return;
+    }
+    const b = e.target.closest("#use [data-act]");
+    if (!b) return;
+    const m = U.msgs.find((x) => x.id === b.dataset.m); if (!m) return;
+    const p = m.parts[Number(b.dataset.i)], act = b.dataset.act; if (!p) return;
+    if (act === "see") { U.pane = { name: p.name, text: p.whole != null ? p.whole : p.content, saved: false, tab: "code", part: p }; renderPane(); return; }
+    if (act === "open" || act === "code") {
+      if (U.pane && U.pane.part === p) { U.pane.tab = act === "open" ? "preview" : "code"; renderPane(); return; }
+      const tab = act === "open" && isPage(p.name) ? "preview" : "code";
+      // the text that came with the chat, for a file that is not in a folder of this computer
+      const fromKept = () => { if (!hasText(p)) return false; U.pane = { name: p.name, text: p.whole != null ? p.whole : p.content, saved: false, kept: true, tab, part: p }; renderPane(); return true; };
+      if (!inFolderHere(p)) { fromKept(); return; }
+      api("useWsRead", { folderId: p.folderId, file: p.name }).then((r) => { U.pane = { name: p.name, text: r.text, cut: !!r.truncated, saved: true, folderId: p.folderId, tab, part: p }; renderPane(); }).catch((err) => { if (!fromKept()) toast(t(err.message)); });
+      return;
+    }
+    if (!U.gate || (p.stage !== "ask" && p.stage !== "folder")) return;
+    if (act === "folder") pickFolder(b, false, (v) => { if (U.gate) U.gate.resolve(v); });
+    else if (act === "allow" && p.stage === "ask") U.gate.resolve("allow");
+    else if (act === "deny") U.gate.resolve("deny");
+  });
+
+  /* ----- the result beside the talk ----- */
+  // A page is looked at in a frame with everything switched off: no scripts, no forms, nothing from the internet.
+  // It shows how the page is laid out; the real thing opens in the person's own browser.
+  function renderPane() {
+    const use = $("#use"); if (!use) return;
+    let el = $("#a-pane");
+    const p = U.pane;
+    if (!p) { if (el) el.remove(); use.classList.remove("has-pane"); return; }
+    if (!el) { el = document.createElement("aside"); el.id = "a-pane"; el.className = "a-pane"; use.appendChild(el); }
+    use.classList.add("has-pane");
+    const page = isPage(p.name), tab = page ? p.tab : "code", f = folderById(p.folderId);
+    const text = String(p.text || ""), big = text.length > 400000;
+    el.innerHTML = `
+      <div class="a-pane-top">
+        ${page ? `<div class="a-tabs"><button data-tab="preview" class="${tab === "preview" ? "is-on" : ""}">${esc(t("Result"))}</button><button data-tab="code" class="${tab === "code" ? "is-on" : ""}">${esc(t("Code"))}</button></div>` : ""}
+        <span class="a-pane-name">${p.saved && f ? esc(f.name) + "/" : ""}${esc(p.name)}</span>
+        <div class="a-pane-act"><button id="a-close" aria-label="${esc(t("Close"))}">✕</button></div>
+      </div>
+      ${tab === "preview" ? `<iframe title="${esc(t("What Gonka built"))}" sandbox=""></iframe>` : `<pre>${esc(big ? text.slice(0, 400000) : text)}</pre>`}
+      <div class="a-pane-foot"><span class="a-pane-note">${esc(p.kept ? t("This file came with the chat. It is not in a folder on this computer.")
+        : !p.saved ? t("Not saved yet. This is what Gonka will write if you allow it.")
+        : tab === "preview" ? t("A preview: scripts and outside pictures are off.")
+        : big || p.cut ? t("A long file: only its beginning is shown here.") : "")}</span>${p.saved ? `<button id="a-reveal">${esc(t("Show in folder"))}</button><button class="primary" id="a-browser">${esc(page ? t("Open in my browser") : t("Open it"))}</button>` : ""}</div>`;
+    const fr = el.querySelector("iframe"); if (fr) fr.srcdoc = text;
+    el.querySelectorAll("[data-tab]").forEach((b) => { b.onclick = () => { p.tab = b.dataset.tab; renderPane(); }; });
+    $("#a-close").onclick = () => { U.pane = null; renderPane(); };
+    const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = fn; };
+    on("a-browser", () => api("useWsOpen", { folderId: p.folderId, file: p.name }).catch((err) => toast(t(err.message))));
+    on("a-reveal", () => api("useWsReveal", { folderId: p.folderId, file: p.name }).catch((err) => toast(t(err.message))));
+  }
+
+  /* ================= the windows: "Your usage", "Your code", "Add GNK". The same three as on the website. ================= */
+  function sheetEl() {
+    let s = $("#ug-sheet");
+    if (!s) { s = document.createElement("div"); s.id = "ug-sheet"; document.body.appendChild(s); }
+    return s;
+  }
+  function closeSheet() { const s = $("#ug-sheet"); if (s) s.remove(); U.sheet = null; clearInterval(U.timer); U.timer = 0; SAVE_ASK = null; SAVE_SAID = null; CODE_SAID = null; FILE_NEED = false; }
+  const copyButtons = (root) => root.querySelectorAll("[data-copy]").forEach((b) => {
+    b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = t("Copied"); } catch (_) { b.textContent = t("Could not copy"); } setTimeout(() => { b.textContent = t("Copy"); }, 1400); };
+  });
+  const answersIn = (tokens, n) => (n === 1 ? t("{n} tokens in 1 answer", { n: num(tokens) }) : t("{n} tokens in {a} answers", { n: num(tokens), a: num(n) }));
+  const answersWord = (n) => (n === 1 ? t("1 answer") : t("{n} answers", { n: num(n) }));
+
+  /* "Your usage": what is left, what was used, what came in; each model; every amount that came in. */
+  const OPEN_MODELS = new Set();   // which models are opened up, kept while the window is drawn again
+  function openUsage() {
+    const sheet = sheetEl(), u = U.me;
+    clearInterval(U.timer); U.timer = 0; U.sheet = "use";
+    let body;
+    if (!u || never(u)) {
+      const start = U.info ? U.info.start : null;
+      const say = U.trouble && !u ? t(U.trouble) : U.hasCode && !u ? t("Asking the service…")
+        : start ? t("You start with {n} GNK, on us.", { n: gnk(start) }) + " " + (tokensFor(start) ? tokensFor(start) + ". " : "") + t("No sign-up, no card.") + " " + t("Ask your first question and it is yours.")
+        : start === 0 || never(u) ? t("Today's starting amounts are all taken. Add GNK to start, or come back tomorrow.")
+        : t("Ask your first question to start. No sign-up, no card.");
+      body = `<p class="a-lead">${esc(say)}</p>`;
+    } else {
+      const models = ((U.info && U.info.models) || []).map((m) => Object.assign({}, m, (u.byModel || []).find((x) => x.id === m.id) || { n: 0, tokens: 0, ngonka: 0 }));
+      // one time line for all models: from the day the first of them came to Gonka until today
+      const sinceAll = models.map((m) => m.since).filter(Boolean);
+      const from = sinceAll.length ? Math.min.apply(null, sinceAll) : 0, to = Date.now(), at = (ms) => Math.max(0, Math.min(100, ((ms - from) / Math.max(1, to - from)) * 100));
+      const adds = u.adds || [];
+      body = `
+      <div class="a-tiles">
+        <div class="a-tile"><span>${esc(t("Left"))}</span><b>${gnk(u.balance)}<i>GNK</i></b><small>${esc(u.balance > 0 ? tokensFor(u.balance) : t("Add GNK to go on"))}</small></div>
+        <div class="a-tile"><span>${esc(t("Used so far"))}</span><b>${gnk(u.spent)}<i>GNK</i></b><small>${esc(answersIn(u.tokens, u.answersN))}</small></div>
+        <div class="a-tile"><span>${esc(t("Came in"))}</span><b>${gnk(u.started + u.added)}<i>GNK</i></b><small>${esc(t("{n} GNK to start, on us", { n: gnk(u.started) }))}${u.added ? " · " + esc(t("{n} GNK added by you", { n: gnk(u.added) })) : ""}</small></div>
+      </div>
+      <div class="a-meter-row">${meter(u)}<span>${esc(u.balance <= 0 ? t("Used up") : t("{n}% left", { n: leftPct(u) }))}</span></div>
+      ${models.length ? `<h4>${esc(t("By model"))}</h4>
+      <div class="a-models">${models.map((m) => `
+        <details class="a-model" data-model="${esc(m.id)}"${OPEN_MODELS.has(m.id) ? " open" : ""}>
+          <summary><b>${esc(m.name)}</b><span>${esc(m.n ? answersWord(m.n) : t("Not used yet"))}</span><i>${ICON.chev}</i></summary>
+          <div class="a-model-in">
+            <div class="a-model-nums"><div><span>${esc(t("Answers"))}</span><b>${num(m.n)}</b></div><div><span>${esc(t("Tokens"))}</span><b>${num(m.tokens)}</b></div><div><span>GNK</span><b>${gnk(m.ngonka)}</b></div></div>
+            ${m.since > 0 ? `<div class="a-line" role="img" aria-label="${esc(t("On Gonka since {date}", { date: dayUtc(m.since) }))}"><i style="left:${at(m.since)}%;right:0%"></i></div>
+            <div class="a-line-say"><span>${esc(t("On Gonka since {date}", { date: dayUtc(m.since) }))}${m.sinceEpoch ? " · " + esc(t("epoch {n}", { n: m.sinceEpoch })) : ""}</span><span>${esc(t("today"))}</span></div>` : ""}
+          </div>
+        </details>`).join("")}</div>` : ""}
+      <h4>${esc(t("GNK that came in"))}</h4>
+      <div class="a-ins">${adds.map((x) => `<div><span>${esc(t("Added by you"))}</span><em>${esc(dayHere(x.t))}</em><b>${gnk(x.ngonka)} GNK</b></div>`).join("")}
+        ${u.started > 0 ? `<div><span>${esc(t("To start, on us"))}</span><em>${u.since ? esc(dayHere(u.since)) : ""}</em><b>${gnk(u.started)} GNK</b></div>` : ""}</div>`;
+    }
+    sheet.innerHTML = `<div class="a-sheet a-use a-usage" role="dialog" aria-modal="true" aria-label="${esc(t("Your usage"))}">
+      <button class="a-x" id="a-x" aria-label="${esc(t("Close"))}">✕</button>
+      <h2>${esc(t("Your usage"))}</h2>
+      ${body}
+      <div class="btn-row"><span class="spacer"></span><button id="a-x2">${esc(t("Close"))}</button><button class="primary" id="a-add2">${esc(t("Add GNK"))}</button></div>
+    </div>`;
+    sheet.onmousedown = (e) => { if (e.target === sheet) closeSheet(); };
+    $("#a-x").onclick = $("#a-x2").onclick = closeSheet;
+    $("#a-add2").onclick = () => openAdd();
+    sheet.querySelectorAll("details[data-model]").forEach((d) => { d.ontoggle = () => { if (d.open) OPEN_MODELS.add(d.dataset.model); else OPEN_MODELS.delete(d.dataset.model); }; });
+  }
+
+  /* How the chats are saved, in words. The website says the same, with "browser" where this says "computer". */
+  const saveWords = () => ({
+    title: t("Your chats"),
+    lead: t("This is how they are saved now. You can change it here at any time."),
+    code: { name: t("With my code"), now: t("Saved with your code"), line: t("Type your code on another computer or on the GNOT website, and your chats are there. They are locked with your code, so GNOT cannot read them.") },
+    device: { name: t("On this device"), now: t("Kept on this computer"), line: t("Your chats stay on this computer. To use them somewhere else, save them to a file and open it there.") },
+    // what a change does, said before it is done
+    toDevice: {
+      ask: t("Keep your chats on this device only?"),
+      does: [t("The locked copy that goes with your code is deleted from GNOT, at once."), t("Your chats stay on this computer. Nothing is lost here."), t("Another device that already has them keeps what it has, and gets nothing new."), t("To use them somewhere else, save them to a file and open it there.")],
+      go: t("Keep them on this device"), done: t("Done. The copy that went with your code is deleted. Your chats stay on this computer.")
+    },
+    toCode: {
+      ask: t("Let your chats go with your code?"),
+      does: [t("The chats on this computer are locked with your code and saved with it."), t("GNOT cannot read them. Only your code opens them."), t("From then on, typing your code on another computer or on the GNOT website brings them."), t("You can change back at any time. The copy is then deleted.")],
+      go: t("Let them go with my code"), done: t("Done. Your chats now go with your code.")
+    },
+    file: { save: t("Save them to a file"), open: t("Open a file"), note: t("The file is locked with your code.") },
+    folderNote: t("A folder Gonka works in on this computer always stays on this computer. A file Gonka wrote goes with its chat.")
+  });
+  /* "Your code": the code is the account. What a person must know about it, in the same words as on the website. */
+  const codeFacts = (mode) => [
+    [t("Your GNK is under it."), t("What you start with, and what you add.")],
+    [t("It gets you in anywhere."), t("Type it on another computer or on the GNOT website.")],
+    [t("GNOT does not keep it."), t("Nobody can give it back to you. If you lose it, what is under it is lost.")],
+    [t("Keep it private."), mode === "device" ? t("Whoever has your code can use your GNK.") : t("Whoever has your code can use your GNK and read your chats.")]
+  ];
+  // SAVE_ASK: the change that is being explained. SAVE_SAID / CODE_SAID: { text, no } said after something was done.
+  let SAVE_ASK = null, SAVE_SAID = null, CODE_SAID = null, CODE_MORE = false, FILE_NEED = false, SHEET_BUSY = false;
+  const saidHtml = (s) => (s ? `<div class="a-code-said${s.no ? " is-no" : ""}">${esc(s.text)}</div>` : "");
+  function saveSection() {
+    const w = saveWords(), mode = U.chatsMode;
+    const ch = SAVE_ASK === "device" ? w.toDevice : SAVE_ASK === "code" ? w.toCode : null;
+    return `<section class="a-save" id="a-save">
+        <h4>${esc(w.title)}</h4>
+        <div class="a-plain" style="margin-top:0">${esc(w.lead)}</div>
+        <div class="a-save-opts" role="radiogroup" aria-label="${esc(w.title)}">${["code", "device"].map((m) => `
+          <button role="radio" aria-checked="${mode === m}" class="a-save-opt${mode === m ? " is-on" : ""}${SAVE_ASK === m ? " is-ask" : ""}" data-save="${m}">
+            <i aria-hidden="true"></i><span><b>${esc(w[m].name)}${mode === m ? `<em>${esc(t("Now"))}</em>` : ""}</b><small>${esc(w[m].line)}</small></span>
+          </button>`).join("")}</div>
+        ${ch ? `<div class="a-save-ask"><b>${esc(ch.ask)}</b><ul>${ch.does.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>
+          <div class="btn-row"><button class="primary" id="a-save-go"${SHEET_BUSY ? " disabled" : ""}>${esc(SHEET_BUSY ? t("One moment…") : ch.go)}</button><button id="a-save-no"${SHEET_BUSY ? " disabled" : ""}>${esc(t("Not now"))}</button></div></div>` : ""}
+        ${mode === "code" && U.syncTrouble ? `<div class="a-code-said is-no">${esc(t("Your chats could not be saved with your code just now: {error} They are still on this computer.", { error: t(U.syncTrouble) }))}</div>` : ""}
+        ${saidHtml(SAVE_SAID)}
+        ${FILE_NEED ? `<div class="a-code-in"><input id="a-file-code" placeholder="${esc(t("The code this file was saved with"))}" aria-label="${esc(t("The code this file was saved with"))}" spellcheck="false" autocomplete="off" maxlength="40"><button id="a-file-go">${esc(t("Open the file"))}</button></div>` : ""}
+        <div class="a-save-file"><button id="a-file-save">${esc(w.file.save)}</button><button id="a-file-open">${esc(w.file.open)}</button><span>${esc(w.file.note)}</span></div>
+        <div class="a-plain" style="margin-top:8px">${esc(w.folderNote)}</div>
+      </section>`;
+  }
+  const typeCode = (replaces) => `
+      <div class="a-code-in"><input id="a-code-text" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" autocomplete="off" maxlength="40" aria-label="${esc(t("A code you already have"))}"><button id="a-code-go">${esc(t("Use this code"))}</button></div>
+      ${replaces ? `<div class="a-plain" style="margin-top:8px">${esc(t("It takes the place of the code above on this computer. Write that one down first."))}</div>` : ""}
+      <div class="a-code-said" id="a-code-said"></div>`;
+  function openCode(at) {
+    const sheet = sheetEl(), u = U.me, code = u && u.code;
+    const keep = U.sheet === "code" && sheet.firstElementChild ? sheet.firstElementChild.scrollTop : 0;
+    if (U.sheet !== "code") { SAVE_ASK = null; SAVE_SAID = null; CODE_SAID = null; FILE_NEED = false; }
+    clearInterval(U.timer); U.timer = 0; U.sheet = "code";
+    sheet.innerHTML = `<div class="a-sheet a-use a-code" role="dialog" aria-modal="true" aria-label="${esc(t("Your code"))}">
+      <button class="a-x" id="a-x" aria-label="${esc(t("Close"))}">✕</button>
+      <h2>${esc(t("Your code"))}</h2>
+      ${U.hasCode && !code ? `<p class="a-lead">${esc(U.trouble ? t(U.trouble) : t("Asking the service…"))}</p>`
+      : U.hasCode ? `
+        ${saidHtml(CODE_SAID)}
+        <p class="a-lead">${esc(t("This code is your account. There is no username and no password: the code is how you get in."))}</p>
+        <div class="a-code-big"><span>${esc(code)}</span><button data-copy="${esc(code)}">${esc(t("Copy"))}</button></div>
+        <ul class="a-code-facts">${codeFacts(U.chatsMode).map((x) => `<li><b>${esc(x[0])}</b> ${esc(x[1])}</li>`).join("")}</ul>
+        <label class="a-code-tick${U.codeSaved ? " is-on" : ""}"><input type="checkbox" id="a-tick"${U.codeSaved ? " checked" : ""}><span>${esc(t("I wrote my code down, on paper or somewhere safe."))}</span></label>
+        ${saveSection()}
+        <details class="a-more-d" id="a-code-more"${CODE_MORE ? " open" : ""}><summary>${esc(t("I already have another code"))}</summary>${typeCode(true)}</details>`
+      : `
+        <p class="a-lead">${esc(t("No sign-up. With your first question you get a code of your own. That code is your account: your GNK is under it, and your chats go with it."))}</p>
+        <h4>${esc(t("Already have a code?"))}</h4>
+        <div class="a-plain" style="margin-top:0">${esc(t("Type it here. Your GNK opens on this computer, and so do your chats if they are saved with your code."))}</div>
+        ${typeCode(false)}`}
+      <div class="btn-row"><span class="spacer"></span><button id="a-x2">${esc(U.hasCode && U.codeSaved ? t("Done") : t("Close"))}</button></div>
+    </div>`;
+    sheet.onmousedown = (e) => { if (e.target === sheet) closeSheet(); };
+    $("#a-x").onclick = $("#a-x2").onclick = closeSheet;
+    copyButtons(sheet);
+    const box = sheet.firstElementChild;
+    const tick = $("#a-tick"); if (tick) tick.onchange = () => setCodeSaved(tick.checked);
+    const more = $("#a-code-more"); if (more) more.ontoggle = () => { CODE_MORE = more.open; };
+
+    // the way of saving: a press on the other way explains the change; only the button under it makes it
+    const w = saveWords(), mode = U.chatsMode;
+    sheet.querySelectorAll("[data-save]").forEach((b) => { b.onclick = () => { if (SHEET_BUSY) return; SAVE_SAID = null; SAVE_ASK = b.dataset.save === mode ? null : b.dataset.save; openCode(); }; });
+    const goBtn = $("#a-save-go"), noBtn = $("#a-save-no");
+    if (goBtn) goBtn.onclick = async () => {
+      const to = SAVE_ASK; if (!to || SHEET_BUSY) return;
+      SHEET_BUSY = true; openCode();
+      try {
+        U.chatsMode = (await api("useChatsMode", { mode: to })) === "device" ? "device" : "code";
+        if (U.me) U.me.chatsMode = U.chatsMode;
+        U.syncTrouble = ""; SAVE_SAID = { text: (to === "device" ? w.toDevice : w.toCode).done }; SAVE_ASK = null;
+        await afterChange();
+      } catch (e) { SAVE_SAID = { text: t("That did not work: {error} Nothing was changed.", { error: t(e.message) }), no: true }; }
+      SHEET_BUSY = false;
+      renderTree(); drawCodeCard();
+      if (U.sheet === "code") openCode();
+    };
+    if (noBtn) noBtn.onclick = () => { SAVE_ASK = null; openCode(); };
+
+    // one file with every chat, locked with the code: where it goes and which one is opened is chosen in the system's own window
+    const fileSave = $("#a-file-save"), fileOpen = $("#a-file-open");
+    const opened = async (r) => {
+      if (!r) return;
+      if (r.needsCode) { SAVE_SAID = FILE_NEED ? { text: t("That code does not open this file."), no: true } : null; FILE_NEED = true; }
+      else { FILE_NEED = false; SAVE_SAID = { text: !r.added ? t("Opened. Everything in this file is already here.") : r.added === 1 ? t("Opened. 1 chat was added here.") : t("Opened. {n} chats were added here.", { n: num(r.added) }) }; await afterChange(); }
+      if (U.sheet === "code") openCode();
+    };
+    const failed = (e) => { FILE_NEED = false; SAVE_SAID = { text: t(e.message), no: true }; if (U.sheet === "code") openCode(); };
+    if (fileSave) fileSave.onclick = async () => {
+      try { const r = await api("useFileSave"); if (!r) return; SAVE_SAID = { text: (r.count === 1 ? t("Saved one file with 1 chat.") : t("Saved one file with {n} chats.", { n: num(r.count) })) + " " + t("It opens only with your code.") }; if (U.sheet === "code") openCode(); }
+      catch (e) { failed(e); }
+    };
+    if (fileOpen) fileOpen.onclick = () => { FILE_NEED = false; api("useFileOpen", {}).then(opened, failed); };
+    const fileCode = $("#a-file-code"), fileGo = $("#a-file-go");
+    if (fileGo) {
+      const again = () => { const c = fileCode.value.trim(); if (c) api("useFileOpen", { again: true, code: c }).then(opened, failed); };
+      fileGo.onclick = again;
+      fileCode.onkeydown = (e) => { if (e.key === "Enter") again(); };
+      fileCode.focus();
+    }
+
+    // a code the person already has
+    const input = $("#a-code-text"), said = $("#a-code-said");
+    if (input) {
+      const go = async () => {
+        const typed = input.value.trim();
+        if (!typed || SHEET_BUSY) return;
+        said.classList.remove("is-no"); said.textContent = t("Asking the service…");
+        SHEET_BUSY = true;
+        try {
+          const me = await api("useSetCode", { code: typed });
+          U.me = me; U.hasCode = true; U.trouble = ""; U.chatsMode = me.chatsMode === "device" ? "device" : "code";
+          try { applyStatus(await api("useStatus")); } catch (_) { /* the next look brings it */ }
+          CODE_SAID = { text: me.same ? t("This is the code already in use here.")
+            : U.chatsMode !== "device" ? t("Done. This code is now in use here: {n} GNK is under it, and its chats are here.", { n: gnk(me.balance) })
+            : t("Done. This code is now in use here: {n} GNK is under it.", { n: gnk(me.balance) }) };
+          CODE_MORE = false; SAVE_ASK = null; SAVE_SAID = null;
+          await afterChange();
+          renderBalance(); renderTree(); renderThread();
+          SHEET_BUSY = false;
+          if (U.sheet === "code") { openCode(); const b2 = $("#ug-sheet .a-sheet"); if (b2) b2.scrollTop = 0; }
+        } catch (e) { SHEET_BUSY = false; if (said.isConnected) { said.textContent = t(e.message); said.classList.add("is-no"); } }
+      };
+      $("#a-code-go").onclick = go;
+      input.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    }
+    const part = $("#a-save");
+    if (at === "save" && part) { part.scrollIntoView({ block: "center" }); part.classList.add("is-shown"); }
+    else if (box && keep) box.scrollTop = keep;
+  }
+
+  /* Adding GNK: sent by the person, from any wallet, with a memo that marks the payment. Nothing is sent from here. */
+  async function openAdd() {
+    const sheet = sheetEl();
+    clearInterval(U.timer); U.timer = 0; U.sheet = "add";
+    // the payments that were there when this window opened; one that comes after is new, and shows lit
+    let known = null;
+    const keyOf = (x) => x.t + ":" + x.tx;
+    const draw = () => {
+      const u = U.me, pay = u && u.pay;
+      const adds = (u && u.adds) || [];
+      const fresh = (x) => !!known && !known.has(keyOf(x));
+      const anyNew = adds.some(fresh);
+      const when = (x) => new Date(x.t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      // every payment that came in, with its transaction: a public record on the chain that anyone can check
+      const pays = adds.slice(0, 5).map((x) => `<div class="a-pay${fresh(x) ? " is-new" : ""}">
+          <div class="a-pay-top"><i>${ICON.ok}</i><b>${esc(t("{n} GNK arrived", { n: gnk(x.ngonka) }))}</b><span>${esc(when(x))}</span></div>
+          ${x.tx ? `<div class="a-pay-tx"><span title="${esc(x.tx)}">${esc(t("Transaction"))} ${esc(x.tx.slice(0, 10))}…${esc(x.tx.slice(-8))}</span><button data-copy="${esc(x.tx)}">${esc(t("Copy"))}</button><a href="#" data-href="${esc(PAY_PAGE + x.tx)}">${esc(t("See it on the chain"))}</a></div>` : ""}
+        </div>`).join("");
+      const copy = (v) => `<div class="a-copy"><span>${esc(v)}</span><button data-copy="${esc(v)}">${esc(t("Copy"))}</button></div>`;
+      sheet.innerHTML = `<div class="a-sheet a-add" role="dialog" aria-modal="true" aria-label="${esc(t("Add GNK"))}">
+        <button class="a-x" id="a-x0" aria-label="${esc(t("Close"))}">✕</button>
+        <h2>${esc(t("Add GNK"))}</h2>
+        <p>${esc(t("No sign-up, no card, no fee from GNOT."))}</p>
+        ${u && U.hasCode && !U.codeSaved ? `<div class="a-code-first"><div><b>${esc(t("First, write down your code."))}</b><span>${esc(t("The GNK you add is under your code. GNOT cannot give a lost code back."))}</span></div><button id="a-code-first">${esc(t("Your code"))}</button></div>` : ""}
+        ${!u ? `<div class="a-plain">${esc(U.trouble ? t(U.trouble) : t("Asking the service…"))}</div>`
+        : !pay ? `<div class="a-plain">${esc(t("Adding GNK is not open yet."))}</div>` : `
+        <div class="a-steps">
+          <div class="a-st"><i class="a-num">1</i><div class="a-st-in"><b>${esc(t("Send GNK to this address"))}</b>${copy(pay.address)}<small>${esc(t("From any Gonka wallet."))}</small></div></div>
+          <div class="a-st"><i class="a-num">2</i><div class="a-st-in"><b>${esc(t("Put this in the memo field"))}</b>${copy(pay.memo)}<small>${esc(t("It marks the payment as yours. It is not your code."))}</small></div></div>
+          <div class="a-st${anyNew ? " is-done" : ""}"><i class="a-num">${anyNew ? ICON.ok : "3"}</i><div class="a-st-in"><b>${esc(t("Your payment shows here"))}</b><small>${esc(t("In about a minute, as a public record on the Gonka chain that anyone can check."))}</small>
+            ${pays ? `<div class="a-pays">${pays}</div>` : `<div class="a-wait"><i></i><div><b>${esc(t("Waiting for your payment"))}</b><span>${esc(t("Its transaction will show here, for you to copy, look up, or show to anyone."))}</span></div></div>`}
+          </div></div>
+        </div>
+        <div class="a-row"><span>${esc(t("Your balance now"))}</span><b>${gnk(u.balance)} GNK</b></div>
+        <div class="a-fine"><span>${esc(t("GNK you add is for use here and is not sent back."))}</span><span>${esc(t("Something not right? {link}", { link: "\u0001" })).replace("\u0001", `<a href="#" data-href="${esc(CONTACT_PAGE)}">${esc(t("Contact GNOT"))}</a>`)}</span></div>`}
+        <div class="btn-row">${u && pay ? `<button id="a-check">${esc(t("Check now"))}</button>` : !u ? `<button id="a-check">${esc(t("Try again"))}</button>` : ""}<span class="spacer"></span><button id="a-x">${esc(anyNew ? t("Done") : t("Close"))}</button></div>
+      </div>`;
+      $("#a-x").onclick = $("#a-x0").onclick = closeSheet;
+      const c = $("#a-check"); if (c) c.onclick = () => look(true);
+      const cf = $("#a-code-first"); if (cf) cf.onclick = () => openCode();
+      copyButtons(sheet);
+      sheet.querySelectorAll("a[data-href]").forEach((l) => { l.onclick = (e) => { e.preventDefault(); api("openExternal", { url: l.dataset.href }).catch((err) => toast(t(err.message))); }; });
+    };
+    // Has anything arrived? Asked every few seconds while this window is open, and when the button is pressed.
+    let before = U.me ? U.me.added : null, busy = false;
+    const look = async (shown) => {
+      if (busy || U.sheet !== "add") return;
+      busy = true;
+      try {
+        if (!U.hasCode) { U.me = await api("useStart"); U.hasCode = true; U.codeSaved = false; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; renderTree(); } else U.me = await api("useMe");
+        U.trouble = "";
+      } catch (e) { U.trouble = e.message; }
+      busy = false;
+      if (U.sheet !== "add") return;
+      renderBalance();
+      const came = U.me && before != null && U.me.added > before ? U.me.added - before : 0;
+      if (U.me && before == null) before = U.me.added;
+      if (U.me && !known) known = new Set((U.me.adds || []).map(keyOf));
+      if (came) before = U.me.added;
+      if (came || shown || !$("#ug-sheet .a-st")) draw();
+    };
+    sheet.onmousedown = (e) => { if (e.target === sheet) closeSheet(); };
+    if (U.me) known = new Set((U.me.adds || []).map(keyOf));
+    draw();
+    await look(true);
+    if (U.sheet === "add") U.timer = setInterval(() => look(false), 10000);
+  }
+
+  /* ----- small things ----- */
+  let toastTimer = 0;
+  function toast(text) {
+    let el = $(".a-toast");
+    if (!el) { el = document.createElement("div"); el.className = "a-toast"; document.body.appendChild(el); }
+    el.textContent = text; clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.remove(), 3600);
+  }
+  document.addEventListener("keydown", (e) => { if (e.key !== "Escape" || !onScreen()) return; if (MENU) closeMenu(); else if (U.sheet && !SHEET_BUSY) closeSheet(); });
+
+  // The home screen may have been drawn before this file was read: then its panel is added now.
+  if (document.body.classList.contains("on-home") && useOn() && !$("#tool-use") && typeof renderHome === "function") renderHome();
+})();

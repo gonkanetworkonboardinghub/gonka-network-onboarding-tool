@@ -1666,6 +1666,12 @@ button.chk-top:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .chk-table tr:first-child th { border-top: 0; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 .chk-table .n { text-align: right; white-space: nowrap; }
 .chk-table td.bar { min-width: 96px; padding-top: 14px; }
+/* the nameless list: what a host mined and missed, two lines, and the bar with its two percentages beside them */
+.chk-table th.chk-mm-h small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.chk-table td.chk-mm span { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.chk-table td.chk-mm small { min-width: 4.4em; font-size: 11px; color: var(--muted); }
+.chk-table td.bar .chk-mm-pct { display: block; margin-top: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.chk-table td.chk-mm + td.bar { min-width: 170px; }
 .chk-table.wide tr:first-child th { white-space: normal; line-height: 1.3; }
 .chk-table.wide th, .chk-table.wide td { padding: 8px 9px; }
 /* a lesser section of a part, folded until asked for */

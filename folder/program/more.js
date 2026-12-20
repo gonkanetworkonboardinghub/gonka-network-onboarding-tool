@@ -161,14 +161,18 @@ module.exports = function register(G) {
     const b = n.bands || {}, hostsOf = (k) => (k === 1 ? "1 host" : (k || 0) + " hosts");
     out(`EVERY HOST, WITHOUT ITS NAME: the last ${n.window.epochs} finished epochs, in GNK, the most missed first`);
     out("No host is named here, on purpose: the list shows how hosts of every size are doing, and points at nobody. A row has no name and no address, only the size group its host is in.");
-    out("  host, by size                               missed   missed, of its worth   whole epochs lost   took part");
+    out("  host, by size                                     mined        missed   mined · missed   took part");
     for (const r of n.rows || []) {
       const band = BAND[r.band] || "";
       const who = r.mine ? ((followed().find((x) => x.address === r.mine) || {}).name || short(r.mine)) + " (the person's own; " + band + ")" : band;
-      out(`  ${who.padEnd(38)} ${num(Math.round(r.missed)).padStart(11)}   ${(r.part === null ? "-" : pct(r.part, 1)).padStart(20)}   ${String(r.zero || "-").padStart(17)}   ${(r.epochs + " of " + n.window.epochs).padStart(9)}`);
+      // the two percentages are parts of mined and missed together, and add up to exactly 100.0
+      const mined = Math.max(0, Math.round(r.mined || 0)), missed = Math.max(0, Math.round(r.missed || 0)), total = mined + missed;
+      const missedPct = total > 0 ? Math.round((missed / total) * 1000) / 10 : 0;
+      const parts = total > 0 ? (Math.round((100 - missedPct) * 10) / 10).toFixed(1) + "% · " + missedPct.toFixed(1) + "%" : "-";
+      out(`  ${who.padEnd(38)} ${num(mined).padStart(17)}   ${num(missed).padStart(11)}   ${parts.padStart(14)}   ${(r.epochs + " of " + n.window.epochs).padStart(9)}`);
     }
     out(`\nSize groups: for each host, what its weight was worth in each of the list's epochs (epochs ${n.window.from} to ${n.window.to}, the same as the amounts) is added up; the hosts are ranked by that total and cut into equal groups. It is not a host's size today, and a host that took part in fewer epochs has a smaller total. The 1st group holds the largest: ${GROUPS.filter((k) => b[k] > 0).map((k) => BAND[k].replace(" by size", "") + " (" + hostsOf(b[k]) + ")").join(", ")}. A group always holds three hosts or more.`);
-    out("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut.");
+    out("Mined is what the host was paid in these epochs. Missed is what it did not get: epochs that paid nothing, and what was taken off its pay. The two percentages are parts of mined and missed together.");
     out("A node's own Checkup & Optimizer (what it missed to what, and what it can do now) is for whoever runs it: `gnot checkup` for the person's own node.");
   }
 

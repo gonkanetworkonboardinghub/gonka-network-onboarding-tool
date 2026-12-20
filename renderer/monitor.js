@@ -118,7 +118,7 @@ const monTile = (label, num, sub, help) => `
 
 /** Open the tool on its start page; with an address, straight on that node's page. */
 async function showMonitor(address) {
-  document.body.classList.remove("on-home");
+  document.body.classList.remove("on-home", "on-use");
   document.body.classList.add("on-monitor");
   document.title = "Gonka Host Monitor/Vote/Optimize — GNOT";
   window.gonka.setCloseGuard(!!S.connected && !S.setupFinished);

@@ -96,7 +96,8 @@ const CHK_INFO = {
   "Whole epochs lost": [null, "Epochs that paid it nothing."],
   "Missed": [null, "What its weight was worth, minus what it was paid."],
   "Missed, of its worth": [null, "What it missed, as a share of what its weight was worth.", "Example: worth 1,000 GNK, paid 900 GNK. It missed 10%."],
-  "Paid and missed": [null, "Light: paid. Red: epochs that paid nothing. Striped: taken off its pay."]
+  "Paid and missed": [null, "Light: paid. Red: epochs that paid nothing. Striped: taken off its pay."],
+  "Mined and missed": [null, "Mined is what the host was paid in these epochs. Missed is what it did not get.", "The bar: light is mined, red is epochs that paid nothing, striped is what was taken off its pay."]
 };
 /** The "i" for a label or a figure: point at it (or tab to it) and it says what the thing means. "" when there is nothing to say. */
 function chkI(key) {
@@ -1671,22 +1672,31 @@ function chkNetHostsHtml(n) {
     const kept = MON.nodes.find((x) => x.address === r.mine), name = kept && kept.name ? kept.name : `${r.mine.slice(0, 10)}…${r.mine.slice(-6)}`;
     return `<a href="#" data-go-node="${esc(r.mine)}">${esc(name)}</a> <span class="pill ok mon-yours">${esc(t("Yours"))}</span><small class="chk-band">${label}</small>${drawn}`;
   };
-  // the bar says shares only: a nameless row carries no amount but the one in its "Missed" column
+  // What a host mined and what it missed, as parts of the two together: the same three numbers, worked out the same
+  // way, as in the website's list. The two percentages always add up to exactly 100.0.
+  const p1 = (v) => v.toLocaleString(monLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+  const split = (r) => {
+    const mined = Math.max(0, Math.round(r.mined || 0)), missed = Math.max(0, Math.round(r.missed || 0)), total = mined + missed;
+    if (!(total > 0)) return null;
+    const lost = Math.min(missed, Math.max(0, Math.round(r.lost || 0)));
+    const missedPct = Math.round((missed / total) * 1000) / 10;
+    return { mined: mined / total, lost: lost / total, cut: (missed - lost) / total, a: p1(Math.round((100 - missedPct) * 10) / 10), b: p1(missedPct) };
+  };
   const seg = (cls, v, label) => (v > 0.0005 ? `<i class="${cls}" style="flex:${v.toFixed(5)} 1 0" data-chk-tip="${esc(JSON.stringify([chkAbout(v, v < 0.1 ? 1 : 0), label]))}"></i>` : "");
   const bar = (r) => {
-    if (r.part === null) return "";
-    const paid = Math.max(0, 1 - r.lostPart - r.cutPart);
-    return `<div class="chk-bar" role="img" aria-label="${esc(t("Paid {made}, epochs that paid nothing {lost}, taken off the pay {cut}", { made: chkAbout(paid), lost: chkAbout(r.lostPart), cut: chkAbout(r.cutPart) }))}">`
-      + seg("made", paid, t("Paid")) + seg("lost", r.lostPart, t("Epochs that paid nothing")) + seg("cut", r.cutPart, t("Taken off the pay")) + `</div>`;
+    const x = split(r);
+    if (!x) return "—";
+    return `<div class="chk-bar" role="img" aria-label="${esc(t("Mined {a}, missed {b}", { a: x.a, b: x.b }))}">`
+      + seg("made", x.mined, t("Mined")) + seg("lost", x.lost, t("Epochs that paid nothing")) + seg("cut", x.cut, t("Taken off the pay")) + `</div><small class="chk-mm-pct">${esc(t("{a} mined · {b} missed", { a: x.a, b: x.b }))}</small>`;
   };
   return `
     <div class="chk-sub"><h4>${chkH("Every host, without its name")}</h4><span>${esc(t("the last {n} finished epochs · the most missed first", { n: n.window.epochs }))}</span></div>
     ${chkNetAboveHtml(n, groups)}
     <div class="chk-table wide"><table>
-      <tr><th>${chkH("Host, by size")}</th><th class="n">${chkH("Missed")}</th><th class="n">${chkH("Missed, of its worth")}</th><th class="n">${chkH("Whole epochs lost")}</th><th class="n">${chkH("Took part in")}</th><th class="bar">${chkH("Paid and missed")}</th></tr>
-      ${rows.map((r) => `<tr${r.mine ? ` class="chk-mine"` : ""}><td>${who(r)}</td><td class="n"><b>${esc(chkGnk(r.missed))}</b></td><td class="n">${r.part === null ? "—" : esc(monPct(r.part, 1))}</td><td class="n">${r.zero > 0 ? esc(monNum(r.zero)) : "—"}</td><td class="n">${esc(t("{n} of {of} epochs", { n: monNum(r.epochs), of: monNum(n.window.epochs) }))}</td><td class="bar">${bar(r)}</td></tr>`).join("")}
+      <tr><th>${chkH("Host, by size")}</th><th colspan="2" class="chk-mm-h">${chkH("Mined and missed")}<small>${esc(t("from epoch {a} to epoch {b} ({n} epochs)", { a: monNum(n.window.from), b: monNum(n.window.to), n: monNum(n.window.epochs) }))}</small></th><th class="n">${chkH("Took part in")}</th></tr>
+      ${rows.map((r) => `<tr${r.mine ? ` class="chk-mine"` : ""}><td>${who(r)}</td><td class="chk-mm"><span><small>${esc(t("Mined"))}</small><b>${esc(chkGnk(r.mined || 0))}</b></span><span><small>${esc(t("Missed"))}</small><b>${esc(chkGnk(r.missed))}</b></span></td><td class="bar">${bar(r)}</td><td class="n">${esc(t("{n} of {of} epochs", { n: monNum(r.epochs), of: monNum(n.window.epochs) }))}</td></tr>`).join("")}
     </table></div>
-    <p class="small">${esc(t("Size is measured over the same {n} epochs as the amounts: epochs {a} to {b}. For each host, what its weight was worth in each of these epochs is added up. The hosts are then ranked by that total and cut into four equal groups. It is not the host's size today. A host that took part in fewer epochs has a smaller total.", { n: n.window.epochs, a: monNum(n.window.from), b: monNum(n.window.to) }))} ${esc(t("\"Its worth\" is what a host's weight was worth in the epochs it took part in: what it would have been paid with nothing lost and nothing cut."))}</p>`;
+    <p class="small">${esc(t("Size is measured over the same {n} epochs as the amounts: epochs {a} to {b}. For each host, what its weight was worth in each of these epochs is added up. The hosts are then ranked by that total and cut into four equal groups. It is not the host's size today. A host that took part in fewer epochs has a smaller total.", { n: n.window.epochs, a: monNum(n.window.from), b: monNum(n.window.to) }))} ${esc(t("Mined is what the host was paid in these epochs. Missed is what it did not get: epochs that paid nothing, and what was taken off its pay. The two percentages are parts of mined and missed together."))}</p>`;
 }
 
 /*

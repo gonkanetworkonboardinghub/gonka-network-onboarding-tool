@@ -244,6 +244,102 @@ button.tool-card:hover .tool-go i { transform: translateX(5px); }
 .tool-card .tool-badge.live { border-color: rgba(var(--glow), 0.7); color: var(--text); background: rgba(var(--glow), 0.1); }
 #home .home-foot { padding-top: 28px; }
 
+/* ---------------- Home, made prettier (2026-12-15). Everything stays where the films show it: the mark, the
+   price, the epoch's line, the cards in their order, the pickers, the links, the version. ---------------- */
+
+/* The words start at the top of a card, right under its icon, and go down: the name, what it does, the sentence.
+   "Open" stands at the foot. The cards are as tall as the longest of them needs, no taller, so no card has an
+   empty stretch above its words. */
+.home-choices { gap: 20px; grid-auto-rows: 1fr; }
+.tool-card.big {
+  min-height: 0; padding: 26px 26px 18px; border: 1px solid transparent; border-radius: 20px;
+  /* a deeper surface, lit from above, with a rim that is brightest at the upper left */
+  background:
+    radial-gradient(340px 240px at 100% 0%, var(--wash-strong), transparent 72%) padding-box,
+    linear-gradient(180deg, var(--wash-strong), transparent 62%) padding-box,
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(155deg, var(--line-strong), var(--line) 40%, var(--line) 72%, var(--line-strong)) border-box;
+  box-shadow: inset 0 1px 0 var(--hi), var(--rest), 0 26px 50px -30px rgba(0, 0, 0, 0.6);
+}
+button.tool-card.big:hover {
+  transform: translateY(-4px); border-color: transparent;
+  background:
+    radial-gradient(340px 240px at 100% 0%, var(--wash-strong), transparent 72%) padding-box,
+    linear-gradient(180deg, var(--wash-strong), transparent 62%) padding-box,
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(155deg, rgba(var(--glow), 0.85), rgba(var(--glow), 0.3) 45%, rgba(var(--glow), 0.55)) border-box;
+  box-shadow: inset 0 1px 0 var(--hi), var(--lift), 0 0 0 4px rgba(var(--glow), 0.07);
+}
+/* what stands in a card stands over its drawing */
+.tool-card.big > :not(.tool-art):not(.tool-badge) { position: relative; z-index: 1; }
+
+/* the drawing: the card's own icon, large and faint, running off the upper corner beside the icon; it fades out
+   downwards and towards the middle, so by the name there is next to nothing of it left */
+.tool-art {
+  position: absolute; z-index: 0; top: -46px; inset-inline-end: -50px; width: 232px; height: 232px; pointer-events: none;
+  color: var(--text); opacity: 0.62; transition: transform 0.6s var(--ease), opacity 0.3s ease;
+  -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent 74%), linear-gradient(to left, #000 38%, transparent 98%);
+  mask-image: linear-gradient(to bottom, #000 40%, transparent 74%), linear-gradient(to left, #000 38%, transparent 98%);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+}
+[dir="rtl"] .tool-art {
+  -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent 74%), linear-gradient(to right, #000 38%, transparent 98%);
+  mask-image: linear-gradient(to bottom, #000 40%, transparent 74%), linear-gradient(to right, #000 38%, transparent 98%);
+}
+.tool-art svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.1px; stroke-linecap: round; stroke-linejoin: round; opacity: 0.46; }
+.tool-art svg * { vector-effect: non-scaling-stroke; }
+/* in the Use Gonka card the spark stands a little to the side, clear of the "New" mark in the corner */
+#tool-use .tool-art path:last-child { transform: translate(-4.7px, 0.5px); }
+[dir="rtl"] #tool-use .tool-art path:last-child { transform: translate(4.7px, 0.5px); }
+button.tool-card:hover .tool-art { opacity: 0.95; transform: translate(-4px, 4px) scale(1.03); }
+[dir="rtl"] button.tool-card:hover .tool-art { transform: translate(4px, 4px) scale(1.03); }
+
+/* the icon: a small glass tile */
+.tool-card.big .tool-icon {
+  align-self: flex-start; width: 56px; height: 56px; margin: 0 0 12px; border-radius: 16px;
+  background: linear-gradient(160deg, var(--wash-strong), var(--accent-dim)), var(--panel);
+  box-shadow: inset 0 1px 0 var(--hi), 0 10px 22px -12px rgba(0, 0, 0, 0.55);
+}
+/* a mark in the corner ("New", "In progress") is solid, so the drawing does not run through its words; it stands
+   at the far end from the icon, in a right-to-left language too (it stood on the icon there) */
+.tool-card.big .tool-badge { z-index: 2; top: 26px; right: auto; inset-inline-end: 26px; background: var(--panel); }
+.tool-card.big .tool-badge.live { background: color-mix(in srgb, rgb(var(--glow)) 12%, var(--panel)); }
+
+.tool-card.big .tool-name { display: block; min-height: 0; margin-top: 0; font-size: 26px; }
+.tool-card.big .tool-tag { opacity: 0.82; }
+/* the sentence: brighter than the muted grey, so it reads without effort */
+.tool-card.big .tool-desc { margin: 2px 0 14px; max-width: 42ch; color: color-mix(in srgb, var(--text) 46%, var(--muted)); }
+/* "Open": a line of its own across the foot of the card, its arrow in a ring */
+.tool-card.big .tool-go {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; align-self: stretch; margin: auto 0 0; padding-top: 13px;
+  border-top: 1px solid var(--line); font-size: 14.5px;
+}
+.tool-card.big .tool-go i {
+  display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--accent-dim); font-size: 14px; line-height: 1;
+  transition: transform 0.2s var(--ease), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+button.tool-card.big:hover .tool-go i { transform: translateX(3px); background: var(--accent); color: var(--on-accent); border-color: transparent; }
+[dir="rtl"] button.tool-card.big:hover .tool-go i { transform: translateX(-3px); }
+
+/* the cards and the epoch's line stand in the middle of what the mark and the foot leave */
+.home-epoch { border-radius: 14px; }
+#home .home-foot { margin-top: 0; padding-top: 24px; }
+
+/* the two pickers: pills, like the price beside the name */
+#home .home-foot select {
+  appearance: none; -webkit-appearance: none; height: 36px; padding: 0 34px 0 15px; border-radius: 999px; font-size: 13px;
+  border: 1px solid var(--line); color: var(--text); cursor: pointer;
+  background: var(--glass) no-repeat right 13px center / 10px 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 3.5 5 7l3.5-3.5' fill='none' stroke='%239a9aa1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+[dir="rtl"] #home .home-foot select { padding: 0 15px 0 34px; background-position: left 13px center; }
+#home .home-foot select:hover { border-color: var(--line-strong); }
+
+@media (prefers-reduced-motion: reduce) { .tool-art { transition: none; } button.tool-card:hover .tool-art { transform: none; } }
+/* ---------------- end of: Home, made prettier ---------------- */
+
 /* ---------------- The step rail ---------------- */
 #rail { background: linear-gradient(180deg, var(--rail-bg), color-mix(in srgb, var(--rail-bg) 88%, #000)); }
 #rail .brand { padding-bottom: 14px; }

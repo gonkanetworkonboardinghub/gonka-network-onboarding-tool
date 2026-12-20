@@ -3994,6 +3994,7 @@ function setLanguage(id) {
   // Monitor/Vote/Optimize, the bell and an open "Mine it or buy it?" are redrawn in the new language too.
   if (document.body.classList.contains("on-monitor") && typeof monRenderTop === "function") { monRenderTop(); monRenderMain(); monRenderEpoch(); }
   if (typeof paintBell === "function") paintBell();
+  if (typeof ugRedraw === "function") ugRedraw();
   if ($("#sheet") && $("#earn-body") && $("#sheet-x")) { $("#sheet-x").click(); openEarnings(); }
   paintLook();
 }
@@ -4669,9 +4670,13 @@ function renderHome() {
         <button class="earn-strip" id="earn-strip" hidden></button>
       </div>
       <div class="home-epoch" id="home-epoch" hidden></div>
-      <!-- Each card leads with the tool's name; what it does stands under it. -->
+      <!-- Use Gonka, when it is switched on: an ask box, ready to type into (renderer/use.js). The two tools for
+           hosts stand under it. -->${typeof ugHomePanel === "function" ? ugHomePanel() : ""}
+      <!-- Each card leads with the tool's name; what it does stands under it. Its icon stands a second time, large
+           and faint, in the card's upper corner (.tool-art). -->
       <div class="tool-grid home-choices">
         <button class="tool-card big" id="tool-host">
+          <span class="tool-art" aria-hidden="true">${HOME_ICONS.host}</span>
           <span class="tool-icon" aria-hidden="true">${HOME_ICONS.host}</span>
           <span class="tool-name"><span>Gonka Host Setup</span></span>
           <span class="tool-tag">${esc(t("Set up a node"))}</span>
@@ -4680,6 +4685,7 @@ function renderHome() {
           <span class="tool-go">${goLabel(progress || finished ? t("Continue →") : t("Start →"))}</span>
         </button>
         <button class="tool-card big" id="tool-monitor">
+          <span class="tool-art" aria-hidden="true">${HOME_ICONS.monitor}</span>
           <span class="tool-icon" aria-hidden="true">${HOME_ICONS.monitor}</span>
           <span class="tool-name"><span>Gonka Host Monitor/<wbr>Vote/<wbr>Optimize</span></span>
           <span class="tool-tag">${esc(t("Watch nodes, vote, optimize"))}</span>
@@ -4707,6 +4713,7 @@ function renderHome() {
     if (S.step === 0 && S.sessionOffered && $("#b-resume")) $("#b-resume").click();
   };
   $("#tool-monitor").onclick = () => showMonitor();
+  if (typeof ugWireHome === "function") ugWireHome();   // Use Gonka, when it is switched on (renderer/use.js)
   renderEarnStrip();
   if (typeof monRenderEpoch === "function") monRenderEpoch();   // the epoch's clock, here too
   homeNetStart();
@@ -4721,6 +4728,7 @@ function renderHome() {
 }
 
 function showHome() {
+  document.body.classList.remove("on-use");
   document.body.classList.add("on-home");
   document.title = "GNOT — The Gonka Network Onboarding Tool";
   renderHome();
@@ -4729,7 +4737,7 @@ function showHome() {
 }
 
 function showHostSetup() {
-  document.body.classList.remove("on-home");
+  document.body.classList.remove("on-home", "on-use");
   document.title = "Gonka Host Setup — GNOT";
   window.gonka.setCloseGuard(!S.setupFinished);
 }

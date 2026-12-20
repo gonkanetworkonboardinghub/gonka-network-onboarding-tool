@@ -270,6 +270,18 @@ ipcMain.on("watch:state", (_e, st) => {
 });
 ipcMain.on("app:showWindow", () => showWindow());
 app.on("before-quit", () => { quitting = true; });
+// Use Gonka: a chat that still waits to be saved with the code goes before the app closes. At most three
+// seconds are waited for it, and only when something is waiting.
+let useFlushed = false;
+app.on("before-quit", (e) => {
+  if (useFlushed) return;
+  useFlushed = true;
+  let waits = false;
+  try { waits = useGonka.status().on && useGonka.hasWaiting(); } catch (_) { waits = false; }
+  if (!waits) return;
+  e.preventDefault();
+  Promise.race([useGonka.flush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]).then(() => app.quit());
+});
 
 app.whenReady().then(async () => {
   await K.loadRemoteManifest();
@@ -693,6 +705,83 @@ ipcMain.handle("phone:link", wrap(async ({ link, hello }) => phoneBox().useLink(
 ipcMain.handle("phone:send", wrap(async ({ text }) => phoneBox().send(String(text || "").slice(0, 20000))));
 ipcMain.handle("phone:paid", wrap(async ({ on }) => phoneBox().setPaid(on)));
 ipcMain.handle("phone:off", wrap(async () => phoneBox().off()));
+/*
+ * Use Gonka (src/services/use.js): asking Gonka's models, through GNOT's own Use Gonka service. The use code is
+ * sealed by the operating system and stays in this process; the window is handed it only to show it to the person
+ * whose code it is. A folder gets on the list only through the system's own folder window, and the tools work
+ * inside a listed folder and nowhere else (src/services/workspace.js). Nothing here signs or sends GNK.
+ */
+const useGonka = require("./src/services/use").make(path.join(app.getPath("userData"), "use"), {
+  base: () => ((K.get().useGonka || {}).base || ""),
+  maxTokens: () => (K.get().useGonka || {}).maxTokens || 8192,
+  timeoutMs: () => (K.get().useGonka || {}).timeoutMs || 600000,
+  safeStorage
+});
+const useEvent = (id) => (ev) => { if (win && !win.isDestroyed()) win.webContents.send("use:event", { id, ...ev }); };
+// While the tool has no service address it is off, and then nothing of it answers: not the asking, and not
+// the folders, the files or the conversations either. Only the question "is it on?" is answered.
+const useWrap = (fn) => wrap(async (a) => { if (!useGonka.status().on) throw new Error("Use Gonka is not switched on in this version."); return fn(a); });
+ipcMain.handle("use:status", wrap(async () => useGonka.status()));
+ipcMain.handle("use:info", useWrap(async () => useGonka.info()));
+ipcMain.handle("use:start", useWrap(async () => useGonka.start()));
+ipcMain.handle("use:me", useWrap(async () => useGonka.me()));
+ipcMain.handle("use:setCode", useWrap(async ({ code }) => useGonka.setCode(code)));
+ipcMain.handle("use:codeSaved", useWrap(async ({ yes }) => useGonka.setCodeSaved(yes !== false)));
+// Chats saved with the code: bring this computer and the locked copy to the same state; change how they are saved.
+ipcMain.handle("use:sync", useWrap(async ({ force } = {}) => useGonka.sync(!!force)));
+ipcMain.handle("use:chatsMode", useWrap(async ({ mode }) => useGonka.setChatsMode(mode === "device" ? "device" : "code")));
+// One file with every chat, locked with the code. Where it is saved, and which file is opened, is chosen by the
+// person in the system's own window; the window of the app never names a path.
+let useFilePicked = "";
+ipcMain.handle("use:fileSave", useWrap(async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath("documents"), "use-gonka-chats-" + day + ".gnot"), filters: [{ name: "Use Gonka chats", extensions: ["gnot"] }] });
+  if (r.canceled || !r.filePath) return null;
+  return { count: useGonka.exportFile(r.filePath) };
+}));
+// `again`: the file picked a moment ago, now with the code it was saved with.
+ipcMain.handle("use:fileOpen", useWrap(async ({ again, code } = {}) => {
+  if (!again || !useFilePicked) {
+    const r = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Use Gonka chats", extensions: ["gnot", "json"] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    useFilePicked = r.filePaths[0];
+  }
+  try { const added = useGonka.importFile(useFilePicked, again ? String(code || "") : ""); useFilePicked = ""; return { added }; }
+  catch (e) { if (e.needsCode) return { needsCode: true }; useFilePicked = ""; throw e; }
+}));
+ipcMain.handle("use:setModel", useWrap(async ({ id }) => useGonka.setModel(id)));
+ipcMain.handle("use:turn", useWrap(async ({ id, model, messages, folderId, round }) =>
+  useGonka.turn({ id: String(id || ""), model, messages, tools: useGonka.toolsFor(folderId || null), round: Number(round) || 0 }, useEvent(String(id || "")))));
+ipcMain.handle("use:stop", useWrap(async ({ id }) => useGonka.stop(String(id || ""))));
+ipcMain.handle("use:noteAnswer", useWrap(async (a) => useGonka.noteAnswer(a)));
+ipcMain.handle("use:chats", useWrap(async () => useGonka.listChats()));
+ipcMain.handle("use:chatLoad", useWrap(async ({ id }) => useGonka.loadChat(id)));
+ipcMain.handle("use:chatSave", useWrap(async ({ chat }) => useGonka.saveChat(chat || {})));
+ipcMain.handle("use:chatChange", useWrap(async ({ id, change }) => useGonka.changeChat(id, change || {})));
+ipcMain.handle("use:chatDelete", useWrap(async ({ id }) => useGonka.deleteChat(id)));
+ipcMain.handle("use:folders", useWrap(async () => useGonka.folders()));
+// The only way a folder gets on the list: the person picks it in the system's own window.
+ipcMain.handle("use:folderPick", useWrap(async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+  return r.canceled || !r.filePaths[0] ? null : useGonka.addFolder(r.filePaths[0]);
+}));
+ipcMain.handle("use:folderChange", useWrap(async ({ id, change }) => useGonka.changeFolder(id, change || {})));
+ipcMain.handle("use:folderRemove", useWrap(async ({ id }) => useGonka.removeFolder(id)));
+ipcMain.handle("use:wsDescribe", useWrap(async (a) => useGonka.wsDescribe(a)));
+ipcMain.handle("use:wsRun", useWrap(async (a) => useGonka.wsRun(a)));
+ipcMain.handle("use:wsRead", useWrap(async (a) => useGonka.wsRead(a)));
+// A file Gonka wrote is text, and what the system does with a file goes by its name: a page opens in the
+// browser, a note in the editor, but a script would RUN. So only kinds that open as something to read are
+// opened; anything else is shown in its folder instead, for the person to decide.
+const USE_OPENS = new Set([".html", ".htm", ".txt", ".md", ".csv", ".json", ".css", ".xml", ".log", ".svg"]);
+ipcMain.handle("use:wsOpen", useWrap(async (a) => {
+  const abs = useGonka.wsPath(a);
+  if (!USE_OPENS.has(path.extname(abs).toLowerCase())) { shell.showItemInFolder(abs); return { shown: true }; }
+  const err = await shell.openPath(abs);
+  if (err) throw new Error("This computer could not open that file.");
+  return { opened: true };
+}));
+ipcMain.handle("use:wsReveal", useWrap(async (a) => { shell.showItemInFolder(useGonka.wsPath(a)); return true; }));
 ipcMain.handle("monitor:proposals", wrap(async () => monitor.proposals(await seedForMonitor())));
 // The votes cast from this computer: the chain forgets a vote once voting ends.
 ipcMain.handle("monitor:myVotes", wrap(async () => monitor.loadVotes(monitorDir())));
