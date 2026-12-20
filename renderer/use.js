@@ -1042,7 +1042,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
           return;
         }
         // Some models put the whole reply inside their thinking, leaving nothing at all to show. Then that IS the answer.
-        if (!words && thought && !m.parts.length) { words = thought; m.thinking = ""; }
+        if (!words && thought && !m.parts.some((p) => p !== text)) { words = thought; m.thinking = ""; }
         if (hitLimit) words = closeFence(words) + (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
         if (words) { if (!text) { text = { type: "text", text: "" }; m.parts.push(text); } text.text = words; }
         else if (text) m.parts.splice(m.parts.indexOf(text), 1);
