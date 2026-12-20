@@ -55,6 +55,11 @@ GNOT opens on a home screen of tools:
 
 ## The Gonka Host Skill, by GNOT
 
+This folder helps you become a host on the Gonka network: with it, your own AI
+helps you set up a Gonka node on GPUs you own, or on a GPU server you rent, and
+then look after it. It is not another way to use Gonka (that is Use Gonka,
+above).
+
 The same engine, for a person's own AI: a folder to hand to Claude Code, Codex
 or a similar AI that can run commands on your computer. It holds what the AI
 needs to know about Gonka (`folder/docs`) and a small command-line program

@@ -57,6 +57,8 @@ Prefer a regular download on Windows? Grab the installer from [Releases](../../r
 
 ## Gonka Host Skill, by GNOT: for your own AI
 
+This folder helps you become a host on the Gonka network. With it, your own AI helps you set up a Gonka node on GPUs you own, or on a GPU server you rent, and then look after it. It is not another way to use Gonka.
+
 A folder you hand to your own AI: Claude Code, Codex or a similar AI that can run commands on your computer. It holds what the AI needs to know about Gonka, and a small program that keeps the folder up to date, makes the Checkup & Optimizer for a node you run, and does the private parts on your computer: your wallet's recovery words and passphrase are typed by you, and never reach the AI. You do not need the app for it. It cannot work in a website chat.
 
 1. Download [Gonka-Host-Skill.zip](../../releases/latest/download/Gonka-Host-Skill.zip) and unzip it. It is the same for Windows, Mac and Linux, and needs Node.js 18 or newer.

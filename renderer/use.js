@@ -14,6 +14,9 @@
  * it down. Chats are saved "with my code" (locked here, so the service cannot read them) or "on this device".
  * The website's Use Gonka page is the same thing with the same words; a change here is made there too.
  *
+ * An answer belongs to its chat. Opening another chat, a new one, or another tool does not end it: it goes on,
+ * and is in its chat when the person comes back. A few are written at the same time; one more waits its turn.
+ *
  * The tool shows only when the service has an address (knowledge.js useGonka.base).
  */
 (function () {
@@ -53,10 +56,20 @@
 
   const U = {
     info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, folders: [], chats: [], trouble: "",
-    cur: null, draft: null, msgs: [], run: null, live: null, gate: null, pane: null, edit: null, sheet: null, n: 0, timer: 0, syncTimer: 0, factsAt: 0
+    cur: null, draft: null, msgs: [], pane: null, edit: null, sheet: null, n: 0, timer: 0, syncTimer: 0, factsAt: 0
   };
   const useOn = () => !!(typeof S !== "undefined" && S.K && S.K.useGonka && S.K.useGonka.base);
   const onScreen = () => document.body.classList.contains("on-use");
+  /* Answers that are being written. Each belongs to its chat, so opening another chat does not end it. */
+  const RUNS = new Map();     // chat id -> { run, chat, msgs, m, live, gate, stopped, over, gone }
+  const BY_RUN = new Map();   // answer id -> the same, for what the engine sends while the answer is written
+  const FRESH = new Set();    // chats with an answer that came while the person was somewhere else
+  const busy = (id) => { const R = id && RUNS.get(id); return !!(R && !R.stopped && !R.over); };
+  const curBusy = () => busy(U.cur && U.cur.id);
+  const looking = (chat) => onScreen() && !!U.cur && U.cur.id === chat.id;
+  // a chat as it is held in memory right now: the open one, or one that is being answered
+  const held = (id) => (U.cur && U.cur.id === id ? U.cur : (RUNS.get(id) || {}).chat) || null;
+  const NOW_STAYS_MS = 2200;  // how long one line of what it is thinking about stays before the next may replace it
   const mid = () => "m" + Date.now().toString(36) + (U.n++);
   const folderById = (id) => U.folders.find((f) => f.id === id) || null;
   const folderNow = () => folderById(U.cur ? U.cur.folderId : U.draft);
@@ -170,6 +183,7 @@
     document.body.classList.add("on-use");
     document.title = "Use Gonka — GNOT";
     window.gonka.setCloseGuard(!!S.connected && !S.setupFinished);
+    if (U.cur) FRESH.delete(U.cur.id);     // the open chat is looked at again
     renderUse();
     const b = $("#a-input"); if (b) b.focus();
     clearInterval(U.syncTimer);
@@ -178,7 +192,7 @@
   }
   window.showUse = showUse;
   function leaveUse() {
-    halt(); closeMenu(); closeSheet();
+    closeMenu(); closeSheet();     // an answer that is being written goes on
     clearInterval(U.syncTimer); U.syncTimer = 0;
     document.body.classList.remove("on-use");
     U.factsAt = 0;
@@ -226,7 +240,7 @@
   // chats came or went: the list is read again, and the open chat too, unless it is being answered right now
   async function afterChange() {
     await reloadLists();
-    if (U.run || !U.cur) return;
+    if (!U.cur || RUNS.has(U.cur.id)) return;
     const row = U.chats.find((c) => c.id === U.cur.id);
     if (!row) { U.cur = null; U.msgs = []; U.pane = null; renderTree(); renderHead(); renderThread(); renderPane(); return; }
     if (U.cur.updated && row.updated > U.cur.updated) await show(U.cur.id);
@@ -298,9 +312,9 @@
     $("#a-home").onclick = (e) => { e.preventDefault(); leaveUse(); };
     $("#a-new").onclick = () => newChat(null);
     const input = $("#a-input"), send = $("#a-send");
-    input.oninput = () => { if (input.value) input.dir = "auto"; else input.removeAttribute("dir"); input.style.height = "54px"; input.style.height = Math.min(180, Math.max(54, input.scrollHeight)) + "px"; if (!U.run) send.disabled = !input.value.trim(); };
+    input.oninput = () => { if (input.value) input.dir = "auto"; else input.removeAttribute("dir"); input.style.height = "54px"; input.style.height = Math.min(180, Math.max(54, input.scrollHeight)) + "px"; if (!curBusy()) send.disabled = !input.value.trim(); };
     input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
-    send.onclick = () => (U.run ? halt() : submit());
+    send.onclick = () => (curBusy() ? halt() : submit());
     $("#a-pill").onclick = (e) => pickFolder(e.currentTarget, true);
     $("#a-model").onclick = (e) => {
       const models = (U.info && U.info.models) || [];
@@ -311,15 +325,15 @@
     };
     renderTree(); renderBalance(); renderHead(); renderThread(); renderPane(); paintSend();
   }
-  const submit = () => { const input = $("#a-input"); const q = input.value.trim(); if (!q || U.run) return; input.value = ""; input.style.height = "54px"; ask(q); };
+  const submit = () => { const input = $("#a-input"); const q = input.value.trim(); if (!q || curBusy()) return; input.value = ""; input.style.height = "54px"; ask(q); };
   function paintSend() {
     const send = $("#a-send"); if (!send) return;
-    const b = !!U.run;
+    const b = curBusy();
     send.classList.toggle("is-stop", b); send.innerHTML = b ? ICON.stop : ICON.up; send.setAttribute("aria-label", b ? t("Stop") : t("Send"));
     send.disabled = b ? false : !$("#a-input").value.trim();
   }
 
-  /* An answer that was still coming when the app closed, or the chat was left: it is over, and says so. */
+  /* An answer that was still coming when the app closed: it is over, and says so. */
   const settle = (msgs) => (msgs || []).map((m) => (m.who === "gonka" && m.state !== "done"
     ? { ...m, state: "done", stopped: true, parts: (m.parts || []).map((p) => (p && p.type === "file" && p.stage !== "done" && p.stage !== "failed" ? { ...p, stage: "denied" } : p)) } : m));
   // What is kept of a conversation: the words, and for each file its name, what became of it, and its text when it
@@ -327,7 +341,7 @@
   // Where a folder is on this computer is never part of it.
   const keepText = (p) => { const s = p.whole != null ? p.whole : p.content; return p.stage === "done" && typeof s === "string" && s.length <= FILE_KEEP ? s : undefined; };
   const kept = (msgs) => msgs.map((m) => (m.who !== "gonka" ? m : {
-    ...m, parts: (m.parts || []).filter(Boolean).map((p) => (p.type === "file" ? { type: "file", name: p.name, verb: p.verb, stage: p.stage, lines: p.lines, folderId: p.folderId, where: p.where, error: p.error, content: keepText(p) } : { type: p.type, text: p.text }))
+    ...m, now: undefined, since: undefined, parts: (m.parts || []).filter(Boolean).map((p) => (p.type === "file" ? { type: "file", name: p.name, verb: p.verb, stage: p.stage, lines: p.lines, folderId: p.folderId, where: p.where, error: p.error, content: keepText(p) } : { type: p.type, text: p.text }))
   }));
   async function persist(chat, msgs) {
     if (!chat) return;
@@ -338,14 +352,18 @@
   }
 
   async function show(id, folderId) {
-    let c = null;
-    if (id) { try { c = await api("useChatLoad", { id }); } catch (e) { toast(t(e.message)); } }
-    U.cur = c; U.draft = c ? null : (folderId || null); U.msgs = c ? settle(c.msgs) : []; U.pane = null;
-    renderTree(); renderHead(); renderThread(); renderPane();
+    // a chat that is being answered right now is in memory, further on than its saved copy
+    const R = id ? RUNS.get(id) : null;
+    let c = R ? R.chat : null;
+    if (id && !R) { try { c = await api("useChatLoad", { id }); } catch (e) { toast(t(e.message)); } }
+    U.cur = c; U.draft = c ? null : (folderId || null); U.msgs = R ? R.msgs : c ? settle(c.msgs) : []; U.pane = null;
+    if (id) FRESH.delete(id);
+    renderTree(); renderHead(); renderThread(); renderPane(); paintSend();
     const b = $("#a-input"); if (b) b.focus();
   }
-  function newChat(folderId) { halt(); show(null, folderId); }
-  function openChat(id) { if (U.cur && id === U.cur.id) return; halt(); show(id); }
+  // Opening another chat, or a new one, ends nothing: an answer goes on in its own chat.
+  function newChat(folderId) { show(null, folderId); }
+  function openChat(id) { if (U.cur && id === U.cur.id) return; show(id); }
 
   /* ----- the list at the left: folders, chats ----- */
   // A folder here is a real folder on this computer: its chats may create and change files in it, after asking.
@@ -390,19 +408,21 @@
     const curId = U.cur && U.cur.id;
     const chatRow = (c, into) => {
       if (U.edit && U.edit.kind === "chat" && U.edit.id === c.id) {
-        into.appendChild(nameInput(c.title, async (v) => { U.edit = null; if (v) { try { const r = await api("useChatChange", { id: c.id, change: { title: v } }); if (U.cur && U.cur.id === c.id) { U.cur.title = v; if (r && r.updated) U.cur.updated = r.updated; } } catch (e) { toast(t(e.message)); } } reloadLists(); }));
+        into.appendChild(nameInput(c.title, async (v) => { U.edit = null; if (v) { try { const r = await api("useChatChange", { id: c.id, change: { title: v } }); const h = held(c.id); if (h) { h.title = v; if (r && r.updated) h.updated = r.updated; } } catch (e) { toast(t(e.message)); } } reloadLists(); }));
         return;
       }
       const row = document.createElement("div");
       row.className = "a-li" + (c.id === curId ? " is-on" : "");
-      row.innerHTML = `<button class="a-li-main" title="${esc(c.title)}"><span dir="auto">${esc(c.title || t("New chat"))}</span></button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button>`;
+      // a chat that is being answered shows it, and so does one whose answer came while the person was elsewhere
+      const dot = busy(c.id) ? `<i class="a-li-live" role="img" aria-label="${esc(t("Gonka is answering"))}"></i>` : FRESH.has(c.id) ? `<i class="a-li-fresh" role="img" aria-label="${esc(t("A new answer"))}"></i>` : "";
+      row.innerHTML = `<button class="a-li-main" title="${esc(c.title)}"><span dir="auto">${esc(c.title || t("New chat"))}</span>${dot}</button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button>`;
       row.firstChild.onclick = () => openChat(c.id);
-      const move = async (fid) => { try { const r = await api("useChatChange", { id: c.id, change: { folderId: fid } }); if (U.cur && U.cur.id === c.id) { U.cur.folderId = fid; if (r && r.updated) U.cur.updated = r.updated; } } catch (e) { toast(t(e.message)); } reloadLists(); };
+      const move = async (fid) => { try { const r = await api("useChatChange", { id: c.id, change: { folderId: fid } }); const h = held(c.id); if (h) { h.folderId = fid; if (r && r.updated) h.updated = r.updated; } } catch (e) { toast(t(e.message)); } reloadLists(); };
       row.lastChild.onclick = (e) => openMenu(e.currentTarget, [
         { text: t("Rename"), onPick: () => { U.edit = { kind: "chat", id: c.id }; renderTree(); } },
         ...U.folders.filter((f) => f.id !== c.folderId).map((f) => ({ text: t("Move to “{name}”", { name: f.name }), onPick: () => move(f.id) })),
         ...(folderById(c.folderId) ? [{ text: t("Take out of the folder"), onPick: () => move(null) }] : []),
-        { text: t("Delete"), danger: true, sure: t("Delete for good?"), onPick: async () => { if (c.id === curId) { halt(); U.cur = null; U.msgs = []; U.pane = null; renderThread(); renderPane(); } try { await api("useChatDelete", { id: c.id }); } catch (e) { toast(t(e.message)); } reloadLists(); } }
+        { text: t("Delete"), danger: true, sure: t("Delete for good?"), onPick: async () => { const R = RUNS.get(c.id); if (R) R.gone = true; haltChat(c.id); FRESH.delete(c.id); if (c.id === curId) { U.cur = null; U.msgs = []; U.pane = null; renderThread(); renderPane(); paintSend(); } try { await api("useChatDelete", { id: c.id }); } catch (e) { toast(t(e.message)); } reloadLists(); } }
       ]);
       into.appendChild(row);
     };
@@ -414,13 +434,13 @@
       if (U.edit && U.edit.kind === "folder" && U.edit.id === f.id) {
         box.appendChild(nameInput(f.name, async (v) => { U.edit = null; if (v) { try { await api("useFolderChange", { id: f.id, change: { name: v } }); } catch (e) { toast(t(e.message)); } } reloadLists(); }));
       } else {
-        const row = add(`<div class="a-li${!U.cur && U.draft === f.id ? " is-on" : ""}"><button class="a-li-main" title="${esc(f.there ? f.path : t("That folder can't be found on this computer any more."))}"><span class="a-chev${f.open ? " is-open" : ""}">${ICON.chev}</span>${ICON.folder}<span>${esc(f.name)}</span>${chats.length ? `<em>${chats.length}</em>` : ""}</button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button></div>`);
+        const row = add(`<div class="a-li${!U.cur && U.draft === f.id ? " is-on" : ""}"><button class="a-li-main" title="${esc(f.there ? f.path : t("That folder can't be found on this computer any more."))}"><span class="a-chev${f.open ? " is-open" : ""}">${ICON.chev}</span>${ICON.folder}<span>${esc(f.name)}</span>${f.open ? "" : chats.some((c) => busy(c.id)) ? `<i class="a-li-live"></i>` : chats.some((c) => FRESH.has(c.id)) ? `<i class="a-li-fresh"></i>` : ""}${chats.length ? `<em>${chats.length}</em>` : ""}</button><button class="a-more" aria-label="${esc(t("More"))}">${ICON.dots}</button></div>`);
         row.firstChild.onclick = async () => { f.open = !f.open; renderTree(); api("useFolderChange", { id: f.id, change: { open: f.open } }).catch(() => {}); };
         row.lastChild.onclick = (e) => openMenu(e.currentTarget, [
           { head: f.path },
           ...(f.there ? [{ text: t("New chat in this folder"), onPick: () => newChat(f.id) }] : []),
           { text: t("Rename here"), onPick: () => { U.edit = { kind: "folder", id: f.id }; renderTree(); } },
-          { text: t("Take off the list"), danger: true, sure: t("Take it off? The folder itself stays."), onPick: async () => { try { await api("useFolderRemove", { id: f.id }); } catch (e) { toast(t(e.message)); } if (U.cur && U.cur.folderId === f.id) U.cur.folderId = null; if (U.draft === f.id) U.draft = null; if (U.pane && U.pane.folderId === f.id) { U.pane = null; renderPane(); } await reloadLists(); if (!U.run && U.msgs.length) renderThread(); } }
+          { text: t("Take off the list"), danger: true, sure: t("Take it off? The folder itself stays."), onPick: async () => { try { await api("useFolderRemove", { id: f.id }); } catch (e) { toast(t(e.message)); } if (U.cur && U.cur.folderId === f.id) U.cur.folderId = null; if (U.draft === f.id) U.draft = null; if (U.pane && U.pane.folderId === f.id) { U.pane = null; renderPane(); } await reloadLists(); if (!curBusy() && U.msgs.length) renderThread(); } }
         ]);
       }
       if (f.open) {
@@ -538,7 +558,37 @@
     .replace(/\n{3,}/g, "\n\n").trim();
 
   // The answer comes from the network, not from one machine: the words say so.
-  const STATE = () => ({ finding: t("Asking the Gonka network"), answering: t("Gonka is answering"), writing: t("Writing the file"), waiting: t("Waiting for you") });
+  const STATE = () => ({ finding: t("Asking the Gonka network"), queued: t("Waiting for another answer to finish"), thinking: t("Gonka is thinking"), answering: t("Gonka is answering"), writing: t("Writing the file"), waiting: t("Waiting for you") });
+  const WAITS = (state) => state === "finding" || state === "queued";
+  // how long an answer has been on its way, as 0:07
+  const secsOf = (m) => Math.max(0, Math.floor((Date.now() - (m.since || Date.now())) / 1000));
+  const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  /**
+   * The newest whole thought in a model's thinking, short enough for one line: its own words, only shortened.
+   * A thought still being written is shown once it is long enough to say something. The website has the same.
+   */
+  const THOUGHT_MAX = 150;
+  function latestThought(text) {
+    const lines = String(text || "").replace(/```[\s\S]*?(?:```|$)/g, " ").split(/\n+/);
+    const parts = [];
+    for (const line of lines) {
+      const clean = line.replace(/^\s*(?:[-*•]+|\d+[.)])\s+/, "").replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim();
+      if (!clean) continue;
+      for (const s of clean.match(/.+?(?:[.!?。！？:]+(?=\s|$)|$)/g) || []) { const one = s.trim(); if (one) parts.push({ text: one, whole: true }); }
+    }
+    if (!parts.length) return "";
+    // the last one is still being written unless the thinking ended on a full stop or a line break
+    if (!/[.!?。！？:]\s*$|\n\s*$/.test(String(text))) parts[parts.length - 1].whole = false;
+    let pick = "";
+    for (let i = parts.length - 1; i >= 0 && !pick; i--) {
+      const p = parts[i];
+      if (p.whole ? p.text.length >= 12 : p.text.length >= 40) pick = p.whole ? p.text : p.text + "…";
+    }
+    if (!pick) return "";            // nothing said yet that is worth a line
+    if (pick.length <= THOUGHT_MAX) return pick;
+    const cut = pick.slice(0, THOUGHT_MAX), space = cut.lastIndexOf(" ");
+    return (space > 80 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "") + "…";
+  }
   /** Is this file in a folder that is on this computer? Otherwise only its kept text can be shown. */
   const inFolderHere = (p) => { const f = p.folderId ? folderById(p.folderId) : null; return !!(f && f.there); };
   const hasText = (p) => typeof p.content === "string" || typeof p.whole === "string";
@@ -599,10 +649,18 @@
   const ROUTES = new Map();     // answer id -> { el, globe, phase, timer }
   function routeStart(m) {
     const box = $(`#m-${m.id} .a-route-box`); if (!box) return;
-    box.innerHTML = `<div class="a-route" role="status"><canvas class="a-route-globe" aria-hidden="true"></canvas><b>${esc(t("Asking the Gonka network"))}</b></div>`;
+    box.innerHTML = `<div class="a-route" role="status"><canvas class="a-route-globe" aria-hidden="true"></canvas><div><b></b><span></span></div></div>`;
     const el = box.firstChild, globe = globeOn(el.querySelector("canvas"), { n: 64, link: 0.62, seed: 11, speed: 0.3 });
     if (globe) globe.set("working");
     ROUTES.set(m.id, { el, globe, phase: "asking", timer: 0 });
+    routeWords(m);
+  }
+  // The pill's words: what is waited for, how long it has been, and after a while that this is usual.
+  function routeWords(m) {
+    const r = ROUTES.get(m.id); if (!r || r.phase !== "asking") return;
+    const secs = secsOf(m);
+    r.el.querySelector("b").textContent = m.state === "queued" ? t("Waiting for another answer to finish") : t("Asking the Gonka network");
+    r.el.querySelector("span").innerHTML = `<i class="a-clock" aria-hidden="true">${clock(secs)}</i>${m.state === "finding" && secs >= 12 ? " · " + esc(t("This can take a minute or two.")) : ""}`;
   }
   function routeEnd(m, now) {
     const r = ROUTES.get(m.id); if (!r) return;
@@ -614,12 +672,21 @@
   function routeStep(m) {
     const r = ROUTES.get(m.id); if (!r) return;
     if (m.state === "done") { routeEnd(m, true); return; }
-    if (r.phase !== "asking" || m.state === "finding") return;
+    if (r.phase !== "asking") return;
+    if (WAITS(m.state)) { routeWords(m); return; }
     r.phase = "here";
-    r.el.querySelector("b").textContent = t("Gonka is answering");
+    r.el.querySelector("b").textContent = STATE()[m.state] || t("Gonka is answering");
+    r.el.querySelector("span").textContent = "";
     r.timer = setTimeout(() => routeEnd(m), 1100);
   }
   function routesOff() { ROUTES.forEach((r) => { clearTimeout(r.timer); if (r.globe) r.globe.stop(); }); ROUTES.clear(); }
+  // the clock of the answer on screen ticks once a second
+  setInterval(() => {
+    if (!onScreen() || !U.cur || !busy(U.cur.id)) return;
+    const m = RUNS.get(U.cur.id).m, root = $(`#m-${m.id}`); if (!root) return;
+    if (ROUTES.has(m.id)) routeWords(m);
+    const c = root.querySelector(".a-state .a-clock"); if (c) c.textContent = clock(secsOf(m));
+  }, 1000);
 
   function drawState(m) {
     const root = $(`#m-${m.id}`); if (!root) return;
@@ -627,7 +694,10 @@
     const el = root.querySelector(".a-state");
     if (ROUTES.has(m.id)) el.innerHTML = "";
     else if (m.state === "done") el.textContent = m.stopped ? t("Stopped") : "";
-    else el.innerHTML = (m.state === "waiting" ? "" : `<span class="a-find"><i></i><i></i><i></i></span>`) + esc(STATE()[m.state] || "");
+    else el.innerHTML = (m.state === "waiting" ? "" : `<span class="a-find"><i></i><i></i><i></i></span>`) + esc(STATE()[m.state] || "") + (m.state !== "waiting" && m.since ? `<i class="a-clock" aria-hidden="true">${clock(secsOf(m))}</i>` : "");
+    // one short line of what it is thinking about, in its own words, while no words of the answer are here yet
+    const now = root.querySelector(".a-now"), line = m.state !== "done" && m.now ? m.now : "";
+    if (now.textContent !== line) { now.textContent = line; now.hidden = !line; if (line) { now.classList.remove("is-in"); void now.offsetWidth; now.classList.add("is-in"); } }
     const note = root.querySelector(".a-note");
     note.innerHTML = m.empty ? `<div class="a-out"><b>${esc(m.empty === "taken" ? t("Today's starting amounts are all taken.") : t("Your GNK is used up."))}</b><p>${esc(m.empty === "taken" ? t("Add GNK to go on, or come back tomorrow.") : t("Add GNK to go on."))}</p><button class="primary" data-add>${ICON.plus}${esc(t("Add GNK"))}</button></div>`
       : m.error ? `<div class="a-err">${esc(t(m.error))}</div>` : "";
@@ -644,8 +714,10 @@
     const el = document.createElement("div");
     if (m.who === "you") { el.className = "a-you"; el.dir = "auto"; el.textContent = m.text; col.appendChild(el); return; }
     el.className = "a-gonka"; el.id = "m-" + m.id;
-    el.innerHTML = `<span class="a-ava">${ICON.gonka}</span><div><div class="a-who"><b>Gonka</b><span class="a-state"></span></div><details class="a-think" hidden></details><div class="a-route-box"></div><div class="a-parts"></div><div class="a-note"></div><div class="a-receipt" hidden></div></div>`;
+    el.innerHTML = `<span class="a-ava">${ICON.gonka}</span><div><div class="a-who"><b>Gonka</b><span class="a-state"></span></div><details class="a-think" hidden></details><div class="a-route-box"></div><p class="a-now" dir="auto" hidden></p><div class="a-parts"></div><div class="a-note"></div><div class="a-receipt" hidden></div></div>`;
     col.appendChild(el);
+    // an answer that is still waiting for its first words shows the globe (again, when its chat is come back to)
+    if (WAITS(m.state) && !(m.parts || []).length) routeStart(m);
     (m.parts || []).forEach((p, i) => drawPart(m, i)); drawState(m);
   }
   function renderThread() {
@@ -665,7 +737,7 @@
         <div class="a-starts">${EXAMPLES.map((e, k) => `<button class="a-start" data-ex="${k}"><i>${ICON[e.kind]}${esc(t(e.kind))}</i><b>${esc(t(e.q))}</b></button>`).join("")}</div>
         ${U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`}
       </div>`;
-      col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!U.run) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
+      col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!curBusy()) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
       const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode();
       globeOn(col.querySelector(".a-hello-globe"), { n: 100, link: 0.52 });
       renderThread.kicker();
@@ -684,7 +756,7 @@
     const old = col.querySelector(".a-codecard");
     const code = U.me && U.me.code;
     const answered = U.msgs.some((m) => m.who === "gonka" && m.state === "done" && !m.empty);
-    const want = U.hasCode && !!code && !U.codeSaved && !U.run && answered;
+    const want = U.hasCode && !!code && !U.codeSaved && !curBusy() && answered;
     if (!want) { if (old) old.remove(); return; }
     const w = saveWords(), mode = U.chatsMode;
     if (old && old.dataset.mode === mode && old.dataset.code === code) return;
@@ -743,85 +815,107 @@ Only use write_file when the person asks for something to keep: a page, a progra
     return kept2;
   }
   /** A file waits here until the person answers: "allow", "deny", { folder } or, when the answer is stopped, "stop". */
-  const gate = (tot) => new Promise((resolve) => { const since = Date.now(); U.gate = { resolve: (v) => { U.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
+  const gate = (R, tot) => new Promise((resolve) => { const since = Date.now(); R.gate = { resolve: (v) => { R.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
 
   async function ask(q) {
-    if (U.run) return;
+    if (curBusy()) return;
     if (!U.msgs.length) { const col = $("#a-col"); if (col) col.innerHTML = ""; }
     const id = mid(), run = id;
-    const you = { id: id + "y", who: "you", text: q }, m = { id, who: "gonka", state: "finding", parts: [] };
+    const you = { id: id + "y", who: "you", text: q }, m = { id, who: "gonka", state: "finding", parts: [], since: Date.now() };
     const msgs = U.msgs;
     msgs.push(you, m);
     if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q), folderId: U.draft || null }; U.draft = null; }
     const chat = U.cur;
-    U.run = run; paintSend();
-    addMsgEl(you); addMsgEl(m); routeStart(m); drawCodeCard(); toBottom(true);
+    // the answer belongs to this chat from here on, whatever is opened meanwhile
+    const R = { run, chat, msgs, m, live: null, gate: null, stopped: false, over: false, gone: false };
+    RUNS.set(chat.id, R); BY_RUN.set(run, R); paintSend();
+    addMsgEl(you); addMsgEl(m); drawCodeCard(); toBottom(true);
     renderHead();
     persist(chat, msgs);
     const began = Date.now(), tot = { tin: 0, tout: 0, ngonka: 0, priced: true, model: "", waited: 0 };
     try {
-      // the code is made on this computer with the first question
-      if (!U.hasCode) { U.me = await api("useStart"); U.hasCode = true; U.codeSaved = false; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; renderBalance(); renderTree(); }
+      // the code is made on this computer with the first question; two first questions asked at once make one code
+      if (!U.hasCode) {
+        U.starting = U.starting || api("useStart").finally(() => { U.starting = null; });
+        const me = await U.starting;
+        if (!U.hasCode) { U.me = me; U.hasCode = true; U.codeSaved = false; U.chatsMode = U.me.chatsMode === "device" ? "device" : "code"; renderBalance(); renderTree(); }
+      }
       if (!U.model) { if (!U.info) U.info = await api("useInfo"); U.model = (U.info.models[0] || {}).id || null; renderBalance(); }
       if (U.me && U.me.balance <= 0) m.empty = U.me.started === 0 && U.me.added === 0 ? "taken" : "used";
-      else await answer(m, run, chat, msgs, tot);
+      else await answer(R, tot);
     } catch (e) {
       if (/^Your GNK is used up/.test(e.message)) m.empty = "used";
-      else if (U.run === run) m.error = e.message;
+      else if (!R.stopped) m.error = e.message;
     }
-    if (U.run !== run) m.stopped = true;
-    m.state = "done";
+    if (R.stopped) m.stopped = true;
+    m.state = "done"; delete m.now;
     m.parts.forEach((p) => { if (p.type === "file" && (p.stage === "writing" || p.stage === "ask" || p.stage === "folder")) p.stage = "denied"; p.live = false; });
     if (tot.tin + tot.tout > 0) {
       m.receipt = { model: modelName(tot.model), tokens: tot.tin + tot.tout, ngonka: tot.priced ? tot.ngonka : null, seconds: Math.max(0, Date.now() - began - tot.waited) / 1000 };
       api("useNoteAnswer", { what: q, model: modelName(tot.model), tin: tot.tin, tout: tot.tout, ngonka: tot.priced ? tot.ngonka : null, where: "app" }).catch(() => {});
     }
-    if (U.run === run) { U.run = null; U.live = null; }
+    R.over = true; R.live = null; BY_RUN.delete(run);
+    // it came while the person was somewhere else: its chat says so in the list
+    if (!R.stopped && !R.gone && !looking(chat)) FRESH.add(chat.id);
     if (U.msgs === msgs) { m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); drawCodeCard(); }
     paintSend(); toBottom();
-    await persist(chat, msgs);
+    // a chat that was deleted meanwhile is not saved back; until it is saved, the copy in memory is the chat
+    if (!R.gone) await persist(chat, msgs);
+    if (RUNS.get(chat.id) === R) RUNS.delete(chat.id);
+    renderTree();
     if (U.hasCode) refreshMe();
   }
 
   /** One answer: turn after turn until the model has nothing left to ask for. */
-  async function answer(m, run, chat, msgs, tot) {
+  async function answer(R, tot) {
+    const { m, run, chat, msgs } = R;
     const convo = [{ role: "system", content: systemFor(folderById(chat.folderId)) }, ...historyOf(msgs, m)];
     const seen = new Map();   // the same call over and over means it is stuck
     for (let round = 0; ; round++) {
-      if (U.run !== run) return;
+      if (R.stopped) return;
       if (round >= MAX_STEPS) { m.parts.push({ type: "text", text: t("Stopped after {n} steps, so this doesn't run away on its own. Ask it to carry on if it should keep going.", { n: MAX_STEPS }) }); return; }
-      m.state = "finding"; drawState(m);
-      let text = null, raw = "";
+      m.state = "finding"; m.now = ""; drawState(m);
+      let text = null, raw = "", mind = "", nowAt = 0;
       const files = {};
-      U.live = {
-        run,
+      R.live = {
+        // three answers are already being written for this code: this one waits its turn, and starts by itself
+        wait: (ev) => { const st = ev.on ? "queued" : "finding"; if (WAITS(m.state) && m.state !== st) { m.state = st; drawState(m); } },
         delta: (ev) => {
           raw += ev.content || "";
-          if (ev.reasoning) m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000);
-          if (m.state === "finding") { m.state = "answering"; drawState(m); }
-          const shown = cleanAnswer(splitThinking(raw).answer);
-          if (!shown) return;
+          if (ev.reasoning) { mind += ev.reasoning; m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000); }
+          const split = splitThinking(raw), shown = cleanAnswer(split.answer);
+          if (!shown) {
+            // no words yet: what it is thinking about is shown in one line, so nobody stares at nothing
+            const thought = mind || split.thinking, line = latestThought(thought);
+            // a line stays long enough to be read: the thinking arrives many times a second
+            const next = !!line && line !== m.now && (!m.now || Date.now() - nowAt >= NOW_STAYS_MS);
+            if (next) { m.now = line; nowAt = Date.now(); }
+            const st = thought.trim() ? "thinking" : WAITS(m.state) ? "answering" : m.state;
+            if (st !== m.state || next) { m.state = st; drawState(m); }
+            return;
+          }
+          if (m.state !== "answering" || m.now) { m.state = "answering"; m.now = ""; drawState(m); }
           if (!text) { text = { type: "text", text: "", live: true }; m.parts.push(text); }
           text.text = shown; queueDraw(m, text);
         },
         tool: (ev) => {
-          if (ev.name !== "write_file") { if (m.state === "finding") { m.state = "answering"; drawState(m); } return; }
+          if (ev.name !== "write_file") { if (WAITS(m.state)) { m.state = "answering"; drawState(m); } return; }
           let p = files[ev.index];
           if (!p) { if (text) { text.live = false; queueDraw(m, text); } p = files[ev.index] = { type: "file", name: "", stage: "writing", lines: 0, tail: "" }; m.parts.push(p); }
           p.name = ev.file || p.name; p.lines = ev.lines; p.tail = ev.tail;
-          if (m.state !== "writing") { m.state = "writing"; drawState(m); }
+          if (m.state !== "writing" || m.now) { m.state = "writing"; m.now = ""; drawState(m); }
           queueDraw(m, p);
         }
       };
       let r;
       // round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
       try { r = await api("useTurn", { id: run, model: U.model, messages: convo, folderId: chat.folderId || null, round }); }
-      finally { if (U.live && U.live.run === run) U.live = null; }
+      finally { R.live = null; }
       if (text) text.live = false;
       tot.tin += r.usage.tin; tot.tout += r.usage.tout; tot.model = r.model;
       if (r.usage.ngonka == null) tot.priced = false; else tot.ngonka += r.usage.ngonka;
       if (r.usage.balance != null && U.me) { U.me.balance = r.usage.balance; renderBalance(); }
-      if (U.run !== run || r.stopped) return;
+      if (R.stopped || r.stopped) return;
 
       const parts = splitThinking(r.content);
       let words = cleanAnswer(parts.answer);
@@ -844,9 +938,9 @@ Only use write_file when the person asks for something to keep: a page, a progra
         const print = tc.name + " " + JSON.stringify(tc.args || {});
         seen.set(print, (seen.get(print) || 0) + 1);
         let result;
-        if (U.run !== run) result = { error: "Stopped by the person." };
+        if (R.stopped) result = { error: "Stopped by the person." };
         else if (seen.get(print) > 3) { stuck = true; result = { error: "The same call was made too many times." }; }
-        else result = await doCall(m, tc, r, files[i], chat, msgs, tot);
+        else result = await doCall(R, tc, r, files[i], tot);
         convo.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result).slice(0, 20000) });
       }
       if (stuck) { m.parts.push({ type: "text", text: t("It kept trying the same thing over and over, so it was stopped. Try asking in a different way.") }); redraw(m); return; }
@@ -855,7 +949,8 @@ Only use write_file when the person asks for something to keep: a page, a progra
   function redraw(m) { const box = $(`#m-${m.id} .a-parts`); if (!box) return; box.innerHTML = ""; m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); toBottom(); }
 
   /** One thing the model asked for. What comes back is what the model is told happened. */
-  async function doCall(m, tc, r, live, chat, msgs, tot) {
+  async function doCall(R, tc, r, live, tot) {
+    const { m, chat, msgs } = R;
     const args = tc.args || {};
     if (tc.name !== "write_file") {
       // looking and reading need a folder, and happen straight away
@@ -883,7 +978,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     const folder = folderById(chat.folderId);
     if (!folder || !folder.there) {
       p.stage = "folder"; m.state = "waiting"; redraw(m); toBottom(true);
-      const a = await gate(tot);
+      const a = await gate(R, tot);
       if (!a || !a.folder) { p.stage = "denied"; redraw(m); return { refused: true, reason: "The person did not choose a folder, so nothing was saved." }; }
       chat.folderId = a.folder;
     }
@@ -892,7 +987,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     catch (e) { return fail(t(e.message), e.message); }
     p.verb = about.replaces ? "change" : about.appends ? "add" : "create"; p.whole = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
     p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
-    const a = await gate(tot);
+    const a = await gate(R, tot);
     if (a !== "allow") {
       p.stage = "denied"; redraw(m);
       if (U.pane && U.pane.part === p) { U.pane = null; renderPane(); }
@@ -901,23 +996,27 @@ Only use write_file when the person asks for something to keep: a page, a progra
     try {
       const res = await api("useWsRun", { folderId: chat.folderId, name: "write_file", args });
       p.stage = "done"; p.lines = lineCount(p.whole); m.state = "answering"; redraw(m);
-      U.pane = { name: p.name, text: p.whole, saved: true, folderId: chat.folderId, tab: isPage(p.name) ? "preview" : "code", part: p };
-      renderPane();
-      persist(chat, msgs);
+      // what was built opens beside the talk, when the person is looking at this chat
+      if (looking(chat)) { U.pane = { name: p.name, text: p.whole, saved: true, folderId: chat.folderId, tab: isPage(p.name) ? "preview" : "code", part: p }; renderPane(); }
+      if (!R.gone) persist(chat, msgs);
       return { ...res, folder: (folderById(chat.folderId) || {}).name };
     } catch (e) { return fail(t(e.message), e.message); }
   }
-  function halt() {
-    const run = U.run;
-    if (!run) return;
-    U.run = null; U.live = null;
-    api("useStop", { id: run }).catch(() => {});
-    if (U.gate) U.gate.resolve("stop");
-    paintSend();
+  /** Stop the answer of one chat. What had arrived stays; the answers of other chats go on. */
+  function haltChat(id) {
+    const R = id && RUNS.get(id);
+    if (!R || R.stopped || R.over) return;
+    R.stopped = true; R.live = null;
+    api("useStop", { id: R.run }).catch(() => {});
+    if (R.gate) R.gate.resolve("stop");
+    paintSend(); renderTree();
   }
+  const halt = () => haltChat(U.cur && U.cur.id);
+  // what the engine sends while an answer is written goes to that answer, whichever chat is on screen
   window.gonka.onUseEvent((ev) => {
-    if (!U.live || ev.id !== U.run || U.live.run !== ev.id) return;
-    if (ev.type === "delta") U.live.delta(ev); else if (ev.type === "tool") U.live.tool(ev);
+    const R = BY_RUN.get(ev.id);
+    if (!R || R.stopped || !R.live) return;
+    if (ev.type === "delta") R.live.delta(ev); else if (ev.type === "tool") R.live.tool(ev); else if (ev.type === "wait") R.live.wait(ev);
   });
 
   // the buttons inside the talk
@@ -947,10 +1046,11 @@ Only use write_file when the person asks for something to keep: a page, a progra
       api("useWsRead", { folderId: p.folderId, file: p.name }).then((r) => { U.pane = { name: p.name, text: r.text, cut: !!r.truncated, saved: true, folderId: p.folderId, tab, part: p }; renderPane(); }).catch((err) => { if (!fromKept()) toast(t(err.message)); });
       return;
     }
-    if (!U.gate || (p.stage !== "ask" && p.stage !== "folder")) return;
-    if (act === "folder") pickFolder(b, false, (v) => { if (U.gate) U.gate.resolve(v); });
-    else if (act === "allow" && p.stage === "ask") U.gate.resolve("allow");
-    else if (act === "deny") U.gate.resolve("deny");
+    const R = [...RUNS.values()].find((x) => x.m === m);
+    if (!R || !R.gate || (p.stage !== "ask" && p.stage !== "folder")) return;
+    if (act === "folder") pickFolder(b, false, (v) => { if (R.gate) R.gate.resolve(v); });
+    else if (act === "allow" && p.stage === "ask") R.gate.resolve("allow");
+    else if (act === "deny") R.gate.resolve("deny");
   });
 
   /* ----- the result beside the talk ----- */

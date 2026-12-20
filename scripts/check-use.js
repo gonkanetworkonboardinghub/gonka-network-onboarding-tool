@@ -128,7 +128,7 @@ const server = http.createServer((req, res) => {
 
   /* ---- the code ---- */
   const dir = path.join(tmp, "use");
-  const U = Use.make(dir, { base: () => BASE, safeStorage, maxTokens: () => 4096, timeoutMs: () => 20000 });
+  const U = Use.make(dir, { base: () => BASE, safeStorage, maxTokens: () => 4096, timeoutMs: () => 20000, turnWaitMs: () => 600, turnEveryMs: () => 60 });
   check("switched on, no code yet", U.status().on === true && U.status().hasCode === false);
   check("asking without a code says so", (await throwsWith(() => U.me(), /no code on this computer/)) === true);
   const first = await U.start();
@@ -213,7 +213,18 @@ const server = http.createServer((req, res) => {
   mode = "empty";
   check("an empty balance says to add GNK", (await throwsWith(() => U.turn({ messages: [{ role: "user", content: "hi" }] }), /used up\. Add GNK/)) === true);
   mode = "busy";
-  check("a full service says to wait", (await throwsWith(() => U.turn({ id: "b", messages: [] }), /busy right now/)) === true);
+  const fullFrom = Date.now();
+  check("a full service says to wait, after waiting for a turn", (await throwsWith(() => U.turn({ id: "b", messages: [] }), /busy right now/)) === true && Date.now() - fullFrom >= 600, Date.now() - fullFrom);
+  // as many answers as the service writes at a time are being written: one more waits its turn and starts by itself
+  const waits = [];
+  const queued = U.turn({ id: "q1", messages: [{ role: "user", content: "What is Gonka?" }] }, (ev) => { if (ev.type === "wait") waits.push(ev.on); });
+  setTimeout(() => { mode = "ok"; }, 200);
+  const came = await queued;
+  check("a full service: the answer waits its turn and starts by itself", came.content === "Gonka is a network." && waits[0] === true && waits[waits.length - 1] === false && waits.filter((w) => w === false).length === 1, { content: came.content, waits });
+  mode = "busy";
+  const leftLine = U.turn({ id: "q2", messages: [{ role: "user", content: "hello" }] }, (ev) => { if (ev.type === "wait" && ev.on) setTimeout(() => U.stop("q2"), 20); });
+  const leftFrom = Date.now();
+  check("stopped while it waits its turn: it ends at once, as stopped", (await throwsWith(() => leftLine, /^Stopped\.$/)) === true && Date.now() - leftFrom < 500 && U.stop("q2") === false, Date.now() - leftFrom);
   mode = "ok";
   const dead = Use.make(path.join(tmp, "dead"), { base: () => "http://127.0.0.1:9/v1" });
   check("a service that can't be reached says so in plain words", (await throwsWith(() => dead.models(), /could not be reached/)) === true);

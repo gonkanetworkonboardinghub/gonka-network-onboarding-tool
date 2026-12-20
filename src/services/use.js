@@ -37,7 +37,8 @@
  * reachable, and the home screen shows no Use Gonka card.
  *
  * make(dir, deps) keeps everything under `dir`. deps: base() the service's
- * address, safeStorage (Electron's, optional), maxTokens(), timeoutMs(), fetch.
+ * address, safeStorage (Electron's, optional), maxTokens(), timeoutMs(), fetch,
+ * turnWaitMs() and turnEveryMs() (how long an answer waits its turn, and how often it asks again).
  */
 const fs = require("fs");
 const path = require("path");
@@ -88,6 +89,15 @@ function make(dir, deps = {}) {
    */
   const maxTokens = deps.maxTokens || (() => 8192);
   const timeoutMs = deps.timeoutMs || (() => 600000);
+  // The service writes a few answers at a time for one code. One more waits its turn here and starts by itself.
+  const turnWaitMs = deps.turnWaitMs || (() => 5 * 60 * 1000);
+  const turnEveryMs = deps.turnEveryMs || (() => 2500);
+  const pause = (ms, signal) => new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
   const fetchFn = deps.fetch || fetch;
 
   const stateFile = () => path.join(dir, "state.json");
@@ -278,6 +288,10 @@ function make(dir, deps = {}) {
    * long file is seen being written instead of waited for in silence. A call is only handed back once all of
    * it is here; one that was cut off in the middle is marked, never run. Stopped by the person: the words that
    * had arrived are the answer, and no tool call comes back.
+   *
+   * When the service says it is already writing as many answers for this code as it writes at a time, this one
+   * waits its turn: onEvent gets { type: "wait", on: true }, the ask is made again every little while, and
+   * { type: "wait", on: false } follows when it was taken. Only after turnWaitMs() does it give up.
    */
   async function turn({ id, model, messages, tools, round } = {}, onEvent = () => {}) {
     const m = model || state().model;
@@ -291,14 +305,27 @@ function make(dir, deps = {}) {
         // x_round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
         body: { model: m, messages, ...withTools, stream, ...(stream ? { stream_options: { include_usage: true } } : {}), ...(room ? { max_tokens: maxTokens() } : {}), x_round: num(round) }
       });
-      let res;
-      try { res = await ask(true, true); }
-      catch (e) {
-        if (roomRefused(e)) res = await ask(true, false);
-        // A service that will not stream an answer that may call tools is asked for the whole answer at once.
-        else if (withTools.tools && (e.status === 400 || e.status === 422)) res = await ask(false, true);
-        else throw e;
+      const first = async () => {
+        try { return await ask(true, true); }
+        catch (e) {
+          if (roomRefused(e)) return ask(true, false);
+          // A service that will not stream an answer that may call tools is asked for the whole answer at once.
+          if (withTools.tools && (e.status === 400 || e.status === 422)) return ask(false, true);
+          throw e;
+        }
+      };
+      let res, waited = false;
+      for (const from = Date.now(); ;) {
+        try { res = await first(); break; }
+        catch (e) {
+          if (e.status !== 429 || Date.now() - from >= turnWaitMs()) throw e;
+          waited = true;
+          onEvent({ type: "wait", on: true });
+          await pause(turnEveryMs(), ctl.signal);
+          if (ctl.signal.aborted) { const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
+        }
       }
+      if (waited) onEvent({ type: "wait", on: false });
 
       let content = "", reasoning = "", finish = null, stopped = false;
       const last = {}, calls = [];

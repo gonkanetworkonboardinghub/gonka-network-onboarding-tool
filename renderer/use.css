@@ -657,3 +657,17 @@ button.a-kept i { font-style: normal; font-size: 13px; line-height: 1; }
 .a-codecard-save p { margin-top: 7px; }
 .a-codecard-save p b { color: var(--text); }
 .a-codecard-save .a-small { margin-top: 6px; font-size: 13px; }
+
+/* ---------- an answer on its way: the time, what it is thinking about, and the chats that are answering ---------- */
+.a-clock { flex: none; font: 500 11.5px/1 var(--mono); font-style: normal; font-variant-numeric: tabular-nums; color: var(--muted); }
+.a-route > div { min-width: 0; }
+.a-route span:empty { display: none; }
+.a-route span .a-clock { font-size: 12.5px; }
+.a-now { margin: 2px 0 10px; max-width: 64ch; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.a-now.is-in { animation: a-in 0.35s var(--ease-out); }
+.a-li-live, .a-li-fresh { flex: none; margin-inline-start: auto; margin-inline-end: 4px; width: 7px; height: 7px; border-radius: 50%; }
+.a-li-live { background: var(--green); animation: a-pulse 1.3s ease-in-out infinite; }
+.a-li-fresh { background: var(--text); }
+#use .a-li-main .a-li-live + em, #use .a-li-main .a-li-fresh + em { margin-inline-start: 4px; }
+@keyframes a-pulse { 0%, 100% { opacity: 0.3; transform: scale(0.78); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .a-li-live, .a-now.is-in { animation: none; } }
