@@ -41,7 +41,20 @@ const { priceCode } = require("./website-price");
 
 const out = process.argv[2] || path.join(__dirname, "..", "docs", "website", "gnot-rentals.js");
 const k = K.get();
-const src = (file) => fs.readFileSync(path.join(__dirname, "..", "src", "services", file), "utf8").trim();
+// The website's platform refuses to save a function that names the app's own runtime, even in a line that can
+// never run there. earnings.js has one such block: the app's own network requests, which it uses for SafeTrade.
+// On the website that block always came to nothing, so it is written here as exactly that. Every other line of
+// the three files goes in unchanged. Should the block not be found, this stops instead of guessing.
+const APP_ONLY = /const appFetch = \(\(\) => \{\r?\n[^\n]*require\("electron"\)[^\n]*\n[^\n]*\n\}\)\(\);/;
+const ON_SITE = "// On the website there is no app to borrow a request from: appFetch is null, and plain fetch is used.\nconst appFetch = null;";
+const src = (file) => {
+  const text = fs.readFileSync(path.join(__dirname, "..", "src", "services", file), "utf8").replace(/\r\n/g, "\n").trim();
+  if (file !== "earnings.js") { if (/require\("electron"\)/.test(text)) throw new Error(file + " names the app's runtime: the website cannot save that"); return text; }
+  if (!APP_ONLY.test(text)) throw new Error("earnings.js: the block with the app's own network requests was not found");
+  const site = text.replace(APP_ONLY, ON_SITE);
+  if (/require\("electron"\)/.test(site)) throw new Error("earnings.js still names the app's runtime");
+  return site;
+};
 // What the three files read from knowledge.js, written as code so the patterns stay patterns.
 const knowledge = `{
   seedNodes: ${JSON.stringify(k.seedNodes)},

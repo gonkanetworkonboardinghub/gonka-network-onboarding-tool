@@ -592,10 +592,8 @@ async function getJson(url, timeout = 15000, headers = {}) {
 
 // SafeTrade turns plain programs away, but answers browsers and the app's own network requests. Inside the app
 // those are used; under plain node (the check scripts, the folder program) SafeTrade simply does not answer.
-const appFetch = (() => {
-  try { const e = require("electron"); return e && e.net && typeof e.net.fetch === "function" ? (url, opt) => e.net.fetch(url, opt) : null; }
-  catch (_) { return null; }
-})();
+// On the website there is no app to borrow a request from: appFetch is null, and plain fetch is used.
+const appFetch = null;
 
 /**
  * The GNK price. GNK trades in one place, SafeTrade (GNK/USDT), so that market
