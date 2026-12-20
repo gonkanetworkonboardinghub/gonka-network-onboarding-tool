@@ -389,7 +389,16 @@ const server = http.createServer((req, res) => {
   const preloadSrc = fs.readFileSync(path.join(__dirname, "..", "preload.js"), "utf8");
   check("every handler is reachable from the window, and no other use: channel is", handlers.every((h) => preloadSrc.includes("\"" + h.name + "\"")) && [...preloadSrc.matchAll(/"(use:[A-Za-z]+)"/g)].every((m) => m[1] === "use:event" || handlers.some((h) => h.name === m[1])));
   const screen = fs.readFileSync(path.join(__dirname, "..", "renderer", "use.js"), "utf8");
-  check("a built page is looked at with everything switched off", /<iframe[^>]*sandbox=""/.test(screen) && !/sandbox="[^"]*allow/.test(screen));
+  // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.
+  check("a built page runs in a closed box: its own scripts and nothing more", /<iframe[^>]*sandbox="allow-scripts"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
+    && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-pointer-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));
+  const Built = require("../src/services/builtpage");
+  const shown = Built.put("<!DOCTYPE html>\n<html><body><p>hello</p></body></html>");
+  const served = Built.answer(shown.url, "GET");
+  check("the app serves a built page by a long random name, with its strict rules", [/^gnot-built:\/\/page\/[0-9a-f]{36}$/.test(shown.url), served.status, served.headers["content-security-policy"] === Built.POLICY, /<p>hello<\/p>/.test(served.body)], [true, 200, true, true]);
+  check("its DOCTYPE stays first, and the box's lines come before anything of the page", /^<!DOCTYPE html><meta http-equiv="Content-Security-Policy"[^>]*><script>/.test(served.body) && served.body.indexOf("<html>") > served.body.indexOf("</script>"));
+  check("any other name, address or way of asking gets nothing", [Built.answer("gnot-built://page/" + "0".repeat(36), "GET").status, Built.answer(shown.url, "POST").status, Built.answer(shown.url.replace("://page/", "://other/"), "GET").status, Built.answer("file:///C:/x.html", "GET").status, Built.isOurs("https://example.com/")], [404, 404, 404, 404, false]);
+  check("a page far too long is not previewed", (() => { try { Built.put("x".repeat(4 * 1024 * 1024 + 1)); return false; } catch (e) { return /too long to preview/.test(e.message); } })());
   check("the screen opens no window and runs no text as code", !/window\.open\(|\beval\(|new Function\(/.test(screen));
 
   server.close();

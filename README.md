@@ -31,7 +31,9 @@ GNOT opens on a home screen of tools:
   something built in a folder you choose. The Gonka network answers. There is
   no sign-up: a code made on your own computer is the account, and the GNK for
   the answers is under it. The same code brings the same balance and chats on
-  GNOT's website.
+  GNOT's website. A page or game it built can be tried right beside the chat:
+  it runs in a closed box, cut off from the app, your files and the internet
+  (`src/services/builtpage.js`).
 - **Gonka Host Setup** takes a GPU server to a registered Gonka node, step by
   step: connect over SSH, health check and fixes, wallet, network and SSL,
   model and GPU configuration, model weights, launch and registration,

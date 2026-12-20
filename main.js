@@ -1,6 +1,11 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, screen, Tray, Menu, nativeImage, safeStorage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, screen, Tray, Menu, nativeImage, safeStorage, protocol } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const builtPage = require("./src/services/builtpage");
+
+// A page Gonka built is shown under an address of its own, so that to the app's page it is a stranger
+// (src/services/builtpage.js). The address must be made known before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: builtPage.SCHEME, privileges: { standard: true, secure: true } }]);
 
 // Keep user data where every earlier version kept it. The app was called
 // "Gonka Host Setup" until 1.1.0 and Electron names this folder after the app,
@@ -160,11 +165,20 @@ function createWindow() {
   });
   win.webContents.on("will-redirect", (e) => { e.preventDefault(); });
   win.webContents.on("will-attach-webview", (e) => { e.preventDefault(); });
+  // A frame inside the page shows one thing only: a page Gonka built, served by the app itself in a closed box
+  // (src/services/builtpage.js). Such a page cannot take its frame anywhere else.
+  win.webContents.on("will-frame-navigate", (e) => {
+    if (e.isMainFrame) return;
+    if (builtPage.isOurs(e.url) || e.url === "about:blank" || e.url === "about:srcdoc") return;
+    e.preventDefault();
+  });
   // Of everything a page can ask the computer for, GNOT's page needs two: showing a notice, and copying text when a
-  // Copy button is pressed. Camera, microphone, location, screen and the rest are refused.
+  // Copy button is pressed. Camera, microphone, location, screen and the rest are refused. Only the app's own page
+  // may ask: a frame inside it (what Gonka built) gets nothing at all.
   const ALLOWED = new Set(["notifications", "clipboard-sanitized-write"]);
-  win.webContents.session.setPermissionRequestHandler((_wc, permission, done) => done(ALLOWED.has(permission)));
-  win.webContents.session.setPermissionCheckHandler((_wc, permission) => ALLOWED.has(permission));
+  const ownPageAsks = (details) => !details || details.isMainFrame !== false;
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && ownPageAsks(details)));
+  win.webContents.session.setPermissionCheckHandler((_wc, permission, _origin, details) => ALLOWED.has(permission) && ownPageAsks(details));
 
   // Guard against accidentally closing mid-setup and losing an SSH session /
   // progress. The renderer turns it off on the home screen (unless a server
@@ -292,6 +306,11 @@ app.whenReady().then(async () => {
   // website must not stop someone opening the app.
   try { updateState = updates.evaluate(VERSION, K.get().app, { platform: process.platform, arch: process.arch }); }
   catch (_) { updateState = { state: "ok", checked: false }; }
+  // What a frame gets when it asks for a page Gonka built: that page with its own strict rules, or nothing.
+  protocol.handle(builtPage.SCHEME, (request) => {
+    const a = builtPage.answer(request.url, request.method);
+    return new Response(a.body, { status: a.status, headers: a.headers });
+  });
   createWindow();
   if (startHidden) ensureTray();
   // Say the app is open, so the website can count computers exactly instead of
@@ -782,6 +801,8 @@ ipcMain.handle("use:wsOpen", useWrap(async (a) => {
   return { opened: true };
 }));
 ipcMain.handle("use:wsReveal", useWrap(async (a) => { shell.showItemInFolder(useGonka.wsPath(a)); return true; }));
+// The preview beside a chat: the page's text goes in, the address its closed box shows comes back.
+ipcMain.handle("use:built", useWrap(async ({ text } = {}) => builtPage.put(text)));
 ipcMain.handle("monitor:proposals", wrap(async () => monitor.proposals(await seedForMonitor())));
 // The votes cast from this computer: the chain forgets a vote once voting ends.
 ipcMain.handle("monitor:myVotes", wrap(async () => monitor.loadVotes(monitorDir())));

@@ -7,7 +7,8 @@
  *  - A file is only written after the person has seen it and said yes. The loop that answers the model's tool
  *    calls lives here for that reason: a write stops, shows the file, and waits.
  *  - Nothing the model wrote is ever run in this window. Its words are escaped before they are shown, and a
- *    page it built is looked at in a frame with scripts and the internet switched off.
+ *    page it built runs in a closed box of its own: a frame that is a stranger to this window, with no bridge
+ *    to the program and no internet (src/services/builtpage.js).
  *  - What is shown as used and left is what the service said, never a guess of this screen's.
  *
  * The code is the account: it is made on this computer with the first question, and the person is told to write
@@ -843,7 +844,7 @@ Think briefly before you act. There is a limit on how long a single reply can be
 Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not.
 To change a file, write the whole file again with append false.
 The file's text travels inside a JSON string, so every line break in it is written as \\n and every quote is escaped, once and never twice.
-A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet. It must look complete where scripts are switched off: never hide its content until a script shows it.
+A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet. The person sees it at once in a preview that runs it in a closed box: no internet, no pop-up windows (alert, confirm, prompt) and nothing stored between visits. So show every message on the page itself, and let a game start and start again with a button on the page.
 When the file is finished, say so in a sentence or two. Do not write a file a second time unless the person asks for a change.
 Only use write_file when the person asks for something to keep: a page, a program, a document, a file. Otherwise answer in the chat. Never say a file was saved unless the tool said so.`;
   function systemFor(folder) {
@@ -1202,8 +1203,9 @@ Only use write_file when the person asks for something to keep: a page, a progra
   });
 
   /* ----- the result beside the talk ----- */
-  // A page is looked at in a frame with everything switched off: no scripts, no forms, nothing from the internet.
-  // It shows how the page is laid out; the real thing opens in the person's own browser.
+  // A page runs here in a closed box: its own scripts work, so a game can be played and a page used, and nothing
+  // else does. The box is a frame served by the app under its own address (src/services/builtpage.js): a stranger
+  // to this window, without internet, and unable to leave. The real file opens in the person's own browser.
   function renderPane() {
     const use = $("#use"); if (!use) return;
     let el = $("#a-pane");
@@ -1219,12 +1221,13 @@ Only use write_file when the person asks for something to keep: a page, a progra
         <span class="a-pane-name">${p.saved && f ? esc(f.name) + "/" : ""}${esc(p.name)}</span>
         <div class="a-pane-act"><button id="a-close" aria-label="${esc(t("Close"))}">✕</button></div>
       </div>
-      ${tab === "preview" ? `<iframe title="${esc(t("What Gonka built"))}" sandbox=""></iframe>` : `<pre>${esc(big ? text.slice(0, 400000) : text)}</pre>`}
+      ${tab === "preview" ? `<iframe title="${esc(t("What Gonka built"))}" sandbox="allow-scripts"></iframe>` : `<pre>${esc(big ? text.slice(0, 400000) : text)}</pre>`}
       <div class="a-pane-foot"><span class="a-pane-note">${esc(p.kept ? t("This file came with the chat. It is not in a folder on this computer.")
         : !p.saved ? t("Not saved yet. This is what Gonka will write if you allow it.")
-        : tab === "preview" ? t("A preview: scripts and outside pictures are off.")
+        : tab === "preview" ? t("It runs in a closed box: no internet, and it remembers nothing.")
         : big || p.cut ? t("A long file: only its beginning is shown here.") : "")}</span>${p.saved ? `<button id="a-reveal">${esc(t("Show in folder"))}</button><button class="primary" id="a-browser">${esc(page ? t("Open in my browser") : t("Open it"))}</button>` : ""}</div>`;
-    const fr = el.querySelector("iframe"); if (fr) fr.srcdoc = text;
+    const fr = el.querySelector("iframe");
+    if (fr) api("useBuilt", { text }).then((r) => { if (U.pane === p && fr.isConnected) fr.src = r.url; }).catch((err) => { if (U.pane === p && fr.isConnected) toast(t(err.message)); });
     el.querySelectorAll("[data-tab]").forEach((b) => { b.onclick = () => { p.tab = b.dataset.tab; renderPane(); }; });
     $("#a-close").onclick = () => { U.pane = null; renderPane(); };
     const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = fn; };

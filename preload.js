@@ -160,6 +160,7 @@ contextBridge.exposeInMainWorld("gonka", {
   useWsRead: call("use:wsRead"),
   useWsOpen: call("use:wsOpen"),
   useWsReveal: call("use:wsReveal"),
+  useBuilt: call("use:built"),
 
   // Your nodes, watched (renderer/watch.js): what the icon near the clock says, and opening the window from a notice.
   watchState: (st) => ipcRenderer.send("watch:state", st),

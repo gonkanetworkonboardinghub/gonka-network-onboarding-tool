@@ -268,7 +268,14 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   ok(/setPermissionRequestHandler/.test(main) && /setPermissionCheckHandler/.test(main) && /new Set\(\["notifications", "clipboard-sanitized-write"\]\)/.test(main), "the page is allowed notices and copying, nothing else");
   const csp = (page.match(/Content-Security-Policy"\s+content="([^"]+)"/) || [])[1] || "";
   ok(/default-src 'self'/.test(csp) && /script-src 'self'(;|$)/.test(csp) && !/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), "the page runs only the app's own scripts");
-  ok(/object-src 'none'/.test(csp) && /frame-src 'none'/.test(csp) && /base-uri 'none'/.test(csp) && /form-action 'none'/.test(csp), "no plug-ins, no frames, no form posts, no base address");
+  ok(/object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp) && /form-action 'none'/.test(csp), "no plug-ins, no form posts, no base address");
+  // The one frame the page may show: a page Gonka built, served by the app itself in a closed box.
+  const built = require(path.join(ROOT, "src", "services", "builtpage.js"));
+  ok(/frame-src gnot-built:(;|$)/.test(csp) && built.SCHEME === "gnot-built", "a frame may show only what the app itself serves");
+  ok(/on\("will-frame-navigate"/.test(main) && /builtPage\.isOurs\(e\.url\)/.test(main), "and a frame cannot be taken anywhere else");
+  ok(/ALLOWED\.has\(permission\) && ownPageAsks\(details\)/.test(main) && (main.match(/ownPageAsks\(details\)/g) || []).length === 2, "a frame inside the page is allowed nothing");
+  ok(/default-src 'none'/.test(built.POLICY) && /connect-src 'none'/.test(built.POLICY) && /frame-src 'none'/.test(built.POLICY) && /form-action 'none'/.test(built.POLICY) && /base-uri 'none'/.test(built.POLICY) && !/https?:|\*|'self'/.test(built.POLICY), "a built page may reach nothing outside itself");
+  ok(!/nodeIntegrationInSubFrames/.test(main), "and a frame gets no bridge to the program");
   ok(!/https?:/.test(csp), "the page may load nothing from the internet");
   ok(!/require\(["'](?!electron["'])/.test(preload), "the bridge to the page loads nothing but Electron's own bridge");
   const renderer = fs.readdirSync(path.join(ROOT, "renderer")).filter((f) => /\.js$/.test(f)).map((f) => fs.readFileSync(path.join(ROOT, "renderer", f), "utf8")).join("\n");
