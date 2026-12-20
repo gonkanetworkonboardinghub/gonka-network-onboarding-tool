@@ -49,7 +49,8 @@ const knowledge = `{
   repo: ${JSON.stringify(k.repo)},
   gpuClasses: [${k.gpuClasses.map((c) => `{ id: ${JSON.stringify(c.id)}, match: ${c.match.toString()} }`).join(", ")}],
   curatedConfigs: ${JSON.stringify(k.curatedConfigs)},
-  requirements: ${JSON.stringify(k.requirements)}
+  requirements: ${JSON.stringify(k.requirements)},
+  h100Weight: ${JSON.stringify(k.h100Weight)}
 }`;
 const wrap = (name, file) => `const ${name} = (() => {
   const module = { exports: {} };
@@ -162,8 +163,9 @@ function answer(r, browser) {
   // Setups the network does not pay for: named as the data job last named them when GitHub would not list the setups.
   if (!(earnings.withoutData || []).length && pub && setups.rows === null) earnings.withoutData = pub.withoutData || [];
   const providers = r.lists.map(({ p, at, list, error }) => error
-    ? { id: p.id, name: p.name, site: p.site, at, offers: 0, error, rows: [] }
-    : { id: p.id, name: p.name, site: p.site, at, offers: list.length, error: null, rows: Rentals.compare(earnings, list) });
+    ? { id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: 0, error, servers: [], rows: [] }
+    : { id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: list.length, error: null,
+        servers: Rentals.servers(earnings, list), rows: Rentals.compare(earnings, list) });
   return JSON.stringify({ asOf: r.asOf, providers, price, earningsAsOf: earnings.asOf, earningsLive: r.live, earnings });
 }
 

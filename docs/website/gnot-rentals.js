@@ -21,7 +21,8 @@ const KNOWLEDGE = {
   repo: {"url":"https://github.com/gonka-ai/gonka.git","branch":"main","joinDir":"gonka/deploy/join"},
   gpuClasses: [{ id: "B300", match: /B300/i }, { id: "B200", match: /B200/i }, { id: "H200", match: /H200/i }, { id: "H100", match: /H100/i }, { id: "A100", match: /A100/i }],
   curatedConfigs: [{"model":"MiniMaxAI/MiniMax-M2.7","gpuClass":"A100","gpuCount":4,"label":"MiniMax M2.7 — 4×A100","note":"Uses the marlin MoE backend (A100 can't use the FP8 FlashInfer path). Needs VLLM_USE_FLASHINFER_MOE_FP8=0 for the mlnode service — pre-set in the shipped docker-compose.mlnode.yml since MLNode 3.0.14.","nodeConfig":[{"id":"node1","host":"inference","inference_port":5000,"poc_port":8080,"max_concurrent":500,"models":{"MiniMaxAI/MiniMax-M2.7":{"args":["--moe-backend","marlin","--tensor-parallel-size","4","--gpu-memory-utilization","0.95","--max-num-seqs","128","--enable-auto-tool-choice","--max-model-len","180000","--kv-cache-dtype","fp8","--tool-call-parser","minimax_m2","--reasoning-parser","minimax_m2_append_think"]}}}]},{"model":"MiniMaxAI/MiniMax-M2.7","gpuClass":"H100","gpuCount":4,"label":"MiniMax M2.7 — 4×H100","note":"FLASHINFER attention backend with FP8 kv-cache.","nodeConfig":[{"id":"node1","host":"inference","inference_port":5000,"poc_port":8080,"max_concurrent":500,"models":{"MiniMaxAI/MiniMax-M2.7":{"args":["--tensor-parallel-size","4","--attention-backend","FLASHINFER","--gpu-memory-utilization","0.92","--max-num-seqs","128","--enable-auto-tool-choice","--max-model-len","180000","--kv-cache-dtype","fp8","--tool-call-parser","minimax_m2","--reasoning-parser","minimax_m2_append_think"]}}}]},{"model":"MiniMaxAI/MiniMax-M2.7","gpuClass":"H200","gpuCount":2,"label":"MiniMax M2.7 — 2×H200","note":"Hopper reference class for MiniMax — the PoC golden vectors for MiniMax M2.7 were recorded on this exact configuration.","nodeConfig":[{"id":"node1","host":"inference","inference_port":5000,"poc_port":8080,"max_concurrent":500,"models":{"MiniMaxAI/MiniMax-M2.7":{"args":["--tensor-parallel-size","2","--attention-backend","FLASHINFER","--gpu-memory-utilization","0.92","--max-num-seqs","128","--enable-auto-tool-choice","--max-model-len","180000","--kv-cache-dtype","fp8","--tool-call-parser","minimax_m2","--reasoning-parser","minimax_m2_append_think"]}}}]},{"model":"MiniMaxAI/MiniMax-M2.7","gpuClass":"B200","gpuCount":2,"label":"MiniMax M2.7 — 2×B200","note":"Blackwell reference class for MiniMax. Uses the FLASHINFER_TRTLLM MoE backend with FP8 kv-cache.","nodeConfig":[{"id":"node1","host":"inference","inference_port":5000,"poc_port":8080,"max_concurrent":500,"models":{"MiniMaxAI/MiniMax-M2.7":{"args":["--tensor-parallel-size","2","--moe-backend","FLASHINFER_TRTLLM","--gpu-memory-utilization","0.92","--max-num-seqs","128","--enable-auto-tool-choice","--max-model-len","180000","--kv-cache-dtype","fp8","--tool-call-parser","minimax_m2","--reasoning-parser","minimax_m2_append_think"]}}}]}],
-  requirements: {"cudaMin":"12.9","cudaMain":"13.0","driverMain":580,"cudaFloor":"12.6","networkNode":{"cpuCores":16,"ramGB":64,"diskGB":1000},"mlNodeRamToVramRatio":1.5}
+  requirements: {"cudaMin":"12.9","cudaMain":"13.0","driverMain":580,"cudaFloor":"12.6","networkNode":{"cpuCores":16,"ramGB":64,"diskGB":1000},"mlNodeRamToVramRatio":1.5},
+  h100Weight: 594
 };
 const modules = {};
 const need = (name) => (name === "../knowledge" ? { get: () => KNOWLEDGE } : name === "./netdata" ? modules.netdata : {});
@@ -77,9 +78,28 @@ async function account(seed, address) {
   catch (_) { return null; }
 }
 
+/**
+ * The list of the newest epoch's nodes.
+ *
+ * "current" goes on naming the LAST epoch's list for about ten minutes after the new one is made (the network changes
+ * over at set_new_validators; the list exists from poc_validation_end on). A node that has just joined is on the new
+ * list only, so "current" alone said "not in the epoch" of a node that was in it (seen 29 November 2026). When a
+ * newer list exists it is read by its epoch's number instead. Before it exists, the last epoch's list is what there
+ * is (monitor.js members() also says then that the new epoch is still being counted).
+ */
 async function epochParticipants(seed) {
   const k = K.get();
-  return getJson(seed + k.api.epochParticipants);
+  const cur = await getJson(seed + k.api.epochParticipants);
+  try {
+    const latest = await getJson(seed + k.api.latestEpoch);
+    const st = latest.epoch_stages || {}, newest = Number(st.epoch_index || (latest.latest_epoch || {}).index) || 0;
+    const have = Number(((cur && cur.active_participants) || {}).epoch_id) || 0;
+    if (newest > have && (!st.poc_validation_end || Number(latest.block_height) > Number(st.poc_validation_end) + 2)) {
+      const next = await getJson(seed + k.api.epochParticipants.replace("/current/", `/${newest}/`)).catch(() => null);
+      if (next && next.active_participants && (next.active_participants.participants || []).length) return next;
+    }
+  } catch (_) { /* the current list will do */ }
+  return cur;
 }
 
 /**
@@ -570,30 +590,50 @@ async function getJson(url, timeout = 15000, headers = {}) {
   return res.json();
 }
 
+// SafeTrade turns plain programs away, but answers browsers and the app's own network requests. Inside the app
+// those are used; under plain node (the check scripts, the folder program) SafeTrade simply does not answer.
+const appFetch = (() => {
+  try { const e = require("electron"); return e && e.net && typeof e.net.fetch === "function" ? (url, opt) => e.net.fetch(url, opt) : null; }
+  catch (_) { return null; }
+})();
+
 /**
- * The GNK price, from as many independent places as answer in time; the median
- * is used, so one stale or odd source cannot swing it. Only markets for native
- * GNK are read (both of these track GNK/USDT on SafeTrade). The Ethereum token
- * is left out on purpose since the exploit of 18 November 2026: its price no
- * longer stands for GNK.
+ * The GNK price. GNK trades in one place, SafeTrade (GNK/USDT), so that market
+ * is read itself; CoinGecko, which follows the same market with a delay, is
+ * read beside it. The median is used. When SafeTrade answered and CoinGecko's
+ * own reading is more than an hour old, CoinGecko is left out: an old price is
+ * not the price now. (16 December 2026: CoinGecko had not looked at SafeTrade
+ * for 37 hours, and CoinPaprika had stopped listing GNK altogether.) The
+ * Ethereum token is left out on purpose since the exploit of 18 November 2026:
+ * its price no longer stands for GNK.
  */
 async function gnkPrice() {
   const tryOne = async (name, fn) => {
     try {
-      const usd = await fn();
-      return usd > 0 && isFinite(usd) ? { name, usd } : null;
+      const got = await fn();
+      const usd = Number(got && typeof got === "object" ? got.usd : got);
+      return usd > 0 && isFinite(usd) ? { name, usd, at: (got && got.at) || 0 } : null;
     } catch (_) { return null; }
   };
-  const sources = (await Promise.all([
-    tryOne("CoinGecko", async () =>
-      Number((await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd")).gonka.usd)),
-    tryOne("CoinPaprika", async () =>
-      Number((await getJson("https://api.coinpaprika.com/v1/tickers/gnk-gonka")).quotes.USD.price))
+  const read = (await Promise.all([
+    tryOne("SafeTrade", async () => {
+      // its own last trade, in USDT; shown as dollars (the two differ by about a tenth of a percent)
+      const ask = typeof appFetch === "function" ? appFetch : fetch;
+      const res = await ask("https://safe.trade/api/v2/trade/public/tickers/gnkusdt", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error("SafeTrade -> " + res.status);
+      return Number((await res.json()).last);
+    }),
+    tryOne("CoinGecko", async () => {
+      const g = (await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd&include_last_updated_at=true")).gonka;
+      return { usd: Number(g.usd), at: Number(g.last_updated_at) * 1000 || 0 };
+    })
     // Not here on purpose: crypto.com and Bitget publish a GNK price page but
-    // have no GNK market to quote, and SafeTrade — the one order book that does
-    // list it — answers 403 to anything that is not a browser. Its price reaches
-    // us through CoinGecko, which tracks that listing.
+    // have no GNK market to quote.
   ])).filter(Boolean);
+  const live = read.some((s) => s.name === "SafeTrade");
+  const sources = read
+    .filter((s) => !(live && s.name === "CoinGecko" && s.at && Date.now() - s.at > 60 * 60 * 1000))
+    .map((s) => ({ name: s.name, usd: s.usd }));
 
   if (!sources.length) return { usd: null, sources: [] };
   const sorted = sources.map((s) => s.usd).sort((a, b) => a - b);
@@ -835,6 +875,28 @@ async function epochsRecord() {
   return url ? getJson(url, 20000) : null;
 }
 
+/**
+ * What the network MINTS, in measured terms only: the GNK minted a day, the network's weight said in H100 GPUs
+ * (weight over one fixed yardstick, knowledge h100Weight), and so what is minted a day for one H100 equivalent.
+ * Nothing here comes from the GPUs hosts report. Each epoch mints a little less than the one before (the
+ * network's own setting): `lessPerEpoch` is that part, `halfYears` how long until an epoch mints half as much.
+ */
+function minting(facts, perDay) {
+  const per = Number(K.get().h100Weight) || 0;
+  const bp = facts.rewardParams;
+  const rate = bp && bp.use_bitcoin_rewards && bp.decay_rate
+    ? Number(bp.decay_rate.value) * Math.pow(10, Number(bp.decay_rate.exponent)) : NaN;
+  const falls = isFinite(rate) && rate < 0;
+  const gnkPerDay = facts.mintedGnk * perDay;
+  const h100 = facts.totalWeight > 0 && per > 0 ? facts.totalWeight / per : 0;
+  return {
+    gnkPerDay, weight: facts.totalWeight, per, h100,
+    perH100PerDay: h100 > 0 ? gnkPerDay / h100 : null,
+    lessPerEpoch: falls ? 1 - Math.exp(rate) : null,
+    halfYears: falls && facts.epochHours > 0 ? Math.log(2) / -rate * facts.epochHours / 24 / 365.25 : null
+  };
+}
+
 async function typicalShare(facts) {
   const bp = facts.rewardParams;
   if (!bp || !bp.use_bitcoin_rewards) return null;
@@ -1068,6 +1130,12 @@ async function estimate(seed, { force = false } = {}) {
       epochs: facts.vestingEpochs,
       days: facts.vestingEpochs * facts.epochHours / 24
     },
+    // What is minted, per H100 equivalent of measured weight (see minting above).
+    minting: minting(facts, perDay),
+    // Every setup Gonka publishes for a model the network serves now: its kind of GPU and how many it takes.
+    // What a node can run, whoever runs it today: read from the published setups, not from hosts' reports.
+    setups: [...new Map(rows.filter((r) => r.gpuClass && r.model && r.gpuCount && !(running.size && !running.has(r.model)))
+      .map((r) => [r.model + "|" + r.gpuClass + "|" + r.gpuCount, { model: r.model, gpuClass: r.gpuClass, gpuCount: r.gpuCount }])).values()],
     classes,
     configs,
     // Configurations the repo offers for models the network is not serving this
@@ -1164,6 +1232,14 @@ function newestCuda(images) {
   return best;
 }
 
+// Spheron's catalog writes a region "Warsaw Poland 1", "JP East 1", "Finland 2" (seen on its site 2026-12-18); its
+// list gives "ad83ad6b:warsaw-poland-1", "jp-east-1", "Finland 2". It also names the company behind each offer.
+const placeName = (s) => String(s || "").replace(/^[0-9a-f]{6,}:/i, "").split(/[-\s]+/).filter(Boolean)
+  .map((w) => (/^[a-z]{1,2}$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+const BY = { "data-crunch": "Verda", "massed-compute": "Massed Compute" };
+const byName = (id) => BY[id] || String(id || "").split("-").filter(Boolean)
+  .map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+
 /** Spheron's dedicated offers, in the shared shape. */
 async function spheron() {
   const j = await getJson("https://app.spheron.ai/api/gpu-offers?page=1&limit=200&computeType=gpu");
@@ -1185,6 +1261,9 @@ async function spheron() {
         cpus: Number(o.vcpus) || 0,
         // Some regions carry an internal prefix: "ce32df2f:tokyo-japan-5".
         region: String((o.clusters || [])[0] || "").replace(/^[0-9a-f]{6,}:/i, ""),
+        // The same place and the company behind the offer, written as Spheron's own catalog writes them.
+        place: placeName((o.clusters || [])[0]),
+        by: byName(o.provider),
         pricePerHour: Number(o.price) || 0,
         // The newest CUDA among the images on offer ("Ubuntu 24.04 LTS (CUDA 13.0)",
         // "Ubuntu Server 22.04 LTS R570 CUDA 12.8"), or null when none comes with it.
@@ -1195,7 +1274,7 @@ async function spheron() {
   return out.filter((o) => o.gpus > 0 && o.pricePerHour > 0);
 }
 
-const PROVIDERS = [{ id: "spheron", name: "Spheron", site: "https://www.spheron.network/", read: spheron }];
+const PROVIDERS = [{ id: "spheron", name: "Spheron", site: "https://www.spheron.network/", catalog: "https://app.spheron.ai/", read: spheron }];
 
 /** What an offer lacks for a node: "memory", "disk" and/or "driver". */
 function shortOf(o) {
@@ -1280,6 +1359,40 @@ function compare(earnings, offers) {
 }
 
 /**
+ * What a server costs: one row for each configuration a Gonka node can run. That is a kind of GPU with 1, 2, 4 or
+ * 8 of them, where that many is a whole number of copies of a setup Gonka publishes for the kind (earnings.setups),
+ * and each setup's own size. A row holds the cheapest dedicated offer with everything a node needs, with what the
+ * provider's own catalog shows for it, so that exact server can be found there; or no price, and how many
+ * dedicated offers of that size are listed at all. Nothing here says what a server would earn: how much weight
+ * a server makes is only known once the network has measured it.
+ */
+const SERVER_SIZES = [1, 2, 4, 8];
+const SERVER_ORDER = ["A100", "H100", "H200", "B200", "B300"];
+function servers(earnings, offers) {
+  const setups = (earnings && earnings.setups) || [...((earnings && earnings.configs) || []), ...((earnings && earnings.noHosts) || [])]
+    .filter((c) => c.deployable !== false && !(c.copies > 1));
+  const sizes = new Map();
+  const want = (gpu, n) => { if (!sizes.has(gpu)) sizes.set(gpu, new Set()); sizes.get(gpu).add(n); };
+  for (const s of setups) {
+    if (!s.gpuClass || !(s.gpuCount > 0)) continue;
+    want(s.gpuClass, s.gpuCount);
+    for (const n of SERVER_SIZES) if (n % s.gpuCount === 0) want(s.gpuClass, n);
+  }
+  const rows = [];
+  for (const [gpu, counts] of sizes) for (const n of counts) {
+    const here = offers.filter((o) => o.gpu === gpu && o.gpus === n).map((o) => ({ ...o, short: shortOf(o) }))
+      .sort((a, b) => a.pricePerHour - b.pricePerHour);
+    const o = here.find((x) => !x.short.length) || null;
+    rows.push(o
+      ? { gpu, n, dedicated: here.length, price: o.pricePerHour, card: o.gpuName, by: o.by || "", region: o.place || o.region || "",
+          gpuGB: o.gpuGB, cpus: o.cpus, ramGB: o.ramGB, diskGB: o.diskGB, cuda: o.cuda }
+      : { gpu, n, dedicated: here.length, price: null });
+  }
+  const at = (g) => (SERVER_ORDER.indexOf(g) < 0 ? SERVER_ORDER.length : SERVER_ORDER.indexOf(g));
+  return rows.sort((a, b) => at(a.gpu) - at(b.gpu) || a.gpu.localeCompare(b.gpu) || a.n - b.n);
+}
+
+/**
  * The rigs the network runs and pays for that have no ready-made configuration
  * (marked † in the table): possible on Gonka, so they are compared too, each
  * with its own row, after the rigs GNOT can set up.
@@ -1337,9 +1450,10 @@ async function estimate(earnings, { force = false } = {}) {
     const at = new Date().toISOString();
     try {
       const list = await readFull(p);
-      providers.push({ id: p.id, name: p.name, site: p.site, at, offers: list.length, error: null, rows: compare(earnings, list), ownRows: compareOwn(earnings, list) });
+      providers.push({ id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: list.length, error: null,
+        servers: servers(earnings, list), rows: compare(earnings, list), ownRows: compareOwn(earnings, list) });
     } catch (e) {
-      providers.push({ id: p.id, name: p.name, site: p.site, at, offers: 0, error: e.message, rows: [], ownRows: [] });
+      providers.push({ id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: 0, error: e.message, servers: [], rows: [], ownRows: [] });
     }
   }
   const data = { asOf: new Date().toISOString(), providers };
@@ -1347,10 +1461,10 @@ async function estimate(earnings, { force = false } = {}) {
   return data;
 }
 
-module.exports = { estimate, compare, compareOwn, spheron, shortOf };
+module.exports = { estimate, compare, compareOwn, servers, spheron, shortOf };
 // The pieces the website's own function is built from,
 // so the website compares with exactly this code.
-module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, spheron, PROVIDERS, shortOf, compare, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };
+module.exports._parts = { KINDS, NOT_THESE, MIN_GPU_GB, CACHE_MS, getJson, kindOf, cudaAtLeast, newestCuda, placeName, byName, spheron, PROVIDERS, shortOf, compare, servers, THIN_RETRIES, THIN_WAIT_MS, readFull, estimate };
   return module.exports;
 })();
 // ---- end of the app's code ----
@@ -1460,8 +1574,9 @@ function answer(r, browser) {
   // Setups the network does not pay for: named as the data job last named them when GitHub would not list the setups.
   if (!(earnings.withoutData || []).length && pub && setups.rows === null) earnings.withoutData = pub.withoutData || [];
   const providers = r.lists.map(({ p, at, list, error }) => error
-    ? { id: p.id, name: p.name, site: p.site, at, offers: 0, error, rows: [] }
-    : { id: p.id, name: p.name, site: p.site, at, offers: list.length, error: null, rows: Rentals.compare(earnings, list) });
+    ? { id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: 0, error, servers: [], rows: [] }
+    : { id: p.id, name: p.name, site: p.site, catalog: p.catalog || p.site, at, offers: list.length, error: null,
+        servers: Rentals.servers(earnings, list), rows: Rentals.compare(earnings, list) });
   return JSON.stringify({ asOf: r.asOf, providers, price, earningsAsOf: earnings.asOf, earningsLive: r.live, earnings });
 }
 

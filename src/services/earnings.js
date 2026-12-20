@@ -346,6 +346,28 @@ async function epochsRecord() {
   return url ? getJson(url, 20000) : null;
 }
 
+/**
+ * What the network MINTS, in measured terms only: the GNK minted a day, the network's weight said in H100 GPUs
+ * (weight over one fixed yardstick, knowledge h100Weight), and so what is minted a day for one H100 equivalent.
+ * Nothing here comes from the GPUs hosts report. Each epoch mints a little less than the one before (the
+ * network's own setting): `lessPerEpoch` is that part, `halfYears` how long until an epoch mints half as much.
+ */
+function minting(facts, perDay) {
+  const per = Number(K.get().h100Weight) || 0;
+  const bp = facts.rewardParams;
+  const rate = bp && bp.use_bitcoin_rewards && bp.decay_rate
+    ? Number(bp.decay_rate.value) * Math.pow(10, Number(bp.decay_rate.exponent)) : NaN;
+  const falls = isFinite(rate) && rate < 0;
+  const gnkPerDay = facts.mintedGnk * perDay;
+  const h100 = facts.totalWeight > 0 && per > 0 ? facts.totalWeight / per : 0;
+  return {
+    gnkPerDay, weight: facts.totalWeight, per, h100,
+    perH100PerDay: h100 > 0 ? gnkPerDay / h100 : null,
+    lessPerEpoch: falls ? 1 - Math.exp(rate) : null,
+    halfYears: falls && facts.epochHours > 0 ? Math.log(2) / -rate * facts.epochHours / 24 / 365.25 : null
+  };
+}
+
 async function typicalShare(facts) {
   const bp = facts.rewardParams;
   if (!bp || !bp.use_bitcoin_rewards) return null;
@@ -579,6 +601,12 @@ async function estimate(seed, { force = false } = {}) {
       epochs: facts.vestingEpochs,
       days: facts.vestingEpochs * facts.epochHours / 24
     },
+    // What is minted, per H100 equivalent of measured weight (see minting above).
+    minting: minting(facts, perDay),
+    // Every setup Gonka publishes for a model the network serves now: its kind of GPU and how many it takes.
+    // What a node can run, whoever runs it today: read from the published setups, not from hosts' reports.
+    setups: [...new Map(rows.filter((r) => r.gpuClass && r.model && r.gpuCount && !(running.size && !running.has(r.model)))
+      .map((r) => [r.model + "|" + r.gpuClass + "|" + r.gpuCount, { model: r.model, gpuClass: r.gpuClass, gpuCount: r.gpuCount }])).values()],
     classes,
     configs,
     // Configurations the repo offers for models the network is not serving this

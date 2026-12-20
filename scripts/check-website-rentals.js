@@ -82,6 +82,13 @@ const line = (r) => `${r.gpuCount}x ${r.gpuClass}: ${r.best ? "$" + r.best.price
       if (JSON.stringify(mine.leftOut) !== JSON.stringify(e.leftOut)) diffs.push(`left out: app ${JSON.stringify(mine.leftOut)}, function ${JSON.stringify(e.leftOut)}`);
       // The setup files arrive in whatever order GitHub answers, so the order does not count.
       if (JSON.stringify(mine.noHosts.map(rig).sort()) !== JSON.stringify(e.noHosts.map(rig).sort())) diffs.push("the setups no host runs differ");
+      // What the network mints for one H100 equivalent: the same measured figures on both sides.
+      const m = mine.minting, s = e.minting;
+      if (!m || !s) diffs.push(`minting: app ${m ? "there" : "missing"}, function ${s ? "there" : "missing (an older version of it?)"}`);
+      else if (!near(m.gnkPerDay, s.gnkPerDay) || !near(m.h100, s.h100) || !near(m.perH100PerDay, s.perH100PerDay) || !near(m.lessPerEpoch, s.lessPerEpoch))
+        diffs.push(`minting: app ${JSON.stringify(m)}, function ${JSON.stringify(s)}`);
+      const setup = (x) => `${x.model}|${x.gpuClass}|${x.gpuCount}`;
+      if (JSON.stringify((mine.setups || []).map(setup).sort()) !== JSON.stringify((e.setups || []).map(setup).sort())) diffs.push("the setups a node can run differ");
     }
 
     // The price: worked out from the markets sent, it is the app's to the cent.
@@ -97,10 +104,15 @@ const line = (r) => `${r.gpuCount}x ${r.gpuClass}: ${r.best ? "$" + r.best.price
       const a = p.rows.map(line), b = q.rows.map(line);
       if (a.length !== b.length) diffs.push(`${p.name}: ${a.length} rows in the app, ${b.length} from the function`);
       a.forEach((x, i) => { if (x !== b[i]) diffs.push(`${p.name} row ${i + 1}:\n    app      ${x}\n    function ${b[i] || "(none)"}`); });
+      // The servers a person can find in the provider's catalog: the same ones, with the same details.
+      const sa = (p.servers || []).map((x) => JSON.stringify(x)), sb = (q.servers || []).map((x) => JSON.stringify(x));
+      if (sa.length !== sb.length) diffs.push(`${p.name}: ${sa.length} servers in the app, ${sb.length} from the function`);
+      sa.forEach((x, i) => { if (x !== sb[i]) diffs.push(`${p.name} server ${i + 1}:\n    app      ${x}\n    function ${sb[i] || "(none)"}`); });
+      if (p.catalog !== q.catalog) diffs.push(`${p.name}: catalog app ${p.catalog}, function ${q.catalog}`);
     }
 
     console.log(`${url ? "deployed function" : "generated function, run here"}: earnings ${site.earningsLive ? "live" : "PUBLISHED FILE"} (epoch ${e && e.epoch.index}, read ${e && e.asOf}), price $${site.price && site.price.usd}, ${site.providers.map((p) => `${p.name} ${p.rows.filter((r) => r.best).length} of ${p.rows.length}`).join(", ")}`);
-    if (!diffs.length) { console.log("same as the app: every rig's earnings, the price, and the comparison row for row"); return; }
+    if (!diffs.length) { console.log("same as the app: every rig's earnings, what is minted, the price, and the servers row for row"); return; }
     if (attempt === 2) { console.log("DIFFERENT:\n  " + diffs.join("\n  ")); process.exitCode = 1; return; }
     console.log(`${diffs.length} differences on the first read; reading again in case something moved in between…`);
   }

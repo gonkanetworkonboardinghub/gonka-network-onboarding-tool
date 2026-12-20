@@ -614,13 +614,6 @@ function tip(text, vars) {
 }
 /** What the "i"s say, in English; one place, so a figure is explained the same way wherever it shows. */
 const TIPS = {
-  rig: "The GPUs in one server, and how many copies of the model it runs at once. GNOT can set up every rig shown here, except those marked †.",
-  model: "The AI model the server runs for the Gonka network. The network pays hosts for serving the models it needs.",
-  gnkDay: "What a typical server like this was paid per day in the last finished epoch, measured from the chain: its share of that epoch's reward, by the work it proved.",
-  worth: "That GNK a day at today's GNK price.",
-  rentBelow: "The most this server can cost per hour and still pay for itself, at today's GNK price.",
-  cheapest: "The lowest price {provider} lists right now for a dedicated server with everything a node needs: enough memory and disk, and a system image with the right CUDA.",
-  eachDay: "What is left each day: what the server earns, minus what the provider charges for it.",
   hosts: "Hosts run the network's nodes and are paid for the work they prove. One host can run many machines.",
   networkWeight: "What the network's machines proved they can compute in this epoch's Proof of Compute, added up. Rewards are shared out by it.",
   weight: "What this node proved it can compute in this epoch's Proof of Compute. Each epoch's reward is shared out by weight.",
@@ -4037,15 +4030,14 @@ document.addEventListener("click", () => { if (LOOK.open) { LOOK.open = false; p
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && LOOK.open) { LOOK.open = false; paintLook(); } });
 
 /* ---- What a rig mines --------------------------------------------------
-   A strip on the home screen, and a panel with every deployable rig, what it
-   earned over the last epoch and what it can cost to rent before it stops
-   paying for itself. All of it measured from the chain (src/services/
-   earnings.js); the numbers change on their own as the network does. */
+   A strip on the home screen, and a panel: what a GNK costs to buy, what the
+   network mints for one H100 equivalent of measured weight, a calculator and
+   what a server costs. Measured from the chain (src/services/earnings.js);
+   the numbers change on their own as the network does. Nothing in it is built
+   on the GPUs hosts report (2026-12-18). */
 let EARN = null, EARN_AT = 0;
-/** What renting each rig costs right now (src/services/rentals.js), read after the earnings. */
+/** What a server costs right now (src/services/rentals.js), read after the earnings. */
 let RENT = null, RENT_AT = 0, RENT_ERROR = null;
-/** "Compare with providers": "list", or the id of the provider being shown. */
-let RENT_VIEW = "list";
 async function loadRentals(force) {
   if (RENT && !force && Date.now() - RENT_AT < 10 * 60 * 1000) return RENT;
   if (!S.seed) S.seed = await api("seed");
@@ -4060,7 +4052,8 @@ const shortModel = (m) => String(m).split("/").pop();
 const fmtGnk = (n) => Math.round(n).toLocaleString(window.I18N.lang());
 const fmtUsd = (n, dp = 2) =>
   "$" + Number(n).toLocaleString(window.I18N.lang(), { minimumFractionDigits: dp, maximumFractionDigits: dp });
-const fmtPrice = (n) => (Number(n) >= 0.01 ? fmtUsd(n, 2) : fmtUsd(n, 4));
+// Under a dollar a cent is a big step (0.065 and 0.074 would both read "$0.07"): three places, as the markets show it.
+const fmtPrice = (n) => (Number(n) >= 1 ? fmtUsd(n, 2) : Number(n) >= 0.01 ? fmtUsd(n, 3) : fmtUsd(n, 4));
 
 async function loadEarnings(force) {
   // The main process caches for ten minutes; the renderer used to keep the
@@ -4073,34 +4066,12 @@ async function loadEarnings(force) {
 }
 
 /**
- * For a kind of GPU no host runs right now: the nearest kinds below and above
- * it that hosts do run, as measured today. Real figures to judge by, never a
- * figure made up for the kind itself. Its own last readings came from 5 to 14
- * GPUs and swung more than threefold (October 2026), so they are not used.
- */
-const GPU_LADDER = ["A100", "H100", "H200", "B200", "B300"];
-function closestMeasured(gpuClass, classes) {
-  const at = GPU_LADDER.indexOf(gpuClass);
-  if (at < 0) return [];
-  const measured = (id) => (classes || []).find((k) => k.id === id && k.gnkPerGpuPerDay > 0);
-  const below = GPU_LADDER.slice(0, at).reverse().map(measured).find(Boolean);
-  const above = GPU_LADDER.slice(at + 1).map(measured).find(Boolean);
-  return [below, above].filter(Boolean);
-}
-
-/** Headline rig for the strip: the most common class on the network today. */
-function headlineConfig(d) {
-  const common = (d.classes || []).slice().sort((a, b) => b.gpus - a.gpus)[0];
-  return (common && d.configs.find((c) => c.gpuClass === common.id)) || d.configs[0] || null;
-}
-
-/**
  * While Mine it or buy it reads the chain: a short chain of blocks lit one
  * after another, the step being done under it (the real steps, in turn), and
  * the shape of the table to come. Still for anyone who asked for less motion.
  */
-const CHAIN_STEPS = ["Finding this epoch's hosts", "Matching each GPU to the work it proved",
-  "Checking what hosts were paid last epoch", "Asking for the GNK price", "Working out each rig"];
+const CHAIN_STEPS = ["Finding this epoch's hosts", "Adding up the weight the network measured",
+  "Checking what was minted last epoch", "Asking for the GNK price", "Reading what servers cost"];
 function chainLoaderHtml() {
   const row = `<div>${"<span></span>".repeat(6)}</div>`;   // the table has six columns
   return `<div class="chain-load" role="status" aria-live="polite">
@@ -4168,7 +4139,7 @@ function openEarnings() {
   el.innerHTML = `<div class="sheet-box wide" role="dialog" aria-modal="true" aria-label="${esc(t("Mine it or buy it?"))}">
       <div class="sheet-top"><span class="tool-name">${esc(t("Mine it or buy it?"))}</span><button class="sheet-x" id="sheet-x" aria-label="${esc(t("Close"))}">×</button></div>
       <div class="earn-now" id="earn-now"></div>
-      <p class="sheet-lead">${esc(t("What each rig mined over the last epoch, measured from the chain, against what that much GNK costs to buy."))}</p>
+      <p class="sheet-lead">${esc(t("What a GNK costs to buy, and what the network mints for its hosts right now. Measured figures only."))}</p>
       <div class="fetched-line" id="earn-fetched"></div>
       <div id="earn-body" class="earn-body">${chainLoaderHtml()}</div>
       <div class="btn-row"><button class="primary" id="sheet-close">${esc(t("Close"))}</button></div>
@@ -4195,120 +4166,58 @@ function openEarnings() {
 }
 
 /**
- * "Compare with providers": the list of providers, and each provider opens its
- * own list of what renting each rig costs there now, cheapest first.
- * RENT_VIEW is "list" or the id of the provider being shown.
+ * "What a server costs right now": one folded row a provider (today there is one). Opened, it shows that
+ * provider's cheapest dedicated price for each configuration a node can run, and beside each what to pick in the
+ * provider's own catalog to find exactly that server. Nothing here says what a server would earn: how much weight
+ * a server makes is only known once the network has measured it (the user, 2026-12-18).
  */
 function renderRent() {
   const box = $("#earn-rent-body");
   if (!box) return;
-  renderRentHint();
   if (!RENT) {
     box.innerHTML = RENT_ERROR != null
       ? `<div class="earn-scope">${esc(t("Could not read the providers' prices right now.") + " " + RENT_ERROR)}</div>`
       : `<div class="earn-scope rent-loading"><span class="chain-mini" aria-hidden="true"><i></i><i></i><i></i></span>${esc(t("Reading the providers' prices…"))}</div>`;
     return;
   }
+  const lang = window.I18N.lang();
   // This computer's clock, with its time zone named, so nobody wonders whose time it is.
-  const time = (iso) => new Date(iso).toLocaleTimeString(window.I18N.lang(), { hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
-  const p = RENT.providers.find((x) => x.id === RENT_VIEW);
-  if (!p) {
-    box.innerHTML = `<div class="rent-providers">${RENT.providers.map((x) => {
-      // How many of the configurations GNOT can set up are on offer there with all a node needs.
-      const ok = x.rows.filter((r) => r.best).length;
-      return `<button type="button" class="rent-provider" data-id="${esc(x.id)}">
-        <span><b>${esc(x.name)}</b><span class="rent-provider-sub">${esc(x.error
-          ? t("Could not read their prices right now.")
-          : ok
-            ? t("{n} of the {m} configurations GNOT can set up for you are available at {provider}, with everything a node needs.", { n: ok, m: x.rows.length, provider: x.name })
-            : t("None of the {m} configurations GNOT can set up for you is available at {provider} right now with everything a node needs.", { m: x.rows.length, provider: x.name }))}</span>
-        ${x.error ? "" : `<span class="rent-provider-sub">${fetchedHtml(Date.parse(x.at))}</span>`}</span>
-        <span class="rent-chev" aria-hidden="true">›</span></button>`;
-    }).join("")}</div>
-    <div class="earn-scope">${esc(t("Read from each provider's public price list. Before you rent, check on the provider's own site."))}</div>`;
-    box.querySelectorAll(".rent-provider").forEach((b) => { b.onclick = () => { RENT_VIEW = b.dataset.id; renderRent(); }; });
-    return;
-  }
-  const lacks = (s) => s.map((x) => ({ memory: t("too little memory"), disk: t("too little disk"), driver: t("no image with CUDA {min} or newer", { min: (S.K && S.K.requirements.cudaMin) || "12.9" }) })[x] || x).join(", ");
-  const small = (s) => `<span class="per-gpu">${esc(s)}</span>`;
-  // One row per server size: the model it earns most with, what that mines a
-  // day and is worth, the most it may cost, what the provider asks now, and
-  // what is left each day — so a "short by" or "ahead by" can be read through.
-  const dim = (s) => `<span class="dim">${esc(s)}</span>`;
-  const ownRows = p.ownRows || [];
-  const rows = [...p.rows, ...ownRows].map((row) => {
-    const top = row.runs[0];
-    const o = row.best;
-    const rig = `${row.gpuCount}× ${esc(row.gpuClass)}${row.own ? " †" : ""}` + (top.copies > 1 ? small(t("{n} copies at once", { n: top.copies })) : "");
-    // The model it earns most with; a server that can run others says how many.
-    const model = `<span class="nowrap">${esc(shortModel(top.model))}</span>` + (row.runs.length > 1 ? small(t("best of {n} models", { n: row.runs.length })) : "");
-    const offer = o ? esc(fmtUsd(o.pricePerHour)) + "/h" + small(o.region) + (o.cuda ? small(`CUDA ${o.cuda}`) : "")
-      : row.cheapest ? dim(t("None with what a node needs"))
-          + small(t("cheapest: {price}, {lacks}", { price: fmtUsd(row.cheapest.pricePerHour) + "/h", lacks: lacks(row.cheapest.short) }))
-      : dim(t("No dedicated offer now"));
-    // What it mines a day, and under it what that is worth.
-    // Where the middle half of hosts running it is measured, every money figure is that range.
-    const r = top.range, price = top.gnkPerDay ? top.usdPerDay / top.gnkPerDay : null;
-    const both = (a, b, f) => `${f(a)} – ${f(b)}`;
-    const gnk = top.gnkPerDay == null ? dim(t("not measured"))
-      : r && price ? stacked(fmtGnk(r.low), fmtGnk(r.high)) + small("≈ " + both(r.low * price, r.high * price, fmtUsd)) + small(t("the middle half of hosts"))
-      : esc(fmtGnk(top.gnkPerDay)) + (top.usdPerDay == null ? "" : small("≈ " + fmtUsd(top.usdPerDay)));
-    const under = top.breakEvenPerHour == null ? "—"
-      : r && price ? stacked(fmtUsd(r.low * price / 24), fmtUsd(r.high * price / 24) + "/h") : esc(fmtUsd(top.breakEvenPerHour)) + "/h";
-    const g = row.gapRange;
-    const day = g
-      // Short at both ends, ahead at both ends, or short for some and ahead for others.
-      ? g.high < 0 ? `<b class="behind">${stacked(fmtUsd(-g.high), fmtUsd(-g.low))}</b>` + small(t("short each day"))
-        : g.low >= 0 ? `<b class="ahead">${stacked(fmtUsd(g.low), fmtUsd(g.high))}</b>` + small(t("left each day"))
-        : `<b>${stacked("−" + fmtUsd(-g.low), "+" + fmtUsd(g.high))}</b>` + small(t("short for some, left for others, each day"))
-      : row.gapPerDay == null ? "—"
-      : `<b class="${row.gapPerDay >= 0 ? "ahead" : "behind"}">${esc((row.gapPerDay >= 0 ? "+" : "−") + fmtUsd(Math.abs(row.gapPerDay)))}</b>`
-        + small(row.gapPerDay >= 0 ? t("left each day") : t("short each day"));
-    return `<tr><td class="mono">${rig}</td><td>${model}</td><td class="num">${gnk}</td><td class="num">${under}</td><td class="num">${offer}</td><td class="num">${day}</td></tr>`;
+  const time = (iso) => new Date(iso).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+  const n0 = (v) => Number(v).toLocaleString(lang, { maximumFractionDigits: 0 });
+  const first = RENT.providers[0];
+  if (first && $("#earn-rent-lead")) $("#earn-rent-lead").textContent =
+    t("{provider} is not the only place to rent a GPU server: there are many other providers. More providers and options will be added here.", { provider: first.name });
+  // A fresh reading keeps open what the person had opened.
+  const open = new Set([...box.querySelectorAll("details.mob-prov[open]")].map((x) => x.dataset.id));
+  box.innerHTML = RENT.providers.map((p) => {
+    const rows = p.servers || [];
+    const sub = p.error ? t("Could not read their prices right now.")
+      : t("{n} of the {m} configurations a Gonka node can run are on offer", { n: rows.filter((r) => r.price != null).length, m: rows.length });
+    const body = p.error ? `<div class="earn-scope">${esc(t("Could not read the providers' prices right now.") + " " + p.error)}</div>` : `
+      <p class="mob-find-how">${esc(t("Each row is the cheapest dedicated server at {provider} that has what a node needs. Beside it is what to pick in {provider}'s catalog to find exactly that one, in the order the catalog asks: the GPU, the kind of machine, the provider, the number of GPUs, the region.", { provider: p.name }))}</p>
+      <table class="earn-table mob-rent-table">
+        <thead><tr><th>${esc(t("Server"))}</th><th>${esc(t("In {provider}'s catalog, pick", { provider: p.name }))}</th>
+          <th class="num">${esc(t("per hour"))}</th><th class="num">${esc(t("per day"))}</th><th class="num">${esc(t("per month"))}</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr${r.price == null ? ' class="is-none"' : ""}>
+          <td class="mono"><b dir="ltr">${r.n} × ${esc(r.gpu)}</b></td>
+          ${r.price == null ? `<td class="dim" colspan="4">${esc(r.dedicated ? t("None with what a node needs") : t("No dedicated offer now"))}</td>` : `
+          <td class="mob-find">
+            <span class="mob-find-path" dir="ltr">${[r.card, "Dedicated VMs", r.by, "× " + r.n, r.region].filter(Boolean).map((s) => `<i>${esc(s)}</i>`).join("<s>›</s>")}</span>
+            <span class="per-gpu">${esc(t("{cpus} vCPUs · {ram} GB RAM · {disk} GB storage · {gpu} GB a GPU · system image with CUDA {cuda}", { cpus: n0(r.cpus), ram: n0(r.ramGB), disk: n0(r.diskGB), gpu: n0(r.gpuGB), cuda: r.cuda }))}</span>
+          </td>
+          <td class="num"><b>${esc(fmtUsd(r.price))}</b></td><td class="num">${esc(fmtUsd(r.price * 24, 0))}</td><td class="num">${esc(fmtUsd(r.price * 24 * 30, 0))}</td>`}
+        </tr>`).join("")}</tbody>
+      </table>
+      <div class="mob-prov-foot">
+        <p class="earn-scope">${esc(t("From {provider}'s public price list, read at {time}. What a node needs: enough memory and disk, and a system image with a new enough NVIDIA driver. {provider} may show a lower price for the same GPUs: that is a \"Spot\" machine, which can be taken back at any time, or one without what a node needs. Prices and stock change by the minute: before you rent, check on {provider}'s own site.", { provider: p.name, time: time(p.at) }))}</p>
+        <button type="button" class="mob-catalog" data-url="${esc(p.catalog || p.site)}">${esc(t("Open {provider}'s catalog ↗", { provider: p.name }))}</button>
+      </div>`;
+    return `<details class="mob-prov" data-id="${esc(p.id)}"${open.has(p.id) ? " open" : ""}>
+      <summary><span class="mob-prov-name"><b>${esc(t("See what {provider} offers right now", { provider: p.name }))}</b><small>${esc(sub)}</small></span><span class="rent-chev" aria-hidden="true">›</span></summary>
+      <div class="mob-prov-in">${body}</div>
+    </details>`;
   }).join("");
-  box.innerHTML = `
-    <div class="rent-head">
-      <a href="#" id="rent-back">${esc(t("← All providers"))}</a>
-      <b>${esc(p.name)}</b>
-      <a href="#" id="rent-site">${esc(t("Open their site ↗"))}</a>
-    </div>
-    ${p.error ? `<div class="earn-scope">${esc(t("Could not read the providers' prices right now.") + " " + p.error)}</div>` : `
-    <div class="rent-check">${esc(t("Before you rent, check the price and the server's details on {provider}'s own site: prices and what is on offer change by the minute.", { provider: p.name }))}</div>
-    <table class="earn-table earn-rent-table">
-      <thead><tr>
-        <th>${esc(t("Rig"))}${tip(TIPS.rig)}</th><th>${esc(t("Model"))}${tip(TIPS.model)}</th>
-        <th class="num">${esc(t("GNK a day"))}${tip(TIPS.gnkDay)}</th>
-        <th class="num">${esc(t("Rent below"))}${tip(TIPS.rentBelow)}</th>
-        <th class="num">${esc(t("Cheapest dedicated"))}${tip(TIPS.cheapest, { provider: p.name })}</th>
-        <th class="num">${esc(t("Each day"))}${tip(TIPS.eachDay)}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    ${ownRows.length ? `<div class="earn-scope">${esc(t("† The network runs this and pays for it, but no ready-made configuration has been published, so this app cannot set it up for you — you would have to write your own node-config."))}</div>` : ""}
-    <div class="earn-scope">${esc(t("From {providers}'s public price list, read at {time}. Only dedicated servers, and only those with what a node needs: memory of 1.5 × the GPUs', 1,000 GB of disk and a system image with CUDA {min} or newer.", { providers: p.name, time: time(p.at), min: (S.K && S.K.requirements.cudaMin) || "12.9" }))}</div>`}`;
-  $("#rent-back").onclick = (e) => { e.preventDefault(); RENT_VIEW = "list"; renderRent(); };
-  $("#rent-site").onclick = (e) => { e.preventDefault(); api("openExternal", { url: p.site }); };
-}
-
-/** Under the calculator: the cheapest dedicated server for the picked rig, with a way to use its price. */
-function renderRentHint() {
-  const el = $("#earn-rent-hint"), pick = $("#earn-pick");
-  if (!el || !pick || !RENT) return;
-  const opt = pick.options[pick.selectedIndex];
-  // The cheapest offer for this server size across every provider.
-  const same = opt ? RENT.providers.flatMap((p) => [...p.rows, ...(p.ownRows || [])]).filter((r) => r.gpuClass === opt.dataset.gpu && r.gpuCount === Number(opt.dataset.count)) : [];
-  if (!same.length) { el.innerHTML = ""; return; }
-  const row = same.filter((r) => r.best).sort((a, b) => a.best.pricePerHour - b.best.pricePerHour)[0];
-  if (!row) { el.textContent = t("No dedicated server with what a node needs is on offer for this right now."); return; }
-  el.innerHTML = esc(t("Cheapest dedicated server for this right now: {price} at {provider} ({region}).", {
-    price: fmtUsd(row.best.pricePerHour) + "/h", provider: row.best.provider, region: row.best.region
-  })) + ` <a href="#" id="earn-use-rent">${esc(t("Use this price"))}</a>`;
-  $("#earn-use-rent").onclick = (e) => {
-    e.preventDefault();
-    $("#earn-cost").value = row.best.pricePerHour.toFixed(2);
-    $("#earn-unit").value = "24";
-    $("#earn-cost").dispatchEvent(new Event("input"));
-  };
+  box.querySelectorAll(".mob-catalog").forEach((b) => { b.onclick = () => api("openExternal", { url: b.dataset.url }); });
 }
 
 /** The live price line at the top of the panel. Re-reads the sources on a timer. */
@@ -4323,154 +4232,93 @@ async function refreshPrice(known) {
   const time = new Date().toLocaleTimeString(window.I18N.lang(), { hour: "2-digit", minute: "2-digit" });
   $("#earn-now").innerHTML =
     `<span class="earn-now-price">${esc(fmtPrice(price.usd))}</span>` +
-    `<span class="earn-now-label">${esc(t("GNK right now, the middle of {n} markets · {time}", { n: price.sources.length, time }))}</span>` +
+    `<span class="earn-now-label">${esc(price.sources.length === 1
+      ? t("GNK right now, on {market} · {time}", { market: price.sources[0].name, time })
+      : t("GNK right now, the middle of {n} markets · {time}", { n: price.sources.length, time }))}</span>` +
     // Each market and what it says, so the price can be checked.
     `<span class="earn-now-sources">${price.sources.map((x) => `${esc(x.name)} <b>${esc("$" + Number(x.usd).toLocaleString(window.I18N.lang(), { minimumFractionDigits: 3, maximumFractionDigits: 3 }))}</b>`).join(" · ")}</span>`;
 }
 
+/** A falling line: beside "a little less with every epoch". */
+const MOB_DOWN = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5l4 4 2.5-2.5 4.5 5"/><path d="M13.5 7.5v3.5H10"/></svg>';
+
 /**
- * GNK a day, Worth and Rent below for one rig. Where the network measures that exact
- * setup on enough hosts, each is a range: where half the hosts running it fall
- * (src/services/earnings.js, range). Otherwise the middle machine, as before.
+ * Mine it or buy it, in measured terms only (2026-12-18). The table "this rig earns this much" is gone: it was
+ * built on the GPUs hosts report, which the network does not check. In its place: what a GNK costs to buy, and
+ * what the network MINTS for one H100 equivalent of measured weight (src/services/earnings.js, minting).
+ *  - what is minted, not what hosts were paid: what a host misses is its own;
+ *  - no dollars beside the minted figures: dollars belong to "Will it pay for itself?";
+ *  - the amount minted goes down a little with every epoch, and the block says so.
  */
-/** A range on one line, "3,057 – 3,862", kept whole; the words that explain it go on the small lines under it. */
-const stacked = (low, high) => `<span class="range-line">${esc(low)} – ${esc(high)}</span>`;
-
-/** Under a single figure, why it is not a range: "only 2 hosts run it", or measured on other models. */
-function whyOne(c) {
-  if (c.range) return "";
-  if (c.basis === "class") return t("measured on {gpu} running other models", { gpu: c.gpuClass });
-  if (c.measuredHosts == null) return "";
-  if (c.measuredHosts < 4) return c.measuredHosts === 1 ? t("measured on 1 host") : t("measured on {n} hosts", { n: c.measuredHosts });
-  return t("too few hosts for a range");
-}
-
-function earnCells(c, price) {
-  const r = c.range;
-  const span = (a, b, f) => `${esc(f(a))} – ${esc(f(b))}`;
-  if (r && price) {
-    const half = `<span class="per-gpu">${esc(t("the middle half of hosts"))}</span>`;
-    return `<td class="num">${stacked(fmtGnk(r.low), fmtGnk(r.high))}${half}</td>
-      <td class="num">${stacked(fmtUsd(r.low * price), fmtUsd(r.high * price))}${half}</td>
-      <td class="num">${stacked(fmtUsd(r.low * price / 24), fmtUsd(r.high * price / 24) + "/h")}<span class="per-gpu">${span(r.low * price / 24 / c.gpuCount, r.high * price / 24 / c.gpuCount, fmtUsd)}${esc(t("/h per GPU"))}</span></td>`;
-  }
-  const why = whyOne(c);
-  return `<td class="num">${esc(fmtGnk(c.gnkPerDay))}${why ? `<span class="per-gpu">${esc(why)}</span>` : ""}</td>
-      <td class="num">${c.usdPerDay == null ? "—" : esc(fmtUsd(c.usdPerDay))}</td>
-      <td class="num">${c.breakEvenPerHour == null ? "—" : esc(fmtUsd(c.breakEvenPerHour)) + "/h"
-        // Rigs differ in size, so the per-GPU rate is what makes rows comparable.
-        + `<span class="per-gpu">${esc(fmtUsd(c.breakEvenPerHour / c.gpuCount))}${esc(t("/h per GPU"))}</span>`}</td>`;
-}
-
 function renderEarnBody(d) {
   const body = $("#earn-body");
   if (!body) return;
-  const rigCell = (c) => `<td class="mono">${c.gpuCount}× ${esc(c.gpuClass)}${c.deployable === false ? " †" : ""}${c.copies > 1
-    ? `<span class="per-gpu">${esc(t("{n} copies at once", { n: c.copies }))}</span>` : ""}</td>`;
-  // Machines running exactly this rig now, read from what each host publishes.
-  // No machine of exactly this size, yet a figure: it is measured per GPU, on
-  // the other machines with this kind of GPU.
-  const nowCell = (c) => `<td class="num now">${c.machines == null ? "—" : esc(String(c.machines))}${c.hosts
-    ? `<span class="per-gpu">${esc(t("hosts: {n}", { n: c.hosts }))}</span>`
-    : c.machines === 0 && c.gnkPerDay ? `<span class="per-gpu">${esc(t("measured on other {gpu} machines", { gpu: c.gpuClass }))}</span>` : ""}</td>`;
-  const rows = d.configs.map((c) => `
-    <tr${c.deployable === false ? ' class="own-config"' : ""} title="${esc(t("Measured on {n} GPUs", { n: c.sampleGpus }))}">
-      ${rigCell(c)}
-      <td>${esc(shortModel(c.model))}</td>
-      ${nowCell(c)}
-      ${earnCells(c, d.price && d.price.usd)}
-    </tr>`).join("")
-    // Setups Gonka publishes that no host runs now: there to pick, with nothing measured.
-    + (d.noHosts || []).map((c) => `
-    <tr class="own-config none-yet">
-      ${rigCell(c)}
-      <td>${esc(shortModel(c.model))}</td>
-      ${nowCell(c)}
-      <td class="dim" colspan="3">${esc(t("No host runs this right now, so there is no figure for it today."))}</td>
-    </tr>`).join("");
-  // Every rig in the calculator, the unmeasured ones last: "c3" or "n1".
-  const calcRigs = [...d.configs.map((c, i) => ({ c, v: "c" + i })), ...(d.noHosts || []).map((c, i) => ({ c, v: "n" + i, none: true }))];
-  // Open on the setup picked on Host Setup's first step, when there is one.
-  const wp = WELCOME.pick;
-  const start = wp && calcRigs.find(({ c }) => c.model === wp.model && c.gpuClass === wp.gpu && c.gpuCount === wp.count);
-
-  // Machines left out because their weight cannot come from the GPUs their host reports.
-  const leftOut = (d.leftOut || []).map((x) => t("{gpu} — machines: {n}, hosts: {h}", { gpu: x.gpuClass, n: x.machines, h: x.hosts })).join("; ");
+  const lang = window.I18N.lang();
+  const m = d.minting || {};
+  const n0 = (v) => Math.round(v).toLocaleString(lang);
+  const perEq = m.perH100PerDay > 0 ? m.perH100PerDay : 0;      // GNK minted a day for one H100 equivalent
+  const price = d.price && d.price.usd > 0 ? d.price.usd : 0;
+  const pct = m.lessPerEpoch ? (m.lessPerEpoch * 100).toLocaleString(lang, { maximumFractionDigits: 2 }) : "";
+  const tile = (label, num, unit, small, cls = "") => `<div class="mon-tile mob-tile${cls}">
+      <div class="mon-tile-label">${esc(label)}</div>
+      <div class="mon-tile-num">${esc(num)}${unit ? ` <i>${esc(unit)}</i>` : ""}</div>
+      <div class="mon-tile-sub">${small}</div></div>`;
 
   body.innerHTML = `
-    <a href="#" class="earn-jump" id="earn-jump">${esc(t("Skip to the calculator ↓"))}</a>
-    <div class="rent-check">
-      ${more("How to read these figures", `
-        <p>${esc(t("Measured on the machines running each setup now. A range is what the middle half of the hosts running that setup earn: the lowest quarter and the highest quarter are left aside, and so are hosts that report far fewer GPUs than their weight takes. A single figure is the middle machine, where fewer than four hosts run that setup or where it is measured on the same GPUs running other models; the small line under it says which. Hosts report their own hardware and the network does not check it, and setups, tuning and time on the network differ, so what your rig earns can differ. Before you rent, look at the hosts that run it."))}</p>
-        <p>${esc(d.withoutData.length
-          ? t("Only rigs this app can set up, for models the network is paying for today. Left out: {list}.",
-              { list: d.withoutData.map(shortModel).join(", ") })
-          : t("Only rigs this app can set up, for models the network is paying for today."))}</p>
-        <p>${esc(t("Machines now: the machines on the network running exactly that rig and model right now, as their hosts report them, and how many hosts they belong to."))}</p>
-        ${leftOut ? `<p>${esc(t("Left out of these figures: {list}. Their weight per GPU is more than {x} times that of a typical machine with the same GPUs, so they cannot be the hardware their hosts report.", { list: leftOut, x: d.leftOutAbove || 3 }))}</p>` : ""}`)}
-      <a href="#" id="earn-hosts">${esc(t("See every host →"))}</a></div>
-    <table class="earn-table">
-      <thead><tr>
-        <th>${esc(t("Rig"))}${tip(TIPS.rig)}</th><th>${esc(t("Model"))}${tip(TIPS.model)}</th>
-        <th class="num">${esc(t("Machines now"))}${tip("Machines on the network running exactly this rig and model right now, as their hosts report them.")}</th>
-        <th class="num">${esc(t("GNK a day"))}${tip(TIPS.gnkDay)}</th><th class="num">${esc(t("Worth"))}${tip(TIPS.worth)}</th>
-        <th class="num">${esc(t("Rent below"))}${tip(TIPS.rentBelow)}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    ${d.configs.some((c) => c.deployable === false) ? `<div class="earn-scope">${esc(
-      t("† The network runs this and pays for it, but no ready-made configuration has been published, so this app cannot set it up for you — you would have to write your own node-config."))}</div>` : ""}
-
-    <div class="earn-calc">
-      <div class="earn-calc-title">${esc(t("Will it pay for itself?"))}</div>
-      <div class="earn-calc-lead">${esc(t("Pick a rig, type what you pay for it, and see whether what it mines covers the cost."))}</div>
-      <div class="earn-calc-row">
-        <select id="earn-pick">${calcRigs.map(({ c, v, none }) =>
-          `<option value="${v}" data-gpu="${esc(c.gpuClass)}" data-count="${c.gpuCount}"${start && start.v === v ? " selected" : ""}>${c.gpuCount}× ${esc(c.gpuClass)} — ${esc(shortModel(c.model))}${c.copies > 1 ? ` (${esc(t("{n} copies", { n: c.copies }))})` : ""}${none
-            ? ` (${esc(t("no host runs it right now"))})` : ""}</option>`).join("")}</select>
-        <input id="earn-cost" type="number" min="0" step="0.01" placeholder="${esc(t("what you pay"))}" />
-        <select id="earn-unit">
-          <option value="24">${esc(t("per hour"))}</option>
-          <option value="1">${esc(t("per day"))}</option>
-          <option value="0.0333333">${esc(t("per month"))}</option>
-        </select>
+    <section class="mob-mint">
+      <div class="mob-label">${esc(t("What the network mints right now"))}</div>
+      ${perEq ? `<h3 class="mob-head">${esc(t("About {n} GNK a day is minted for one H100 equivalent.", { n: n0(perEq) }))}</h3>` : ""}
+      <p class="mob-sub">${esc(t("What a host is paid is this, less what it misses."))}</p>
+      <div class="mob-tiles">
+        ${tile(t("Minted for one H100 equivalent"), perEq ? n0(perEq) : "—", t("GNK a day"), esc(t("everything minted, shared out by measured weight")), " is-main")}
+        ${tile(t("Minted for all hosts, today"), n0(m.gnkPerDay || 0), t("GNK a day"), pct
+          ? `<span class="mob-down">${MOB_DOWN}${esc(t("A little less with every epoch: about {pct}%. Years until it is half as much: about {n}.", { pct, n: Math.round(m.halfYears) }))}</span>` : "")}
+        ${tile(t("The network's compute"), m.h100 ? n0(m.h100) : "—", "", esc(t("H100 equivalents, measured in epoch {n}. The more there are, the less is minted for each.", { n: d.epoch.index })))}
       </div>
-      <div id="earn-rent-hint" class="earn-scope"></div>
-      <div id="earn-out" class="earn-out"></div>
+      <p class="mob-how">${esc(t("How it is worked out: the GNK minted a day, divided by the network's H100 equivalents. It is what the network mints, not what a host is sure to be paid: a host is paid less for what it misses, and nothing for an epoch it loses."))}</p>
+    </section>
+
+    <div class="earn-calc" id="mob-calc">
+      <div class="earn-calc-title">${esc(t("Will it pay for itself?"))}</div>
+      <div class="earn-calc-lead">${esc(t("Type what the server costs you and how many H100 equivalents it makes. You see what is minted for it, and whether mining or buying is cheaper."))}</div>
+      <div class="earn-calc-row mob-calc-row">
+        <label class="mob-box"><span>${esc(t("what you pay"))}</span>
+          <input id="earn-cost" type="text" inputmode="decimal" autocomplete="off" placeholder="16.00" maxlength="12" /></label>
+        <div class="mob-units" id="earn-units" role="group">${[["24", "per hour"], ["1", "per day"], ["0.0333333", "per month"]].map(([v, say], i) =>
+          `<button type="button" data-v="${v}" class="${i ? "" : "is-on"}" aria-pressed="${i ? "false" : "true"}">${esc(t(say))}</button>`).join("")}</div>
+        <label class="mob-box"><span>${esc(t("H100 equivalents"))}</span>
+          <input id="earn-eq" type="text" inputmode="decimal" autocomplete="off" value="8" maxlength="8" /></label>
+      </div>
+      <div id="earn-out" class="earn-out mob-out" aria-live="polite"></div>
+      ${more("What is an H100 equivalent, and how many does my server make?", `
+        <p>${esc(t("Each epoch the network's machines prove what they can compute, and the network adds it up as weight. Rewards are shared out by weight. An H100 equivalent says that weight in H100 GPUs: {n} weight counts as one H100, the same in every epoch. It is not a count of GPUs, and it does not depend on what hosts report.", { n: n0(m.per || 0) }))}</p>
+        <p>${esc(t("How many a server makes is only known once the network has measured it: it cannot be told ahead from the GPUs in it. If you run a node, its page in GNOT shows its figure."))}</p>`)}
     </div>
 
     <div class="earn-calc earn-rent">
-      <div class="earn-calc-title">${esc(t("Compare with providers"))}</div>
-      <div class="earn-calc-lead">${esc(t("What renting each rig costs at a provider right now, against what it earns. Dedicated servers only."))}</div>
+      <div class="earn-calc-title">${esc(t("What a server costs right now"))}</div>
+      <div class="earn-calc-lead" id="earn-rent-lead"></div>
       <div id="earn-rent-body"></div>
     </div>
 
+    <div class="mob-notes-title">${esc(t("Before you decide"))}</div>
     <ul class="earn-notes">
-      <li>${esc(t("A rough estimate, not a promise: what hosts that did their work were paid in the last epochs, for GPUs like these. Hosts that missed too much were paid nothing; that is not counted against these figures."))}</li>
-      <li>${esc(t("Each number is the typical node of that kind this epoch, not the best or the worst."))}</li>
+      <li>${esc(t("These figures are what the network measured and minted in the last epoch. They are not a promise for the next ones."))}</li>
+      <li>${esc(t("The amount minted goes down a little with every epoch, and it does not grow when machines join: every machine that joins lowers what is minted for each one."))}</li>
       <li>${esc(t("Compare with the price of a dedicated server. Spot, interruptible or preemptible servers look cheaper, but the provider can take them back at any moment, and a node stopped partway through an epoch is paid nothing for it."))}</li>
       <li>${esc(t("Mining is not paid out at once: each epoch's reward is released in {epochs} slices, one per epoch, so it arrives over about {days} days.", { epochs: d.vesting.epochs, days: Math.round(d.vesting.days) }))}</li>
       <li>${esc(t("A new node earns less at first, while it proves itself to the network."))}</li>
-      <li>${esc(t("Every GPU that joins lowers what each one earns, because the amount minted per epoch does not grow with them."))}</li>
       <li>${esc(t("Mined GNK is only money once sold, and the price moves."))}</li>
       <li>${esc(t("Anything calling itself GNK on Solana is fake."))}</li>
     </ul>
     <div class="earn-src">
-      ${esc(t("Epoch {epoch}: {gnk} GNK shared between {hosts} hosts over {hours} hours.", {
-        // What the hosts were paid, not what was minted (a part never reaches them).
-        epoch: d.epoch.paidEpoch || d.epoch.index, gnk: fmtGnk(d.epoch.paidGnk || d.epoch.mintedGnk),
-        hosts: d.epoch.paidHosts || d.epoch.participants, hours: d.epoch.hours.toFixed(1)
-      }))}
-      ${d.price.usd ? esc(t("GNK price {price}, the middle of {n} sources: {list}.", {
-        price: fmtPrice(d.price.usd), n: d.price.sources.length, list: d.price.sources.map((s) => s.name).join(", ")
-      })) : ""}
+      ${esc(t("Epoch {epoch}: {gnk} GNK minted over {hours} hours.", { epoch: d.epoch.index, gnk: fmtGnk(d.epoch.mintedGnk), hours: d.epoch.hours.toFixed(1) }))}
+      ${!price ? "" : esc(d.price.sources.length === 1
+        ? t("GNK price {price}, on {market}.", { price: fmtPrice(price), market: d.price.sources[0].name })
+        : t("GNK price {price}, the middle of {n} sources: {list}.", { price: fmtPrice(price), n: d.price.sources.length, list: d.price.sources.map((s) => s.name).join(", ") }))}
+      <a href="#" id="earn-hosts">${esc(t("See every host →"))}</a>
     </div>`;
 
-  $("#earn-jump").onclick = (e) => {
-    e.preventDefault();
-    $(".earn-calc").scrollIntoView({ behavior: "smooth", block: "start" });
-    $("#earn-cost").focus({ preventScroll: true });
-  };
   // Every host on the network, in Gonka Host Monitor/Vote/Optimize: close this panel and open its host list.
   $("#earn-hosts").onclick = async (e) => {
     e.preventDefault();
@@ -4480,87 +4328,54 @@ function renderEarnBody(d) {
     setTimeout(() => { const h = $("#mon-hosts"); if (h) h.scrollIntoView({ block: "start" }); }, 50);
   };
 
-  const pick = $("#earn-pick"), cost = $("#earn-cost"), unit = $("#earn-unit"), out = $("#earn-out");
+  const cost = $("#earn-cost"), eq = $("#earn-eq"), units = $("#earn-units"), out = $("#earn-out");
+  // "1,250.50" and "1250.5" alike; anything that is not a figure counts as nothing typed.
+  const typed = (el) => { const v = Number(String(el.value).replace(/[,\s]/g, "")); return isFinite(v) ? v : 0; };
   const recalc = () => {
-    const chosen = calcRigs.find((r) => r.v === pick.value);
-    const c = chosen && chosen.c;
-    // Nothing measured to compare a price with: say so, whatever was typed.
-    if (chosen && chosen.none) {
-      const notes = [t("No host runs {rig} for {model} right now, so there is no measured figure to compare your price with. It appears here by itself once hosts run it.",
-        { rig: `${c.gpuCount}× ${c.gpuClass}`, model: shortModel(c.model) })];
-      const near = closestMeasured(c.gpuClass, d.classes);
-      if (near.length) notes.push(t("Closest GPUs measured today: {list}.", {
-        list: near.map((k) => t("{gpu}, about {gnk} GNK per GPU a day", { gpu: k.id, gnk: fmtGnk(k.gnkPerGpuPerDay) })).join(" · ")
-      }));
-      const typed = Number(cost.value);
-      if (isFinite(typed) && typed > 0) {
-        const perDay = typed * Number(unit.value);
-        notes.push(t("You pay {usd} a day.", { usd: fmtUsd(perDay) }));
-        if (d.price.usd) notes.push(t("To pay for itself at that price, it would have to mine {gnk} GNK a day.", { gnk: fmtGnk(perDay / d.price.usd) }));
-      }
-      out.innerHTML = notes.map((l) => `<div>${esc(l)}</div>`).join("");
+    const paid = typed(cost), n = typed(eq);
+    if (!(String(cost.value).trim() !== "" && paid > 0 && n > 0 && perEq > 0)) {
+      out.innerHTML = `<p class="mob-out-wait">${esc(t("Type what you pay to see the answer."))}</p>`;
       return;
     }
-    const paid = Number(cost.value);
-    if (!c || !isFinite(paid) || paid <= 0) { out.innerHTML = ""; return; }
-    const perDayCost = paid * Number(unit.value);
-    const earnUsd = c.usdPerDay;
-    const r = c.range && d.price.usd ? { low: c.range.low, high: c.range.high, lowUsd: c.range.low * d.price.usd, highUsd: c.range.high * d.price.usd } : null;
-    const two = (a, b, f) => `${f(a)} – ${f(b)}`;
-    const lines = [r
-      ? t("It mines {gnk} GNK a day{usd}.", { gnk: two(r.low, r.high, fmtGnk), usd: ", " + t("worth {usd}", { usd: two(r.lowUsd, r.highUsd, fmtUsd) }) })
-      : t("It mines {gnk} GNK a day{usd}.", { gnk: fmtGnk(c.gnkPerDay), usd: earnUsd == null ? "" : ", " + t("worth {usd}", { usd: fmtUsd(earnUsd) }) })];
-    if (r) lines.push(t("That range is what the middle half of the hosts running it earn."));
-    else if (c.basis === "class") lines.push(t("One figure, not a range: no host runs this model on {gpu}, so it is measured on {gpu} running other models.", { gpu: c.gpuClass }));
-    else if (c.measuredHosts != null) lines.push(c.measuredHosts === 1 ? t("One figure, not a range: it is measured on only 1 host.")
-      : c.measuredHosts < 4 ? t("One figure, not a range: it is measured on only {n} hosts.", { n: c.measuredHosts })
-      : t("One figure, not a range: too few hosts for one, once hosts that report far fewer GPUs than their weight takes are left out."));
-    if (c.machines != null) lines.push(t("Machines running this now: {m} · hosts: {h}", { m: c.machines, h: c.hosts }));
-    lines.push(t("You pay {usd} a day.", { usd: fmtUsd(perDayCost) }));
-    if (earnUsd != null && r) {
-      // The same answer for the middle half of hosts: behind at both ends, ahead at both, or either.
-      const lo = r.lowUsd - perDayCost, hi = r.highUsd - perDayCost;
-      lines.push(`<b>${esc(hi < 0
-        ? t("Behind by {usd} a day, {month} over 30 days.", { usd: two(-hi, -lo, fmtUsd), month: two(-hi * 30, -lo * 30, fmtUsd) })
-        : lo >= 0
-          ? t("Ahead by {usd} a day, {month} over 30 days.", { usd: two(lo, hi, fmtUsd), month: two(lo * 30, hi * 30, fmtUsd) })
-          : t("From behind by {short} to ahead by {left} a day, depending on the host.", { short: fmtUsd(-lo), left: fmtUsd(hi) }))}</b>`);
-      lines.push(t("That is {price} per GNK, against {market} to buy it right now.", {
-        price: two(perDayCost / r.high, perDayCost / r.low, fmtPrice), market: fmtPrice(d.price.usd)
-      }));
-    } else if (earnUsd != null) {
-      const diff = earnUsd - perDayCost;
-      lines.push(`<b>${esc(diff >= 0
-        ? t("Ahead by {usd} a day, {month} over 30 days.", { usd: fmtUsd(diff), month: fmtUsd(diff * 30) })
-        : t("Behind by {usd} a day, {month} over 30 days.", { usd: fmtUsd(-diff), month: fmtUsd(-diff * 30) }))}</b>`);
-      // The whole question in one number: what mining a coin costs you, next
-      // to what a coin costs on the market.
-      lines.push(t("That is {price} per GNK, against {market} to buy it right now.", {
-        price: fmtPrice(perDayCost / c.gnkPerDay), market: fmtPrice(d.price.usd)
-      }));
+    const perDay = paid * Number(units.querySelector(".is-on").dataset.v);
+    const minted = n * perEq;                                   // everything minted for that much weight, a day
+    const fig = (label, big, unit, small) => `<div><span>${esc(label)}</span><b>${esc(big)}${unit ? ` <i>${esc(unit)}</i>` : ""}</b>${small ? `<small>${esc(small)}</small>` : ""}</div>`;
+    const figs = [
+      fig(t("Minted for it"), "≈ " + n0(minted), t("GNK a day"), price ? t("worth about {usd} at today's price", { usd: fmtUsd(minted * price) }) : ""),
+      fig(t("It costs you"), fmtUsd(perDay), t("per day"), t("{usd} over 30 days", { usd: fmtUsd(perDay * 30, 0) }))];
+    if (!price) { out.innerHTML = `<div class="mob-figs">${figs.join("")}</div>`; return; }
+    const worth = minted * price, each = perDay / minted, gap = worth - perDay;
+    figs.push(fig(t("Each GNK you mine costs"), "≈ " + fmtUsd(each, each < 1 ? 3 : 2), "", t("buying one costs {usd} right now", { usd: fmtUsd(price, 3) })));
+    // The line this panel always had, now in green or in red: what is left, or what is short, each day and over 30 days.
+    const verdict = `<div class="mob-verdict ${gap >= 0 ? "is-ahead" : "is-behind"}">
+        <b>${esc(gap >= 0
+          ? t("Ahead by {usd} a day, {month} over 30 days.", { usd: fmtUsd(gap), month: fmtUsd(gap * 30) })
+          : t("Behind by {usd} a day, {month} over 30 days.", { usd: fmtUsd(-gap), month: fmtUsd(-gap * 30) }))}</b>
+        <p>${esc(each > price
+          ? t("Buying is cheaper right now: mining this way costs about {x} times the price of buying.", { x: (each / price).toLocaleString(lang, { maximumFractionDigits: 1 }) })
+          : t("Mining is cheaper right now: a mined GNK costs you less than the price of buying one."))}</p>
+      </div>`;
+    const notes = [t("It pays for itself when it costs less than {usd} an hour.", { usd: fmtUsd(worth / 24) })];
+    // Rent is due now; the coins trickle out over the vesting period, so the first month pays a part of what is mined.
+    if (d.vesting.epochs > 0 && d.epoch.hours > 0) {
+      const share = Math.min(1, (30 * 24 / d.epoch.hours + 1) / (2 * d.vesting.epochs));
+      notes.push(t("In the first 30 days you would actually receive about {pct}% of that, because of the slow release; the rest keeps arriving after you stop.", { pct: (share * 100).toFixed(0) }));
     }
-    if (earnUsd != null) {
-      // Rent is due now; the coins trickle out over the vesting period, so the
-      // first month pays a fraction of what it earns.
-      if (d.vesting.epochs > 0) {
-        const epochsIn30 = 30 * 24 / d.epoch.hours;
-        const share = Math.min(1, (epochsIn30 + 1) / (2 * d.vesting.epochs));
-        lines.push(t("In the first 30 days you would actually receive about {pct}% of that, because of the slow release; the rest keeps arriving after you stop.",
-          { pct: (share * 100).toFixed(0) }));
-      }
-    }
-    out.innerHTML = lines.map((l) => `<div>${l.startsWith("<b>") ? l : esc(l)}</div>`).join("");
+    notes.push(t("This counts everything minted for it: what a node misses is taken off its pay."));
+    out.innerHTML = `<div class="mob-figs">${figs.join("")}</div>${verdict}<ul class="mob-out-notes">${notes.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
   };
-  pick.onchange = () => { recalc(); renderRentHint(); };
-  unit.onchange = recalc;
-  cost.oninput = recalc;
-  if (start) recalc();
+  const figureOnly = (el, max) => { el.oninput = () => { const v = el.value.replace(/[^0-9.,\s]/g, "").slice(0, max); if (v !== el.value) el.value = v; recalc(); }; };
+  figureOnly(cost, 12); figureOnly(eq, 8);
+  units.querySelectorAll("button").forEach((b) => { b.onclick = () => {
+    units.querySelectorAll("button").forEach((x) => { x.classList.toggle("is-on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    recalc();
+  }; });
+  recalc();
   // Rental prices arrive after this; when they are already here, show them at once.
-  RENT_VIEW = "list";
   renderRent();
   if (EARN_TO_CALC) {
     EARN_TO_CALC = false;
-    $(".earn-calc").scrollIntoView({ block: "start" });
+    $("#mob-calc").scrollIntoView({ block: "start" });
     cost.focus({ preventScroll: true });
   }
 }

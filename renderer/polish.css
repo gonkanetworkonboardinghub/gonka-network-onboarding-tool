@@ -552,24 +552,11 @@ details.more > summary::before { transition: transform 0.22s var(--ease); }
 .earn-notes li { break-inside: avoid; margin-bottom: 9px; }
 @media (max-width: 760px) { .earn-notes { columns: 1; } }
 
-/* Mine or buy's two tables: each column has its share, so a range never crowds its neighbour */
-.earn-table { table-layout: fixed; }
+/* Mine or buy's table of servers: the catalog column takes the room, the prices only what they need */
+.earn-table.mob-rent-table { table-layout: auto; }
 .earn-table td.num, .earn-table th.num { padding-left: 14px; }
-.earn-table:not(.earn-rent-table) th:nth-child(1) { width: 14%; }
-.earn-table:not(.earn-rent-table) th:nth-child(2) { width: 19%; }
-.earn-table:not(.earn-rent-table) th:nth-child(3) { width: 12%; }
-.earn-table:not(.earn-rent-table) th:nth-child(4) { width: 17%; }
-.earn-table:not(.earn-rent-table) th:nth-child(5) { width: 19%; }
-.earn-table:not(.earn-rent-table) th:nth-child(6) { width: 19%; }
-.earn-table.earn-rent-table th:nth-child(1) { width: 13%; }
-.earn-table.earn-rent-table th:nth-child(2) { width: 17%; }
-.earn-table.earn-rent-table th:nth-child(3) { width: 19%; }
-.earn-table.earn-rent-table th:nth-child(4) { width: 16%; }
-.earn-table.earn-rent-table th:nth-child(5) { width: 16%; }
-.earn-table.earn-rent-table th:nth-child(6) { width: 19%; }
-.earn-table tbody td:nth-child(-n+2) { white-space: normal; overflow-wrap: anywhere; }
-.earn-table td.now { width: auto; }
-.earn-table td.now .per-gpu { max-width: none; }
+.earn-table.mob-rent-table th:nth-child(1), .earn-table.mob-rent-table th.num { width: 1%; white-space: nowrap; }
+.earn-table.mob-rent-table tbody td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
 
 /* the network page: a figure that is also a button reads from the top like its neighbours; the note under the tiles stands clear */
 button.mon-tile-link { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
