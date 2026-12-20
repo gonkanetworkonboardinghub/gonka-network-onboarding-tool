@@ -4480,7 +4480,7 @@ function renderHome() {
     <div class="home-wrap">
       <div class="home-top">
         <header class="home-brand">
-          <div class="gnot-mark home"><b>GNOT</b><span>The Gonka Network Onboarding Tool</span></div>
+          <div class="gnot-mark home"><div class="gnot-mark-row"><b>GNOT</b><i class="gnot-mark-of"><s aria-hidden="true">·</s><em>Gonka</em></i></div><span>The Gonka Network Onboarding Tool</span></div>
         </header>
         <button class="earn-strip" id="earn-strip" hidden></button>
       </div>

@@ -195,6 +195,11 @@ body:not(.on-home) #home-net { display: none; }
 }
 @keyframes mark-sheen { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0% 0; } }
 .gnot-mark.home span { margin-top: 8px; font-size: 12.5px; letter-spacing: 0.14em; }
+/* "GNOT · Gonka", as on the website: the network's name stands beside the mark, smaller and quieter. */
+.gnot-mark-row { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.gnot-mark-of { display: inline-flex; align-items: baseline; gap: 9px; font-style: normal; font-size: 22px; font-weight: 500; letter-spacing: 0.02em; line-height: 1; color: var(--muted); }
+.gnot-mark-of s { text-decoration: none; opacity: 0.6; }
+.gnot-mark-of em { font-style: normal; }
 #home .home-brand .sub { margin-top: 6px; }
 /* the price, and the way into "Mine it or buy it?": a pill beside the name */
 .earn-strip {
