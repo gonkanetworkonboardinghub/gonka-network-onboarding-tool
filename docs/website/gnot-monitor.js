@@ -34,8 +34,13 @@ const KNOWLEDGE = {
   "networkUrl": "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/network.json",
   "capacityUrl": "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/capacity.json",
   "usageUrl": "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/usage.json",
-  "governanceUrl": "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/governance.json"
+  "governanceUrl": "https://raw.githubusercontent.com/gonkanetworkonboardinghub/gonka-network-onboarding-tool/data/governance.json",
+  "h100Weight": 594,
+  "devshardTokenPrice": 10
 };
+
+// The tokens of each epoch before the record begins (the app's src/services/tokens-past.js).
+const TOKENS_BEFORE = {"from":253,"unit":10000000,"v":[19,100,116,86,22,35,133,84,222,392,324,229,219,11,499,31,67,266,66,14,199,25,110,2,510,62,145,85,253,110,215,238,252,183,277,125,191,208,382,128,101,132,190,240,329,219,305,258,224,251,264,292,448,392,332,172,207,146,191,392,579,535,516,449,465,889,257,552,803,801,800,859,895,1502,719,784,393,1010,1420,1230,871,896,1212,1347,911,758,639,630,616,880,747,717,874,889,902,826,851,685,956,1021,907,965,1075,848,639,833,821,1050,1731,1680,1795,2030,1556,1750,2165,2472,2758,1555,1752,1710,1927,2027,2126,1498,1988,2151,865,1793,2190,1982,1714,1654,1843,1436,1681,1032,1380,2189,2026,2310,2017,2953,2289,2362,2385,5510,7251,6522,3570,4380,6864,5535,5251,4075,6248,4447,3740,6247,5000,5953,9568,9990,11726,10179,10340,9232,10944,9571,12355,11484,10916,11277,11237,12927,10063,6633,10038,13078,11231,11471,8733,10038,12162,11359,12092,10919,12523,11357,11944,12592,10482,11263,10408,11366,8341,9110,10242,11465,11620,13427,13185,7778,6939,10206,8361,11714,8318,6017,8460,8326,7461,8732,9388,10115,9620,8914,8455,8761,8551,6568,8450,7043,10348,11558,8975,7819,7790,8597,8598,7125,7850,8556,8371,5951,5774,6660,9240,8532,8128]};
 
 // The GNK price, worked out as the app does.
 const gnkPrice = (() => {
@@ -47,20 +52,30 @@ const gnkPrice = (() => {
   return async function gnkPrice() {
   const tryOne = async (name, fn) => {
     try {
-      const usd = await fn();
-      return usd > 0 && isFinite(usd) ? { name, usd } : null;
+      const got = await fn();
+      const usd = Number(got && typeof got === "object" ? got.usd : got);
+      return usd > 0 && isFinite(usd) ? { name, usd, at: (got && got.at) || 0 } : null;
     } catch (_) { return null; }
   };
-  const sources = (await Promise.all([
-    tryOne("CoinGecko", async () =>
-      Number((await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd")).gonka.usd)),
-    tryOne("CoinPaprika", async () =>
-      Number((await getJson("https://api.coinpaprika.com/v1/tickers/gnk-gonka")).quotes.USD.price))
+  const read = (await Promise.all([
+    tryOne("SafeTrade", async () => {
+      // its own last trade, in USDT; shown as dollars (the two differ by about a tenth of a percent)
+      const ask = typeof appFetch === "function" ? appFetch : fetch;
+      const res = await ask("https://safe.trade/api/v2/trade/public/tickers/gnkusdt", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) throw new Error("SafeTrade -> " + res.status);
+      return Number((await res.json()).last);
+    }),
+    tryOne("CoinGecko", async () => {
+      const g = (await getJson("https://api.coingecko.com/api/v3/simple/price?ids=gonka&vs_currencies=usd&include_last_updated_at=true")).gonka;
+      return { usd: Number(g.usd), at: Number(g.last_updated_at) * 1000 || 0 };
+    })
     // Not here on purpose: crypto.com and Bitget publish a GNK price page but
-    // have no GNK market to quote, and SafeTrade — the one order book that does
-    // list it — answers 403 to anything that is not a browser. Its price reaches
-    // us through CoinGecko, which tracks that listing.
+    // have no GNK market to quote.
   ])).filter(Boolean);
+  const live = read.some((s) => s.name === "SafeTrade");
+  const sources = read
+    .filter((s) => !(live && s.name === "CoinGecko" && s.at && Date.now() - s.at > 60 * 60 * 1000))
+    .map((s) => ({ name: s.name, usd: s.usd }));
 
   if (!sources.length) return { usd: null, sources: [] };
   const sorted = sources.map((s) => s.usd).sort((a, b) => a - b);
@@ -74,7 +89,7 @@ const gnkPrice = (() => {
 const Monitor = (() => {
   const module = { exports: {} };
   // The app keeps followed nodes in a file; the website does not use that part.
-  const require = (name) => (name === "../knowledge" ? { get: () => KNOWLEDGE } : {});
+  const require = (name) => (name === "../knowledge" ? { get: () => KNOWLEDGE } : name === "./tokens-past" ? TOKENS_BEFORE : {});
 /**
  * monitor.js — what the network says about a node somebody already runs.
  *
@@ -97,6 +112,7 @@ const path = require("path");
 const K = require("../knowledge");
 const Checkup = require("./checkup");
 const Others = require("./others");
+const TOKENS_PAST = require("./tokens-past");
 
 const INF = "/chain-api/productscience/inference";
 
@@ -932,7 +948,7 @@ async function overview(seeds, address, { epochs = 30, start = null, own = false
   // Its weight in H100s, and whether it reports far fewer GPUs than that weight
   // takes (scripts/network-snapshot.js): hosts report their own hardware.
   const g = file && file.hosts && file.hosts[address];
-  view.hardware.h100 = g && g.h100 != null ? g.h100 : null;
+  view.hardware.h100 = view.standing.weight > 0 ? view.standing.weight / K.get().h100Weight : null;
   view.hardware.underReported = !!(g && g.underReported);
   if (!view.own) {                                    // somebody else's node: no Checkup & Optimizer, and it is not even read
     view.checkup = null;
@@ -1398,6 +1414,8 @@ async function epochPayout(seeds, e, rows) {
  * paid out, what exists, and how all of it moved over the recent epochs.
  */
 async function networkOverview(seeds, { epochs = 180 } = {}) {
+  // An H100 equivalent is weight over one fixed yardstick: measured, never from what hosts report.
+  const yardstick = K.get().h100Weight;
   const [now, mem, file, kept, cap, use] = await Promise.all([epochNow(seeds), members(seeds), networkFile(), epochArchive(), capacityFile(), usageFile()]);
   const byEpoch = kept || {};
   const totalWeight = mem.hosts.reduce((a, h) => a + h.weight, 0);
@@ -1435,7 +1453,7 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
       kinds: g ? g.kinds : null,
       // It reports far fewer GPUs than its weight takes, and its weight in H100s (scripts/network-snapshot.js).
       underReported: !!(g && g.underReported),
-      h100: g && g.h100 != null ? g.h100 : null,
+      h100: h.weight > 0 ? h.weight / yardstick : null,
       lastReward: last ? last.rewarded : null,
       missedShare: last && lastRecorded ? missedShare(last) : null,
       invalidShare: last && last.validated + last.invalidated > 0 ? invalidShare(last) : null
@@ -1471,6 +1489,8 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     hosts: hosts.map((h) => ({ ...h, excluded: out.has(h.address) })),
     excluded: mem.excluded,
     totalWeight,
+    // The network's compute, said in H100 GPUs: all the weight over the yardstick.
+    h100: totalWeight > 0 ? { weight: totalWeight, per: yardstick, equivalent: Math.round(totalWeight / yardstick) } : null,
     // The GPUs hosts report — not checked by the network — and what is real: the
     // network's weight in H100s, and the hosts whose weight their GPUs cannot make.
     gpus: took ? { total: took.gpus, epoch: took.epoch, kinds: took.kinds, measured: took.measured,
@@ -1487,8 +1507,35 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     usage: ((use && use.epochs) || []).filter((u) => u.e > now.index - epochs).map((u) => ({
       epoch: u.e, ...epochWhen(u.e, now),
       weight: u.w > 0 ? u.w : null
-    }))
+    })),
+    // Tokens, epoch by epoch, from the first epoch they were counted in (oldest
+    // first; null = an epoch nobody read while the network still kept it).
+    tokens: tokensLine(use, now.index).map((x) => ({ ...x, ...epochWhen(x.epoch, now) }))
   };
+}
+
+/**
+ * The tokens the network processed in each finished epoch. usage.json carries
+ * the whole line once scripts/usage-snapshot.js writes it (`tok`); until then it
+ * is put together here the same way: the past as it was read once
+ * (tokens-past.js), then each epoch's "paid" divided by the price of one token.
+ */
+function tokensLine(use, current) {
+  const { from, unit } = TOKENS_PAST;
+  let v = use && use.tok && Array.isArray(use.tok.v) && use.tok.from === from && use.tok.v.length >= TOKENS_PAST.v.length ? use.tok.v : null;
+  if (!v) {
+    v = TOKENS_PAST.v.slice();
+    const price = K.get().devshardTokenPrice;
+    const paid = {};
+    for (const u of (use && use.epochs) || []) if (u.paid != null) paid[u.e] = u;
+    for (let e = from + v.length; e < current; e++) {
+      const u = paid[e];
+      if (u) v.push(Math.round(u.paid / (u.tp || price) / unit));
+      else if (e < current - 2) v.push(null);      // the network no longer keeps it
+      else break;                                  // not settled yet, or not read yet
+    }
+  }
+  return v.map((x, i) => ({ epoch: from + i, tokens: x == null ? null : x * unit })).filter((x) => x.epoch < current);
 }
 
 /** Who is on the network right now — to pick a node from, and to compare with. */

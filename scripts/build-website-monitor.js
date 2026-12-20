@@ -36,8 +36,12 @@ const k = K.get();
 const knowledge = {
   seedNodes: k.seedNodes,
   api: { latestEpoch: k.api.latestEpoch, epochParticipants: k.api.epochParticipants, inferenceParams: k.api.inferenceParams },
-  epochsUrl: k.epochsUrl, networkUrl: k.networkUrl, capacityUrl: k.capacityUrl, usageUrl: k.usageUrl, governanceUrl: k.governanceUrl
+  epochsUrl: k.epochsUrl, networkUrl: k.networkUrl, capacityUrl: k.capacityUrl, usageUrl: k.usageUrl, governanceUrl: k.governanceUrl,
+  // the yardstick of an H100 equivalent, and the price of one token (for the tokens line)
+  h100Weight: k.h100Weight, devshardTokenPrice: k.devshardTokenPrice
 };
+// The tokens of the epochs before the record begins: the app's own file, carried whole.
+const tokensPast = require("../src/services/tokens-past");
 const monitorSrc = fs.readFileSync(path.join(__dirname, "..", "src", "services", "monitor.js"), "utf8").trim();
 
 const src = `// gnot-monitor — the data behind the website's Monitor/Vote/Optimize pages.
@@ -64,6 +68,9 @@ const src = `// gnot-monitor — the data behind the website's Monitor/Vote/Opti
 // What the app knows about the network: its public nodes and where the data job publishes.
 const KNOWLEDGE = ${JSON.stringify(knowledge, null, 2)};
 
+// The tokens of each epoch before the record begins (the app's src/services/tokens-past.js).
+const TOKENS_BEFORE = ${JSON.stringify(tokensPast)};
+
 // The GNK price, worked out as the app does.
 const gnkPrice = (() => {
   ${E.getJson.toString()}
@@ -74,7 +81,7 @@ const gnkPrice = (() => {
 const Monitor = (() => {
   const module = { exports: {} };
   // The app keeps followed nodes in a file; the website does not use that part.
-  const require = (name) => (name === "../knowledge" ? { get: () => KNOWLEDGE } : {});
+  const require = (name) => (name === "../knowledge" ? { get: () => KNOWLEDGE } : name === "./tokens-past" ? TOKENS_BEFORE : {});
 ${monitorSrc}
   return module.exports;
 })();

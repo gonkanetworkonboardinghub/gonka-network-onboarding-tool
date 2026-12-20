@@ -780,8 +780,8 @@ function monNetworkTop(o) {
   const tiles = `
     <div class="mon-tiles mon-tiles-net">
       <div class="mon-tile"><div class="mon-tile-label">${esc(t("GNK price"))}</div>
-        <div class="mon-tile-num">${MON.price ? esc("$" + MON.price.toLocaleString(monLang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : "—"}</div>
-        <div class="mon-tile-rest"><div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
+        <div class="mon-tile-num">${MON.price ? esc(fmtPrice(MON.price)) : "—"}</div>
+        <div class="mon-tile-rest"><div class="mon-tile-sub">${MON.priceSources && MON.priceSources.length > 1 ? esc(t("the middle of {n} markets", { n: MON.priceSources.length })) : "&nbsp;"}</div>
         ${monPriceSources()}</div></div>
       ${monTile(t("Hosts"), monNum(o.hosts.length), t("in epoch {n}", { n: o.epoch.index }), TIPS.hosts)}
       <div class="mon-tile mon-tile-wide"><div class="mon-tile-label">${esc(t("The network's compute, epoch {n}", { n: o.epoch.index }))}${o.h100 ? tip(TIPS.h100Equivalent, { n: monNum(o.h100.per) }) : ""}</div>
