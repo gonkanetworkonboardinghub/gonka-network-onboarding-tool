@@ -56,7 +56,7 @@
   const FILE_KEEP = 200000; // a made file's text is kept with its chat up to this length (src/services/use.js)
 
   const U = {
-    info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, pick: null, folders: [], chats: [], trouble: "",
+    info: null, me: null, hasCode: false, codeSaved: false, chatsMode: "code", syncTrouble: "", model: null, pick: null, ask: "first", folders: [], chats: [], trouble: "",
     cur: null, draft: null, msgs: [], pane: null, edit: null, sheet: null, n: 0, timer: 0, syncTimer: 0, factsAt: 0
   };
   const useOn = () => !!(typeof S !== "undefined" && S.K && S.K.useGonka && S.K.useGonka.base);
@@ -203,7 +203,7 @@
     showHome();
   }
 
-  const applyStatus = (st) => { U.hasCode = !!st.hasCode; U.codeSaved = !!st.codeSaved; U.chatsMode = st.chatsMode === "device" ? "device" : "code"; U.syncTrouble = st.syncTrouble || ""; U.folders = st.folders || U.folders; };
+  const applyStatus = (st) => { U.hasCode = !!st.hasCode; U.codeSaved = !!st.codeSaved; U.chatsMode = st.chatsMode === "device" ? "device" : "code"; U.syncTrouble = st.syncTrouble || ""; U.folders = st.folders || U.folders; U.ask = st.ask === "auto" ? "auto" : "first"; };
   async function load() {
     try {
       const st = await api("useStatus");
@@ -307,6 +307,7 @@
           <textarea id="a-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
           <div class="a-box-row">
             <button class="a-pill" id="a-pill"></button>
+            <button class="a-pill" id="a-ask"></button>
             <button class="a-pill" id="a-model"></button>
             <span class="a-box-hint"></span>
             <button class="a-send" id="a-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
@@ -320,6 +321,7 @@
     input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
     send.onclick = () => (curBusy() ? halt() : submit());
     $("#a-pill").onclick = (e) => pickFolder(e.currentTarget, true);
+    $("#a-ask").onclick = (e) => pickAsk(e.currentTarget);
     $("#a-model").onclick = (e) => {
       const models = (U.info && U.info.models) || [];
       if (!models.length) return;
@@ -336,6 +338,24 @@
     const c = U.cur;
     if (c && c.model !== id) { c.model = id; api("useChatChange", { id: c.id, change: { model: id } }).then((r) => { if (r && r.updated) c.updated = r.updated; }).catch(() => { /* it is saved with the chat's next answer */ }); }
     renderBalance();
+  }
+  /* Files in the folder: asked for one by one, or made and changed without asking. One choice for every chat, kept by the engine. */
+  const askWords = () => ({ first: t("Ask me first"), auto: t("Don't ask, just do it") });
+  function setAsk(mode) {
+    U.ask = mode === "auto" ? "auto" : "first";
+    api("useSetAsk", { mode: U.ask }).catch(() => {});
+    renderBalance();
+    // a file that waits only because every file was asked for goes on now; one that is asked for either way stays
+    if (U.ask === "auto") RUNS.forEach((R) => { const p = R.gate && (R.m.parts || []).find((x) => x && x.type === "file" && x.stage === "ask"); if (p && !p.must) R.gate.resolve("allow"); });
+  }
+  function pickAsk(anchor) {
+    const w = askWords();
+    openMenu(anchor, [
+      { head: t("When Gonka makes or changes a file in your folder:") },
+      { text: w.first, on: U.ask === "first", onPick: () => setAsk("first") },
+      { text: w.auto, on: U.ask === "auto", onPick: () => setAsk("auto") },
+      { head: t("Either way, it asks which folder it may use, and before it first changes a file that this chat did not make.") }
+    ], true);
   }
   const submit = () => { const input = $("#a-input"); const q = input.value.trim(); if (!q || curBusy()) return; input.value = ""; input.style.height = "54px"; ask(q); };
   function paintSend() {
@@ -386,7 +406,8 @@
   function openChat(id) { if (U.cur && id === U.cur.id) return; show(id); }
 
   /* ----- the list at the left: folders, chats ----- */
-  // A folder here is a real folder on this computer: its chats may create and change files in it, after asking.
+  // A folder here is a real folder on this computer: its chats may create and change files in it, after asking,
+  // or without asking when the person chose that (never the folder itself, never a file the chat did not make).
   async function addFolder() {
     let id = null;
     try { id = await api("useFolderPick"); } catch (e) { toast(t(e.message)); }
@@ -515,6 +536,8 @@
   function renderBalance() {
     const m = $("#a-model");
     if (m) m.innerHTML = `<span>${esc(U.model ? modelName(U.model) : t("Model"))}</span><span class="a-pill-chev">${ICON.chev}</span>`;
+    const how = $("#a-ask");
+    if (how) how.innerHTML = `<span>${esc(askWords()[U.ask])}</span><span class="a-pill-chev">${ICON.chev}</span>`;
     const sec = $("#a-bal-sec"); if (!sec) return;
     const u = U.me, taken = t("Today's starting amounts are all taken. Add GNK to start, or come back tomorrow.");
     const due = U.hasCode && !U.codeSaved;                       // the code is made and not yet written down
@@ -878,6 +901,11 @@ Only use write_file when the person asks for something to keep: a page, a progra
     return kept2;
   }
   /** A file waits here until the person answers: "allow", "deny", { folder } or, when the answer is stopped, "stop". */
+  // The same file, however its name was written.
+  const sameFile = (a, b) => { const n = (s) => String(s || "").trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase(); return !!n(a) && n(a) === n(b); };
+  // A file of this chat's own: one it saved into this folder before, in this answer or an earlier one. A file that was
+  // in the folder before the chat touched it is not, until the person has allowed a change to it once.
+  const savedHere = (R, name) => R.msgs.some((x) => (x.parts || []).some((q) => q && q.type === "file" && q.folderId === R.chat.folderId && sameFile(q.name, name) && (q.stage === "done" || q.stage === "part" || !!q.first)));
   const gate = (R, tot) => new Promise((resolve) => { const since = Date.now(); R.gate = { resolve: (v) => { R.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
   // A model that only thinks and writes nothing is stopped after this long, or after this much thinking, and told to
   // act on its notes. Thinking counts toward the length of a reply, and a reply that takes too long breaks off on
@@ -1185,8 +1213,12 @@ Only use write_file when the person asks for something to keep: a page, a progra
     catch (e) { return fail(t(e.message), e.message); }
     // p.next is what the file will be if this is allowed; p.whole stays what is saved
     p.verb = about.replaces ? "change" : about.appends ? "add" : "create"; p.next = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
-    p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
-    const a = await gate(R, tot);
+    // Asked for, unless the person chose not to be asked. A file that was in the folder before this chat touched it
+    // is asked for either way, the first time.
+    p.must = p.verb !== "create" && !savedHere(R, name);
+    const asking = U.ask !== "auto" || p.must;
+    if (asking) { p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true); }
+    const a = asking ? await gate(R, tot) : "allow";
     if (a !== "allow") {
       off();
       if (U.pane && U.pane.part === p) { U.pane = null; renderPane(); }
@@ -1227,8 +1259,10 @@ Only use write_file when the person asks for something to keep: a page, a progra
     const p = cardFor(R, fresh, name), unfinished = p !== fresh && p.stage === "writing";
     delete p.tail; delete p.error;
     p.content = about.whole; p.lines = lineCount(about.whole); p.repaired = tc.how === "repaired";
+    p.must = !savedHere(R, name);
+    const asking = U.ask !== "auto" || p.must;
     p.verb = "change"; p.next = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
-    p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
+    if (asking) { p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true); }
     // the file itself stays as it was when the change is not made: saved earlier in this answer, its card says so again
     const asItWas = (shown) => {
       delete p.next;
@@ -1237,7 +1271,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
       if (U.pane && U.pane.part === p && !U.pane.saved) { U.pane = null; renderPane(); }
       redraw(m);
     };
-    const a = await gate(R, tot);
+    const a = asking ? await gate(R, tot) : "allow";
     if (a !== "allow") { asItWas(""); return { refused: true, reason: "The person did not allow this change. The file is as it was." }; }
     try {
       await api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } });

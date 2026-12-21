@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld("gonka", {
   useFileSave: call("use:fileSave"),
   useFileOpen: call("use:fileOpen"),
   useSetModel: call("use:setModel"),
+  useSetAsk: call("use:setAsk"),
   useTurn: call("use:turn"),
   useStop: call("use:stop"),
   useNoteAnswer: call("use:noteAnswer"),

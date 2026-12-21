@@ -769,6 +769,7 @@ ipcMain.handle("use:fileOpen", useWrap(async ({ again, code } = {}) => {
   catch (e) { if (e.needsCode) return { needsCode: true }; useFilePicked = ""; throw e; }
 }));
 ipcMain.handle("use:setModel", useWrap(async ({ id }) => useGonka.setModel(id)));
+ipcMain.handle("use:setAsk", useWrap(async ({ mode }) => useGonka.setAsk(mode)));
 ipcMain.handle("use:turn", useWrap(async ({ id, model, messages, folderId, round }) =>
   useGonka.turn({ id: String(id || ""), model, messages, tools: useGonka.toolsFor(folderId || null), round: Number(round) || 0 }, useEvent(String(id || "")))));
 ipcMain.handle("use:stop", useWrap(async ({ id, here }) => useGonka.stop(String(id || ""), { here: here === true })));

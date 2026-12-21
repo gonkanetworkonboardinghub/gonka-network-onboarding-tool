@@ -173,6 +173,8 @@ const server = http.createServer((req, res) => {
   check("no model chosen: says so", (await throwsWith(() => U.turn({ id: "x", messages: [] }), /No model chosen/)) === true);
   U.setModel("deepseek-v4-flash");
   check("the chosen model is remembered", U.status().model === "deepseek-v4-flash");
+  // files in the folder are asked for one by one until the person says otherwise, and only "auto" means otherwise
+  check("files are asked for until the person chooses not to be asked, and the choice is remembered", U.status().ask === "first" && U.setAsk("auto") === "auto" && U.status().ask === "auto" && U.setAsk("anything else") === "first" && U.status().ask === "first");
   const lastAsk = () => seen.filter((r) => r.url === "/v1/chat/completions").pop().body;
 
   /* ---- an answer that streams ---- */
@@ -448,6 +450,27 @@ const server = http.createServer((req, res) => {
     const describes = body.indexOf('api("useWsDescribe", { folderId: chat.folderId, name: "change_file"'), asks = body.indexOf("await gate(R, tot)"), writes = body.indexOf('api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } })');
     check("the window: a change is described, then asked for, then written, in that order, and written as it was shown", describes > 0 && asks > describes && writes > asks, { describes, asks, writes });
     check("the window: a change that is not allowed writes nothing and says the file is as it was", /if \(a !== "allow"\) \{ asItWas\(""\); return \{ refused: true/.test(body) && body.split('api("useWsRun"').length === 2);
+    // "Don't ask, just do it": the folder is asked for either way, and so is the first change to a file the chat did not make
+    {
+      const write = screen.indexOf("// where may it go?") > 0 ? screen.slice(screen.indexOf("// where may it go?"), at) : "";
+      check("the window: which folder Gonka may use is asked whatever was chosen", /p\.stage = "folder"; m\.state = "waiting"; redraw\(m\); toBottom\(true\);\s+const a = await gate\(R, tot\);\s+if \(!a \|\| !a\.folder\)/.test(write));
+      check("the window: a written file is asked for unless the person chose not to be asked, and a file the chat did not make either way", write.includes('p.must = p.verb !== "create" && !savedHere(R, name);') && write.includes('const asking = U.ask !== "auto" || p.must;') && write.includes('const a = asking ? await gate(R, tot) : "allow";'));
+      check("the window: a changed piece follows the same rule", body.includes("p.must = !savedHere(R, name);") && body.includes('const asking = U.ask !== "auto" || p.must;') && body.includes('const a = asking ? await gate(R, tot) : "allow";'));
+      check("the window: nothing but the person's own choice turns the asking off", (screen.match(/U\.ask = /g) || []).length === 2 && screen.includes('U.ask = st.ask === "auto" ? "auto" : "first";') && screen.includes('U.ask = mode === "auto" ? "auto" : "first";') && (screen.match(/setAsk\("auto"\)/g) || []).length === 1);
+      const sAt = screen.indexOf("const sameFile = "), sEnd = screen.indexOf("const gate = (R, tot)", sAt);
+      const own = sAt > 0 && sEnd > sAt ? new Function(screen.slice(sAt, sEnd).replace(/^\s*\/\/.*$/gm, "") + "; return { sameFile, savedHere };")() : null;
+      const R = (parts) => ({ chat: { folderId: "f1" }, msgs: [{ who: "you", text: "hi" }, { who: "gonka", parts }] });
+      check("the window: a file counts as the chat's own only when this chat saved it into this folder",
+        !!own && own.savedHere(R([{ type: "file", name: "index.html", folderId: "f1", stage: "done" }]), "./Index.html") === true
+        && own.savedHere(R([{ type: "file", name: "js\\game.js", folderId: "f1", stage: "part" }]), "js/game.js") === true
+        && own.savedHere(R([{ type: "file", name: "index.html", folderId: "f1", stage: "writing", first: "create" }]), "index.html") === true
+        && own.savedHere(R([{ type: "file", name: "index.html", folderId: "f2", stage: "done" }]), "index.html") === false
+        && own.savedHere(R([{ type: "file", name: "index.html", folderId: "f1", stage: "denied" }]), "index.html") === false
+        && own.savedHere(R([{ type: "file", name: "index.html", folderId: "f1", stage: "ask" }]), "index.html") === false
+        && own.savedHere(R([{ type: "text", text: "index.html" }]), "index.html") === false
+        && own.savedHere(R([{ type: "file", name: "notes.md", folderId: "f1", stage: "done" }]), "index.html") === false
+        && own.sameFile("", "") === false);
+    }
     check("the window: a change goes its own way, and the model is told to mend a piece rather than write the file again", screen.includes('if (tc.name === "change_file") return doChange(R, tc, tot);') && screen.includes("Never write a whole file again to mend a mistake or to change a part of it"));
   }
   // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.

@@ -182,7 +182,7 @@ function make(dir, deps = {}) {
     const s = state();
     let on = true;
     try { base(); } catch (_) { on = false; }
-    return { on, hasCode: !!codeOf(s), codeUnreadable: !!s.code && !codeOf(s), codeSaved: !!s.codeSaved, model: s.model || null, folders: folders(), chatsMode: syncState().mode, syncTrouble };
+    return { on, hasCode: !!codeOf(s), codeUnreadable: !!s.code && !codeOf(s), codeSaved: !!s.codeSaved, model: s.model || null, ask: s.ask === "auto" ? "auto" : "first", folders: folders(), chatsMode: syncState().mode, syncTrouble };
   }
 
   /** A code for this computer, the first time something is asked. It is made here; nothing is asked of the person. */
@@ -244,6 +244,8 @@ function make(dir, deps = {}) {
   }
   const models = async () => (await info()).models;
   function setModel(id) { const s = state(); s.model = String(id || "") || null; write(stateFile(), s); return s.model; }
+  /** Files in the folder: asked for one by one ("first", the start), or made and changed without asking ("auto"). */
+  function setAsk(mode) { const s = state(); s.ask = mode === "auto" ? "auto" : "first"; write(stateFile(), s); return s.ask; }
   /** The person said they wrote their code down (or took that back). */
   function setCodeSaved(yes) { const s = state(); s.codeSaved = yes !== false; write(stateFile(), s); return s.codeSaved; }
 
@@ -679,7 +681,7 @@ function make(dir, deps = {}) {
   const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).read(file);
 
   return {
-    status, start, setCode, me, info, models, setModel, setCodeSaved, turn, peek, stop, noteAnswer, answers,
+    status, start, setCode, me, info, models, setModel, setAsk, setCodeSaved, turn, peek, stop, noteAnswer, answers,
     listChats, loadChat, saveChat, changeChat, deleteChat,
     sync, flush, setChatsMode, exportFile, importFile,
     // is anything still waiting to be saved with the code, or to be deleted there?
