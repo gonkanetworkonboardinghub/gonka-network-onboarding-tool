@@ -737,7 +737,7 @@ function monNetworkHtml() {
       ${rows.length ? monHostRows(rows) : `<p class="small">${esc(t("No host matches."))}</p>`}
     </div>`;
   // The Checkup sits under the figures, closed until it is asked for: one bar, easy to find, that does not bury the page.
-  return head + tiles + chkNetworkHtml(MON.checkupNet) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + monTokensCard(o) + charts + runs + hosts;
+  return head + tiles + chkNetworkHtml(MON.checkupNet) + `<div class="mon-two mon-two-top">${paid}${supply}</div>` + monTokensCard(o) + monWeightCard(o) + charts + runs + hosts;
 }
 
 /**
@@ -765,11 +765,31 @@ function monTokensCard(o) {
     <div class="card mon-tokens">
       <div class="mon-card-head"><h3>${esc(t("How much Gonka is used"))}</h3><span class="small">${esc(t("Tokens: the questions the network read and the answers it wrote, added up."))}</span></div>
       <div class="mon-tok-figs">
-        ${fig(t("Epoch {n}, the last finished one", { n: last.epoch }), monTokens(last.tokens), t("tokens"))}
+        ${fig(last.epoch === o.epoch.index - 1 ? t("Epoch {n}, the last finished one", { n: last.epoch }) : t("Epoch {n}", { n: last.epoch }), monTokens(last.tokens), t("tokens"))}
         ${fig(t("Last 30 epochs"), monTokens(sum(done.slice(-30))), t("tokens, about a month"))}
       </div>
       ${monPlot("tokens", { label: t("Tokens, epoch by epoch"), kind: "bars", height: 210, fmt: (v) => monShortNum(v), points })}
-      <p class="small">${esc(t("Epoch {n} is running: it is counted when it is finished.", { n: o.epoch.index }))}</p>
+      <p class="small">${esc(o.tokensCounting ? t("Epoch {n} has just ended: its tokens are still being counted.", { n: o.tokensCounting }) : t("Epoch {n} is running: it is counted when it is finished.", { n: o.epoch.index }))}</p>
+    </div>`;
+}
+
+/**
+ * The network's weight, epoch by epoch: under the tokens, above the hosts and the H100 equivalents (the user,
+ * 2026-12-20: "where did the weight chart go? ... it's a pretty important thing"). The same measured weight the
+ * H100 equivalents are worked out from, shown as it is.
+ */
+function monWeightCard(o) {
+  const weight = (o.usage || []).filter((u) => u.weight > 0);
+  if (!weight.length) return "";
+  const last = weight[weight.length - 1];
+  return `
+    <div class="card mon-weight">
+      <h3>${esc(t("Total weight, epoch by epoch"))}</h3>
+      ${monNowLine(t("Total weight {n}", { n: monNum(last.weight) }), last.epoch, o.epoch.index)}
+      <p class="small mon-unit">${esc(t("What the network's machines proved they can compute in each epoch's Proof of Compute, added up. Rewards are shared out by it."))}</p>
+      ${monPlot("netweight", { label: t("Total weight, epoch by epoch"), kind: "line", height: 210, fmt: (v) => monShortNum(v),
+        points: weight.map((u) => ({ y: u.weight, x: monDay(u.at) || String(u.epoch), tip: [t("Total weight {n}", { n: monNum(u.weight) }), monEpochWhen(u)] })) })}
+      <p class="small">${esc(t("{a} then, {b} in epoch {n}.", { a: monNum(weight[0].weight), b: monNum(last.weight), n: last.epoch }))}</p>
     </div>`;
 }
 

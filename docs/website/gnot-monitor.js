@@ -1479,6 +1479,8 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
   // passed off as this one's. Every GPU a host lists, on machines working or
   // not, stays with that host (hosts[].gpus) and is not added up anywhere.
   const took = capacity.length ? capacity[capacity.length - 1] : null;
+  // The last epoch ended when this one began.
+  const tokens = tokensLine(use, now.index, Date.parse(epochWhen(now.index, now).at || "") || 0);
   return {
     epoch: {
       index: now.index, phase: now.phase,
@@ -1510,32 +1512,61 @@ async function networkOverview(seeds, { epochs = 180 } = {}) {
     })),
     // Tokens, epoch by epoch, from the first epoch they were counted in (oldest
     // first; null = an epoch nobody read while the network still kept it).
-    tokens: tokensLine(use, now.index).map((x) => ({ ...x, ...epochWhen(x.epoch, now) }))
+    tokens: tokens.line.map((x) => ({ ...x, ...epochWhen(x.epoch, now) })),
+    // The epoch that has ended and whose tokens are not in the line yet (null = none is waiting).
+    tokensCounting: tokens.counting
   };
 }
 
 /**
- * The tokens the network processed in each finished epoch. usage.json carries
- * the whole line once scripts/usage-snapshot.js writes it (`tok`); until then it
- * is put together here the same way: the past as it was read once
- * (tokens-past.js), then each epoch's "paid" divided by the price of one token.
+ * The tokens the network processed in each finished epoch: the past as it was
+ * read once (tokens-past.js), then GNOT's own record, each epoch's "paid"
+ * divided by the price of one token. usage.json carries the line (`tok`).
+ *
+ * An epoch's results are not all there when it ends: the chain books them over
+ * the hours after (epoch 493 read a quarter of its tokens minutes after its end
+ * and all of them five hours later). The record's `paid` is read again on
+ * every run, and `tok` once kept a first reading for good: epoch 494 stood at
+ * 12.6 billion for a day when it was 93.2 billion (2026-12-20). So:
+ *  - the epochs of GNOT's own record follow `paid` wherever the record has it;
+ *  - the last epoch is left out until its figure is the epoch's own: once it
+ *    has stood for an hour where the record says since when (`paidAt`), else
+ *    once the record was read six hours after the epoch ended (`endedAt`, ms).
+ * Returns { line, counting }: counting is the ended epoch still left out, or null.
  */
-function tokensLine(use, current) {
+const TOKENS_STOOD_MS = 60 * 60 * 1000, TOKENS_LATE_MS = 6 * 60 * 60 * 1000;
+function tokensLine(use, current, endedAt) {
   const { from, unit } = TOKENS_PAST;
-  let v = use && use.tok && Array.isArray(use.tok.v) && use.tok.from === from && use.tok.v.length >= TOKENS_PAST.v.length ? use.tok.v : null;
-  if (!v) {
-    v = TOKENS_PAST.v.slice();
-    const price = K.get().devshardTokenPrice;
-    const paid = {};
-    for (const u of (use && use.epochs) || []) if (u.paid != null) paid[u.e] = u;
-    for (let e = from + v.length; e < current; e++) {
-      const u = paid[e];
-      if (u) v.push(Math.round(u.paid / (u.tp || price) / unit));
-      else if (e < current - 2) v.push(null);      // the network no longer keeps it
-      else break;                                  // not settled yet, or not read yet
-    }
+  const own = from + TOKENS_PAST.v.length;
+  const kept = use && use.tok && Array.isArray(use.tok.v) && use.tok.from === from && use.tok.v.length >= TOKENS_PAST.v.length ? use.tok.v : TOKENS_PAST.v;
+  const v = kept.slice();
+  const price = K.get().devshardTokenPrice;
+  const row = {};
+  for (const u of (use && use.epochs) || []) row[u.e] = u;
+  const tokOf = (e) => {
+    const u = row[e];
+    const tp = (u && u.tp) || (row[e + 1] || {}).tp || (row[current] || {}).tp || price;
+    return u && u.paid != null && tp > 0 ? Math.round(u.paid / tp / unit) : undefined;
+  };
+  for (let e = own; e < from + v.length; e++) { const x = tokOf(e); if (x !== undefined) v[e - from] = x; }
+  for (let e = from + v.length; e < current; e++) {
+    const x = tokOf(e);
+    if (x !== undefined) v.push(x);
+    else if (e < current - 2) v.push(null);        // the network no longer keeps it
+    else break;                                    // not read yet
   }
-  return v.map((x, i) => ({ epoch: from + i, tokens: x == null ? null : x * unit })).filter((x) => x.epoch < current);
+  // The last epoch, while its figure may still be growing.
+  const last = current - 1;
+  let counting = null;
+  if (last >= own) {
+    const asOf = Date.parse((use && use.asOf) || "") || 0;
+    const u = row[last];
+    const settled = u && u.paidAt ? asOf - Date.parse(u.paidAt) >= TOKENS_STOOD_MS : endedAt > 0 && asOf - endedAt >= TOKENS_LATE_MS;
+    if (!settled) counting = last;
+    if (!settled && from + v.length - 1 === last) v.pop();
+    else if (from + v.length - 1 < last) counting = last;
+  }
+  return { line: v.map((x, i) => ({ epoch: from + i, tokens: x == null ? null : x * unit })).filter((x) => x.epoch < current), counting };
 }
 
 /** Who is on the network right now — to pick a node from, and to compare with. */
