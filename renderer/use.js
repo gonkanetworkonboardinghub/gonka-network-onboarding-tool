@@ -841,7 +841,7 @@
 About where you are, for when the person asks. Gonka is a decentralized AI network: people called hosts run AI models on GPUs they own, or on GPU servers they rent, and are paid for the work in GNK, the network's coin. No single company holds the switch; the rules are voted on by the hosts. GNOT (The Gonka Network Onboarding Tool) is an independent app and website for Gonka: with it people use Gonka, become hosts and follow the network. GNOT is not a coin, not a token and not a network, and there is no GNOT token. Use Gonka is the part of GNOT you are answering in; answers here are paid for in GNK. Say nothing about Gonka, GNK or GNOT beyond this that you are not sure of: say you do not know, and point to the FAQ at gonkanetworkonboardingtool.com/faq.`;
   const FILE_RULES = `Write real, complete files, never a sketch or a placeholder. The person is shown each file and asked before it is saved, so do not ask for permission in words: call write_file.
 Think briefly before you act. There is a limit on how long a single reply can be, and your thinking counts toward it: a long plan leaves no room for the file. For a large file, plan in a few lines, then start writing.
-Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not.
+Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A part that is not the last one stops in the middle and closes nothing: no closing tags and no end of the script until the last part. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not. Once you have started a file, finish it: do not start it again from the top to improve an earlier part. If something in it should be better, finish it first and say so in a sentence; the person can then ask for the change.
 To change a file, write the whole file again with append false.
 The file's text travels inside a JSON string, so every line break in it is written as \\n and every quote is escaped, once and never twice.
 A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet. The person sees it at once in a preview that runs it in a closed box: no internet, no pop-up windows (alert, confirm, prompt) and nothing stored between visits. So show every message on the page itself, and let a game start and start again with a button on the page.
@@ -867,8 +867,20 @@ Only use write_file when the person asks for something to keep: a page, a progra
   }
   /** A file waits here until the person answers: "allow", "deny", { folder } or, when the answer is stopped, "stop". */
   const gate = (R, tot) => new Promise((resolve) => { const since = Date.now(); R.gate = { resolve: (v) => { R.gate = null; tot.waited += Date.now() - since; resolve(v); } }; });
-  // said to the model once, when all the room of its reply went into thinking and nothing reached the person
-  const NUDGE = "Your last reply ran out of room while you were still thinking, so nothing reached the person. Do not think it all through again. Answer now, briefly. If a file is wanted, start writing it at once with write_file: the first part now (append false), the rest in further parts (append true).";
+  // A model that only thinks and writes nothing is stopped after this long, or after this much thinking, and told to
+  // act on its notes. Thinking counts toward the length of a reply, and a reply that takes too long breaks off on
+  // the way: left alone, such a model thinks until nothing can be written any more.
+  const THINK_MAX_MS = 2 * 60 * 1000, THINK_MAX_CHARS = 40000;
+  const NOTES_CHARS = 16000;   // how much of its thinking is given back to it as its notes
+  const MAX_PUSHES = 2;        // how many times in a row it is told to act, before the person is told
+  const QUIET_MAX_MS = 3 * 60 * 1000;   // nothing at all arrives for this long in the middle of a reply: it is taken as broken off
+  // said to the model when its whole reply was thinking and nothing reached the person
+  const NUDGE = "Your last reply was stopped while you were still thinking, so nothing reached the person. Your notes so far are above. Do not think it all through again: act on them now. If a file is wanted, start writing it at once with write_file: the first part now (append false, about 150 lines, closing nothing at its end), the rest in further parts (append true). Otherwise answer now, briefly.";
+  // said the second time in a row
+  const NUDGE_AGAIN = "You were stopped again while you were still thinking, and still nothing has reached the person. No more planning: your notes above are enough. If a file is wanted, your very next output must be the write_file call with the first part of the file (about 150 lines, append false, closing nothing at its end); the rest follows in further parts. If no file is wanted, answer in a few sentences now.";
+  // what the model is given back of its own thinking: the end of it, from the start of a line
+  const notesOf = (thinking) => { const s = String(thinking || "").trim(); if (s.length <= NOTES_CHARS) return s; const cut = s.slice(-NOTES_CHARS); const nl = cut.indexOf("\n"); return (nl >= 0 && nl < 400 ? cut.slice(nl + 1) : cut).trim(); };
+  const STOPPED_THINKING = (thinking) => "(I was still thinking when my reply was stopped. Nothing reached the person. My notes so far:)\n\n" + notesOf(thinking);
   /**
    * A file has one card in an answer, however many times it is written (a long file comes in parts): written again,
    * it goes on in its card, which moves to the end.
@@ -898,7 +910,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q), folderId: U.draft || null, model: U.model || undefined }; U.draft = null; }
     const chat = U.cur;
     // the answer belongs to this chat from here on, whatever is opened meanwhile
-    const R = { run, chat, msgs, m, live: null, gate: null, stopped: false, over: false, gone: false, model: null, cards: new Map(), nudged: false };
+    const R = { run, chat, msgs, m, live: null, gate: null, stopped: false, over: false, gone: false, model: null, cards: new Map(), pushes: 0 };
     RUNS.set(chat.id, R); BY_RUN.set(run, R); paintSend();
     addMsgEl(you); addMsgEl(m); drawCodeCard(); toBottom(true);
     renderHead();
@@ -969,14 +981,28 @@ Only use write_file when the person asks for something to keep: a page, a progra
       m.state = "finding"; m.now = ""; drawState(m);
       let text = null, raw = "", mind = "", nowAt = 0;
       const files = {};
+      // This one ask can be stopped without stopping the answer: when the model only thinks, on and on, and when
+      // nothing arrives any more. What happens then is decided below, as for any reply that broke off.
+      let wrote = false, thinkSince = 0, mindLen = 0, heardAt = 0, cutSent = false;
+      const watch = () => {
+        if (cutSent || R.stopped) return;
+        const now = Date.now();
+        const onlyThinks = !wrote && !text && thinkSince && (mindLen > THINK_MAX_CHARS || now - thinkSince > THINK_MAX_MS);
+        if (onlyThinks || (heardAt && now - heardAt > QUIET_MAX_MS)) { cutSent = true; api("useStop", { id: run, here: true }).catch(() => {}); }
+      };
+      const watching = setInterval(watch, 1000);
       R.live = {
         // three answers are already being written for this code: this one waits its turn, and starts by itself
         wait: (ev) => { const st = ev.on ? "queued" : "finding"; if (WAITS(m.state) && m.state !== st) { m.state = st; drawState(m); } },
         delta: (ev) => {
+          heardAt = Date.now();
           raw += ev.content || "";
           if (ev.reasoning) { mind += ev.reasoning; m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000); }
           const split = splitThinking(raw), shown = cleanAnswer(split.answer);
           if (!shown) {
+            mindLen = (mind || split.thinking).length;
+            if (mindLen && !thinkSince) thinkSince = Date.now();
+            watch();
             // thinking that came first as words, and then turned out to be thinking, leaves the answer again
             if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; redraw(m); }
             // no words yet: what it is thinking about is shown in one line, so nobody stares at nothing
@@ -993,6 +1019,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
           text.text = shown; queueDraw(m, text);
         },
         tool: (ev) => {
+          heardAt = Date.now(); wrote = true;
           if (ev.name !== "write_file") { if (WAITS(m.state)) { m.state = "answering"; drawState(m); } return; }
           let p = files[ev.index];
           const name = String(ev.file || "").trim();
@@ -1015,7 +1042,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
       let r;
       // round: an answer can take several asks (a file is written, then words follow); only the first counts as an answer
       try { r = await api("useTurn", { id: run, model: R.model, messages: convo, folderId: chat.folderId || null, round }); }
-      finally { R.live = null; }
+      finally { R.live = null; clearInterval(watching); }
       if (text) text.live = false;
       tot.tin += r.usage.tin; tot.tout += r.usage.tout; tot.model = r.model;
       if (r.usage.ngonka == null) tot.priced = false; else tot.ngonka += r.usage.ngonka;
@@ -1027,14 +1054,17 @@ Only use write_file when the person asks for something to keep: a page, a progra
       const thought = [r.reasoning, parts.thinking].map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
       if (thought) m.thinking = thought.slice(0, 6000);
       const hitLimit = r.finish === "length" || !!r.hitLimit;
+      // The reply ended and the model did not end it: the connection to the network broke on the way, or this ask
+      // was stopped here. Every model says how its reply ended when it ends it itself.
+      const brokeOff = !r.finish && !hitLimit;
       if (!r.toolCalls.length) {
-        if (!words && thought && hitLimit) {
-          // All the room of the reply went into thinking, and nothing was said. The thinking is not the answer:
-          // the model is told what happened and asked once more; if it happens again, the person is told.
+        if (!words && thought && (hitLimit || brokeOff)) {
+          // The whole reply was thinking, and nothing was said. The thinking is not the answer: the model is given
+          // its notes back and told to act on them; after the second time in a row, the person is told.
           if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; }
-          if (!R.nudged && round + 1 < MAX_STEPS) {
-            R.nudged = true;
-            convo.push({ role: "assistant", content: "(My reply ran out of room while I was still thinking. Nothing reached the person.)" }, { role: "user", content: NUDGE });
+          if (R.pushes < MAX_PUSHES && round + 1 < MAX_STEPS) {
+            R.pushes++;
+            convo.push({ role: "assistant", content: STOPPED_THINKING(thought) }, { role: "user", content: R.pushes === 1 ? NUDGE : NUDGE_AGAIN });
             redraw(m);
             continue;
           }
@@ -1042,9 +1072,13 @@ Only use write_file when the person asks for something to keep: a page, a progra
           redraw(m);
           return;
         }
-        // Some models put the whole reply inside their thinking, leaving nothing at all to show. Then that IS the answer.
-        if (!words && thought && !m.parts.some((p) => p !== text)) { words = thought; m.thinking = ""; }
+        // Some models put the whole reply inside their thinking, leaving nothing at all to show. Then that IS the
+        // answer. Only when the model ended the reply itself: thinking that broke off is never the answer.
+        if (!words && thought && r.finish === "stop" && !m.parts.some((p) => p !== text)) { words = thought; m.thinking = ""; }
         if (hitLimit) words = closeFence(words) + (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
+        else if (brokeOff && words) words = closeFence(words) + "\n\n" + t("(The answer broke off here. Ask for the rest.)");
+        // nothing came at all, and nothing was shown before: that is said, not left as an empty answer
+        else if (brokeOff && !words && !m.parts.some((p) => p !== text)) { if (text) m.parts.splice(m.parts.indexOf(text), 1); m.error = t("Something went wrong. Ask again in a moment."); redraw(m); return; }
         if (words) { if (!text) { text = { type: "text", text: "" }; m.parts.push(text); } text.text = words; }
         else if (text) m.parts.splice(m.parts.indexOf(text), 1);
         redraw(m);
@@ -1066,6 +1100,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
       // the model's own call goes back whole, then what came of each
       convo.push({ role: "assistant", content: r.content || "", tool_calls: outs.map((o) => ({ id: o.tc.id, type: "function", function: { name: o.tc.name, arguments: sentArgs(o.tc) } })) });
       outs.forEach((o) => convo.push({ role: "tool", tool_call_id: o.tc.id, content: JSON.stringify(o.result).slice(0, 20000) }));
+      R.pushes = 0;          // it got somewhere: should it lose itself in thinking again, it is told anew
       if (stuck) { m.parts.push({ type: "text", text: t("It kept trying the same thing over and over, so it was stopped. Try asking in a different way.") }); redraw(m); return; }
     }
   }

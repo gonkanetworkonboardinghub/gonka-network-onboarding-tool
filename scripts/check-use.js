@@ -187,6 +187,8 @@ const server = http.createServer((req, res) => {
   const stopped = await slow;
   check("stop: what had arrived is the answer", stopped.stopped === true && stopped.content === "Gonka is " && stopped.toolCalls.length === 0, stopped);
   check("stop: nothing left running", U.stop("a2") === false);
+  const here = await U.turn({ id: "a3", messages: [{ role: "user", content: "hello" }] }, (ev) => { if (ev.content) setTimeout(() => U.stop("a3", { here: true }), 50); });
+  check("one ask stopped here (it only thought, or went silent): the reply broke off, and what arrived counts", here.stopped === false && here.cut === true && here.finish === null && here.content === "Gonka is " && here.usage.tin > 0 && here.usage.tout > 0 && here.usage.tokens === here.usage.tin + here.usage.tout && U.stop("a3") === false, here);
   mode = "ok";
 
   /* ---- an answer that asks for a file ---- */
@@ -390,6 +392,9 @@ const server = http.createServer((req, res) => {
   check("every handler is reachable from the window, and no other use: channel is", handlers.every((h) => preloadSrc.includes("\"" + h.name + "\"")) && [...preloadSrc.matchAll(/"(use:[A-Za-z]+)"/g)].every((m) => m[1] === "use:event" || handlers.some((h) => h.name === m[1])));
   const screen = fs.readFileSync(path.join(__dirname, "..", "renderer", "use.js"), "utf8");
   // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.
+  check("thinking that broke off is never shown as the answer: only when the model ended its reply itself", /if \(!words && thought && r\.finish === "stop" && /.test(screen) && !/if \(!words && thought && !m\.parts/.test(screen));
+  check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
+  check("a reply that broke off in its words says so", /else if \(brokeOff && words\) words = closeFence\(words\)/.test(screen) && /const brokeOff = !r\.finish && !hitLimit;/.test(screen));
   check("a built page runs in a closed box: its own scripts and nothing more", /<iframe[^>]*sandbox="allow-scripts"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
     && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-pointer-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));
   const Built = require("../src/services/builtpage");

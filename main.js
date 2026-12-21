@@ -771,7 +771,7 @@ ipcMain.handle("use:fileOpen", useWrap(async ({ again, code } = {}) => {
 ipcMain.handle("use:setModel", useWrap(async ({ id }) => useGonka.setModel(id)));
 ipcMain.handle("use:turn", useWrap(async ({ id, model, messages, folderId, round }) =>
   useGonka.turn({ id: String(id || ""), model, messages, tools: useGonka.toolsFor(folderId || null), round: Number(round) || 0 }, useEvent(String(id || "")))));
-ipcMain.handle("use:stop", useWrap(async ({ id }) => useGonka.stop(String(id || ""))));
+ipcMain.handle("use:stop", useWrap(async ({ id, here }) => useGonka.stop(String(id || ""), { here: here === true })));
 ipcMain.handle("use:noteAnswer", useWrap(async (a) => useGonka.noteAnswer(a)));
 ipcMain.handle("use:chats", useWrap(async () => useGonka.listChats()));
 ipcMain.handle("use:chatLoad", useWrap(async ({ id }) => useGonka.loadChat(id)));
