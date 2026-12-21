@@ -198,7 +198,7 @@ const server = http.createServer((req, res) => {
   check("tools: the call is read once all of it has come", turn.toolCalls.length === 1 && turn.toolCalls[0].id === "c1" && turn.toolCalls[0].name === "write_file" && turn.toolCalls[0].args.file === "index.html" && turn.toolCalls[0].args.content === "<h1>Sunrise</h1>\n" && turn.toolCalls[0].how === "clean" && turn.toolCalls[0].whole && turn.content === "One moment. ", turn);
   const seenTool = watched.filter((e) => e.type === "tool");
   check("tools: the file is seen while it is being written", seenTool.length >= 1 && seenTool[seenTool.length - 1].file === "index.html" && seenTool[seenTool.length - 1].tail.startsWith("<h1>Sunrise</h1>") && seenTool[seenTool.length - 1].name === "write_file", seenTool);
-  check("tools: asked with all three, streaming", lastAsk().stream === true && lastAsk().tools.length === 3 && lastAsk().tool_choice === "auto");
+  check("tools: asked with all four, streaming", lastAsk().stream === true && lastAsk().tools.length === 4 && lastAsk().tools.map((x) => x.function.name).join() === "list_files,read_file,write_file,change_file" && lastAsk().tool_choice === "auto");
   check("without a folder only the offer of a file goes along", U.toolsFor(null).length === 1 && U.toolsFor(null)[0].function.name === "write_file");
   mode = "badly";
   const packed = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
@@ -288,6 +288,48 @@ const server = http.createServer((req, res) => {
   if (linked) {
     check("a link that leads out of the folder is not followed", (await throwsWith(() => U.wsRun({ folderId: fid, name: "read_file", args: { file: "way-out/secret.txt" } }), /outside the folder/)) === true);
     check("nor written through", (await throwsWith(() => U.wsRun({ folderId: fid, name: "write_file", args: { file: "way-out/new.txt", content: "x" } }), /outside the folder/)) === true && !fs.existsSync(path.join(outside, "new.txt")));
+  }
+  // a long file is read in parts of whole lines, and each part says how to read on
+  {
+    const long = Array.from({ length: 2500 }, (_, i) => "line " + (i + 1) + " of a long file, with some words to make it longer").join("\n") + "\n";
+    fs.writeFileSync(path.join(work, "long.txt"), long);
+    const got = []; let from = 1, first = null, last = null, n = 0;
+    for (; n < 20;) { const r = U.wsRun({ folderId: fid, name: "read_file", args: { file: "long.txt", from } }); n++; got.push(r.text); if (!first) first = r; last = r; if (!r.more) break; from = r.to + 1; }
+    check("a long file is read in parts: whole lines, how many there are, and where to read on", first.more === true && first.from === 1 && first.lines === 2501 && /read the rest with read_file and "from": \d+/.test(first.note) && JSON.stringify(first).length < 60000, { from: first.from, to: first.to, note: first.note });
+    check("read in parts to its end, the file is whole", n > 1 && !last.more && got.join("\n") === long && /the end of the file/.test(last.note), { n });
+    const small = U.wsRun({ folderId: fid, name: "read_file", args: { file: "parts.md" } });
+    check("a short file comes whole, with no word about parts", small.more === undefined && small.note === undefined && small.from === undefined && small.lines === 3 && small.text === "one\ntwo\n", small);
+    check("the person's own look at a file is the whole file", U.wsRead({ folderId: fid, file: "long.txt" }).text === long);
+    const rf = U.toolsFor(fid).find((x) => x.function.name === "read_file").function;
+    check("the model is told that a long file comes in parts", /comes in parts/.test(rf.description) && !!rf.parameters.properties.from && JSON.stringify(rf.parameters.required) === '["file"]');
+  }
+  // a piece of a file is changed without writing the file again
+  fs.writeFileSync(path.join(work, "game.js"), "var speed = 0;\nfunction step() {\n  speed += 1;\n  draw();\n}\nfunction draw() {\n  paint(speed);\n}\n");
+  const chg = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "  speed += 1;", replace: "  speed += 2;" } });
+  check("a change tells the model how the lines read now", chg.reads_now && chg.reads_now.from_line === 1 && chg.reads_now.to_line === 5 && chg.reads_now.text === "var speed = 0;\nfunction step() {\n  speed += 2;\n  draw();\n}", chg.reads_now);
+  {
+    const dbl = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "  draw();", replace: "  draw();\n  draw();" } });
+    check("a line doubled by a change shows in what the model is told", (dbl.reads_now.text.match(/draw\(\);/g) || []).length === 2 && dbl.reads_now.from_line === 3 && dbl.reads_now.to_line === 7, dbl.reads_now);
+    const cut = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "  paint(speed);\n", replace: "" } });
+    check("lines taken out: the model sees what stands around the gap", cut.reads_now.text === "}\nfunction draw() {\n}\n" && cut.reads_now.from_line === 5, cut.reads_now);
+  }
+  check("a change to a piece: the file as it would be, the line, and nothing written yet", chg.replaces === true && chg.line === 3 && chg.whole === "var speed = 0;\nfunction step() {\n  speed += 2;\n  draw();\n}\nfunction draw() {\n  paint(speed);\n}\n" && /speed \+= 1;/.test(fs.readFileSync(path.join(work, "game.js"), "utf8")), chg);
+  const loose = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "speed += 1;   \ndraw();", replace: "speed += 3;\ndraw();" } });
+  check("a piece copied without its spaces in front is found, and the new lines are moved in alike", !loose.error && /\n  speed \+= 3;\n  draw\(\);\n/.test(loose.whole), loose);
+  const twice = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "}", replace: "} // end" } });
+  check("a piece that stands twice is refused, and the model is told to give more of it", /stands 2 times in game\.js/.test(twice.error || "") && twice.whole === undefined, twice);
+  const none = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "  speed += 1;\n  paint();", replace: "x" } });
+  check("a piece that is not there is refused, with what the file reads at its first line", /not in game\.js as you wrote it/.test(none.error || "") && /line 3 of the file/.test(none.error) && /draw\(\);/.test(none.error), none);
+  check("a change with nothing to look for is refused", /Nothing to look for/.test(U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: " ", replace: "x" } }).error || ""));
+  check("a change to a file that is not there says so plainly", (await throwsWith(() => U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "nope.js", find: "a", replace: "b" } }), /There is no "nope\.js" in this folder/)) === true);
+  check("a change through .. is refused", (await throwsWith(() => U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "../outside.js", find: "a", replace: "b" } }), /outside the folder/)) === true);
+  check("a change to a picture is refused", (await throwsWith(() => { fs.writeFileSync(path.join(work, "b.png"), "x"); return U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "b.png", find: "x", replace: "y" } }); }, /isn't text/)) === true);
+  check("a change needs the person's yes, like a write", U.needsPermission("change_file") === true && U.needsPermission("write_file") === true && U.needsPermission("read_file") === false);
+  {
+    const toolArgs = require("../src/services/toolargs");
+    const packedChange = toolArgs.read('{"file": "game.js", "find": "say("hi");\nnext();", "replace": "say("ho");\nnext();"}', "change_file");
+    check("a badly packed change is read out all the same", packedChange.how === "repaired" && packedChange.args.file === "game.js" && packedChange.args.find === 'say("hi");\nnext();' && packedChange.args.replace === 'say("ho");\nnext();', packedChange);
+    check("a change cut off in the middle is marked, never whole", toolArgs.read('{"file": "game.js", "find": "say(', "change_file").how === "cut");
   }
   check("a picture is refused by name", (() => { fs.writeFileSync(path.join(work, "a.png"), "x"); try { U.wsRun({ folderId: fid, name: "read_file", args: { file: "a.png" } }); return false; } catch (e) { return /picture/.test(e.message); } })());
   check("a file without a name is refused", (await throwsWith(() => U.wsRun({ folderId: fid, name: "write_file", args: { content: "x" } }), /No file name/)) === true);
@@ -391,6 +433,16 @@ const server = http.createServer((req, res) => {
   const preloadSrc = fs.readFileSync(path.join(__dirname, "..", "preload.js"), "utf8");
   check("every handler is reachable from the window, and no other use: channel is", handlers.every((h) => preloadSrc.includes("\"" + h.name + "\"")) && [...preloadSrc.matchAll(/"(use:[A-Za-z]+)"/g)].every((m) => m[1] === "use:event" || handlers.some((h) => h.name === m[1])));
   const screen = fs.readFileSync(path.join(__dirname, "..", "renderer", "use.js"), "utf8");
+  {
+    check("the window: what a tool said goes back to the model whole, never cut in the middle", screen.includes("content: told(o.result) })") && !/JSON\.stringify\(o\.result\)\.slice\(/.test(screen) && screen.includes("Read a file to its end before you change it"));
+    check("the window: after an allowed change the model is told how the lines read now", screen.includes("changed_at_line: about.line, reads_now: about.reads_now"));
+    // a change to a piece of a file: asked for like any write, and what was shown is what is written
+    const at = screen.indexOf("async function doChange("), end = screen.indexOf("function haltChat(", at), body = at > 0 && end > at ? screen.slice(at, end) : "";
+    const describes = body.indexOf('api("useWsDescribe", { folderId: chat.folderId, name: "change_file"'), asks = body.indexOf("await gate(R, tot)"), writes = body.indexOf('api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } })');
+    check("the window: a change is described, then asked for, then written, in that order, and written as it was shown", describes > 0 && asks > describes && writes > asks, { describes, asks, writes });
+    check("the window: a change that is not allowed writes nothing and says the file is as it was", /if \(a !== "allow"\) \{ asItWas\(""\); return \{ refused: true/.test(body) && body.split('api("useWsRun"').length === 2);
+    check("the window: a change goes its own way, and the model is told to mend a piece rather than write the file again", screen.includes('if (tc.name === "change_file") return doChange(R, tc, tot);') && screen.includes("Never write a whole file again to mend a mistake or to change a part of it"));
+  }
   // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.
   check("thinking that broke off is never shown as the answer: only when the model ended its reply itself", /if \(!words && thought && r\.finish === "stop" && /.test(screen) && !/if \(!words && thought && !m\.parts/.test(screen));
   check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));

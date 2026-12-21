@@ -676,7 +676,7 @@ function make(dir, deps = {}) {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`There is no "${file}" in this folder.`);
     return abs;
   };
-  const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).run("read_file", { file });
+  const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).read(file);
 
   return {
     status, start, setCode, me, info, models, setModel, setCodeSaved, turn, peek, stop, noteAnswer, answers,

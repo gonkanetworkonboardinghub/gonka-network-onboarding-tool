@@ -841,15 +841,15 @@
 About where you are, for when the person asks. Gonka is a decentralized AI network: people called hosts run AI models on GPUs they own, or on GPU servers they rent, and are paid for the work in GNK, the network's coin. No single company holds the switch; the rules are voted on by the hosts. GNOT (The Gonka Network Onboarding Tool) is an independent app and website for Gonka: with it people use Gonka, become hosts and follow the network. GNOT is not a coin, not a token and not a network, and there is no GNOT token. Use Gonka is the part of GNOT you are answering in; answers here are paid for in GNK. Say nothing about Gonka, GNK or GNOT beyond this that you are not sure of: say you do not know, and point to the FAQ at gonkanetworkonboardingtool.com/faq.`;
   const FILE_RULES = `Write real, complete files, never a sketch or a placeholder. The person is shown each file and asked before it is saved, so do not ask for permission in words: call write_file.
 Think briefly before you act. There is a limit on how long a single reply can be, and your thinking counts toward it: a long plan leaves no room for the file. For a large file, plan in a few lines, then start writing.
-Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A part that is not the last one stops in the middle and closes nothing: no closing tags and no end of the script until the last part. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not. Once you have started a file, finish it: do not start it again from the top to improve an earlier part. If something in it should be better, finish it first and say so in a sentence; the person can then ask for the change.
-To change a file, write the whole file again with append false.
+Write one file per turn, and write a long file in parts of about 200 lines: the first part with append false, then each further part with append true, each going on exactly where the last one ended. A part that is not the last one stops in the middle and closes nothing: no closing tags and no end of the script until the last part. A reply that reaches the limit is cut off in the middle of the file. Several small parts always work; one long one may not. Once you have started a file, finish it: do not start it again from the top to improve an earlier part. If something in it should be better, finish it first, then mend that piece with change_file.
+To change a file that is already there, whether you made it in this reply or it was in the folder before, use change_file: give the piece to replace exactly as it stands in the file, a few whole lines, and what goes in its place. Several changes are several calls. Never write a whole file again to mend a mistake or to change a part of it; write it again with write_file only when nearly all of it changes. There is change_file only once there is a folder.
 The file's text travels inside a JSON string, so every line break in it is written as \\n and every quote is escaped, once and never twice.
 A web page must be one self-contained file: its styles and scripts inside it, nothing loaded from the internet. The person sees it at once in a preview that runs it in a closed box: no internet, no pop-up windows (alert, confirm, prompt) and nothing stored between visits. So show every message on the page itself, and let a game start and start again with a button on the page.
-When the file is finished, say so in a sentence or two. Do not write a file a second time unless the person asks for a change.
-Only use write_file when the person asks for something to keep: a page, a program, a document, a file. Otherwise answer in the chat. Never say a file was saved unless the tool said so.`;
+When the file is finished, say so in a sentence or two. Do not write a file a second time.
+Only use write_file when the person asks for something to keep: a page, a program, a document, a file. Otherwise answer in the chat. Never say a file was saved or changed unless the tool said so.`;
   function systemFor(folder) {
     return folder
-      ? `${SAYS}\nYou are working inside one folder on the person's own computer, called "${folder.name}". Use the tools to look at what is there before changing anything. Paths are always relative to that folder.\n${FILE_RULES}\nYou can read and write text: notes, markdown, CSV, JSON, code, web pages. You cannot read pictures, PDFs, Word or Excel files; if asked about one, say so plainly instead of guessing. When you are done, say plainly what you did in one or two sentences.`
+      ? `${SAYS}\nYou are working inside one folder on the person's own computer, called "${folder.name}". Use the tools to look at what is there before changing anything. Paths are always relative to that folder.\n${FILE_RULES}\nA long file is read in parts: read_file says when there is more and from which line to read on. Read a file to its end before you change it or say what is in it.\nYou can read and write text: notes, markdown, CSV, JSON, code, web pages. You cannot read pictures, PDFs, Word or Excel files; if asked about one, say so plainly instead of guessing. When you are done, say plainly what you did in one or two sentences.`
       : `${SAYS}\nYou have no folder on this computer yet, so you cannot look at or read any files. You can offer one file with write_file; the person is then asked where it may go.\n${FILE_RULES}`;
   }
   /** What went before, as the model is told it: the words, and what became of each file. */
@@ -1020,6 +1020,8 @@ Only use write_file when the person asks for something to keep: a page, a progra
         },
         tool: (ev) => {
           heardAt = Date.now(); wrote = true;
+          // a change to a piece of a file: its card comes, or goes on, once the change is known
+          if (ev.name === "change_file") { if (text) { text.live = false; queueDraw(m, text); } if (m.state !== "writing" || m.now) { m.state = "writing"; m.now = ""; drawState(m); } return; }
           if (ev.name !== "write_file") { if (WAITS(m.state)) { m.state = "answering"; drawState(m); } return; }
           let p = files[ev.index];
           const name = String(ev.file || "").trim();
@@ -1099,17 +1101,23 @@ Only use write_file when the person asks for something to keep: a page, a progra
       }
       // the model's own call goes back whole, then what came of each
       convo.push({ role: "assistant", content: r.content || "", tool_calls: outs.map((o) => ({ id: o.tc.id, type: "function", function: { name: o.tc.name, arguments: sentArgs(o.tc) } })) });
-      outs.forEach((o) => convo.push({ role: "tool", tool_call_id: o.tc.id, content: JSON.stringify(o.result).slice(0, 20000) }));
+      // what a tool said goes back whole: a file that is read comes in parts that fit (workspace.js), so nothing is cut here in the middle
+      outs.forEach((o) => convo.push({ role: "tool", tool_call_id: o.tc.id, content: told(o.result) }));
       R.pushes = 0;          // it got somewhere: should it lose itself in thinking again, it is told anew
       if (stuck) { m.parts.push({ type: "text", text: t("It kept trying the same thing over and over, so it was stopped. Try asking in a different way.") }); redraw(m); return; }
     }
   }
+  // What a tool said, as the model is told it. Should it ever be longer than fits, it is said so in words: a model
+  // handed half a file without a word takes it for the whole file.
+  const TOLD_MAX = 90000;
+  const told = (result) => { const s = JSON.stringify(result); return s.length <= TOLD_MAX ? s : JSON.stringify({ error: "What came back is too long to be shown here (" + s.length + " characters). Ask for less: read a long file in parts, with read_file and \"from\"." }); };
   function redraw(m) { const box = $(`#m-${m.id} .a-parts`); if (!box) return; box.innerHTML = ""; m.parts.forEach((p, i) => drawPart(m, i)); drawState(m); toBottom(); }
 
   /** One thing the model asked for. What comes back is what the model is told happened. */
   async function doCall(R, tc, r, live, tot) {
     const { m, chat, msgs } = R;
     const args = tc.args || {};
+    if (tc.name === "change_file") return doChange(R, tc, tot);
     if (tc.name !== "write_file") {
       // looking and reading need a folder, and happen straight away
       if (!chat.folderId) return { error: "There is no folder yet. Offer a file with write_file, or answer in the chat." };
@@ -1185,6 +1193,47 @@ Only use write_file when the person asks for something to keep: a page, a progra
       if (!R.gone) persist(chat, msgs);
       return { ...res, folder: (folderById(chat.folderId) || {}).name };
     } catch (e) { return fail(t(e.message), e.message); }
+  }
+  /**
+   * A change to a piece of a file. The engine says what the file would be after it; that is shown and asked for like
+   * any write, and what was shown is what is written. A change that cannot be made shows nothing: the model is told why.
+   */
+  async function doChange(R, tc, tot) {
+    const { m, chat, msgs } = R;
+    if (!chat.folderId) return { error: "There is no folder yet, so there is no file to change. Offer a file with write_file, or answer in the chat." };
+    if (!tc.whole) { tc.sent = "{}"; return { error: "This change_file call arrived incomplete, so nothing was changed. Send it again, and keep the piece short." }; }
+    let about;
+    try { about = await api("useWsDescribe", { folderId: chat.folderId, name: "change_file", args: tc.args || {} }); }
+    catch (e) { return { error: e.message }; }
+    if (about.error) return { error: about.error };
+    const name = about.file;
+    // its card moves to the end of the answer, as when a file is written again
+    const fresh = { type: "file", name: "", stage: "writing", lines: 0 }; m.parts.push(fresh);
+    const p = cardFor(R, fresh, name), unfinished = p !== fresh && p.stage === "writing";
+    delete p.tail; delete p.error;
+    p.content = about.whole; p.lines = lineCount(about.whole); p.repaired = tc.how === "repaired";
+    p.verb = "change"; p.next = about.whole; p.folderId = chat.folderId; p.where = (folderById(chat.folderId) || {}).name || "";
+    p.stage = "ask"; m.state = "waiting"; redraw(m); toBottom(true);
+    // the file itself stays as it was when the change is not made: saved earlier in this answer, its card says so again
+    const asItWas = (shown) => {
+      delete p.next;
+      if (p.first) { p.stage = unfinished ? "writing" : "done"; p.verb = p.first; if (typeof p.whole === "string") { p.content = p.whole; p.lines = lineCount(p.whole); } }
+      else { p.stage = shown ? "failed" : "denied"; if (shown) p.error = shown; }
+      if (U.pane && U.pane.part === p && !U.pane.saved) { U.pane = null; renderPane(); }
+      redraw(m);
+    };
+    const a = await gate(R, tot);
+    if (a !== "allow") { asItWas(""); return { refused: true, reason: "The person did not allow this change. The file is as it was." }; }
+    try {
+      await api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } });
+      p.whole = about.whole; delete p.next; if (!p.first) p.first = "change";
+      p.lines = lineCount(p.whole); m.state = "answering";
+      // "See what it will write" showed it before it was saved; saved, it opens once, when the answer is over
+      if (U.pane && U.pane.part === p && !U.pane.saved) { U.pane = null; renderPane(); }
+      p.stage = unfinished ? "writing" : "done"; redraw(m);
+      if (!R.gone) persist(chat, msgs);
+      return { file: name, lines: p.lines, changed_at_line: about.line, reads_now: about.reads_now, folder: p.where };
+    } catch (e) { asItWas(t(e.message)); return { error: e.message }; }
   }
   /** Stop the answer of one chat. What had arrived stays; the answers of other chats go on. */
   function haltChat(id) {
