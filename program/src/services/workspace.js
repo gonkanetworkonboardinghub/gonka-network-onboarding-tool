@@ -9,7 +9,9 @@
  *
  * Reading and listing happen straight away. Writing does not: the screen shows
  * what would be written and only calls run() for a write after the person says
- * yes (renderer/use.js). Nothing here runs commands.
+ * yes (renderer/use.js). A change to a piece of a file is a write like any other:
+ * describe() says what the file would be, and that is what is shown and, after a
+ * yes, written. Nothing here runs commands.
  *
  * at(folder) gives the tools for that one folder. Which folders may be used at
  * all is kept by src/services/use.js: only folders the person chose through
@@ -17,8 +19,10 @@
  */
 const fs = require("fs");
 const path = require("path");
+const { unspill } = require("./toolargs");
 
 const MAX_READ = 200 * 1024;        // a file bigger than this is cut short, and says so
+const READ_CHARS = 40000;           // how much of a file the model is handed in one go; a longer file is read in parts
 const MAX_WRITE = 2 * 1024 * 1024;  // a single write
 const MAX_LIST = 400;               // entries per listing
 
@@ -48,10 +52,13 @@ const TOOLS = [
     type: "function",
     function: {
       name: "read_file",
-      description: "Read a text file from the working folder.",
+      description: "Read a text file from the working folder. A long file comes in parts: the answer says when there is more, and from which line to read on.",
       parameters: {
         type: "object",
-        properties: { file: { type: "string", description: "Path of the file, relative to the working folder." } },
+        properties: {
+          file: { type: "string", description: "Path of the file, relative to the working folder." },
+          from: { type: "number", description: "The line to start reading at. Leave it out to read from the top." }
+        },
         required: ["file"]
       }
     }
@@ -72,11 +79,104 @@ const TOOLS = [
         required: ["file", "append", "text"]
       }
     }
+  },
+  {
+    type: "function",
+    function: {
+      name: "change_file",
+      description: "Change a piece of a text file in the working folder, without writing the file again. Everything else in the file stays as it is. The person is asked before this happens. For several changes, call it once for each.",
+      parameters: {
+        type: "object",
+        properties: {
+          file: { type: "string", description: "Path of the file, relative to the working folder." },
+          find: { type: "string", description: "The piece to replace, copied exactly as it stands in the file now: a few whole lines, enough of them to stand only once in the file." },
+          replace: { type: "string", description: "What goes in its place. Empty to take the piece out." }
+        },
+        required: ["file", "find", "replace"]
+      }
+    }
   }
 ];
 
 /** Does this tool change anything on disk? Those need a yes first. */
-const NEEDS_PERMISSION = new Set(["write_file"]);
+const NEEDS_PERMISSION = new Set(["write_file", "change_file"]);
+
+/* ---------- changing a piece of a file ----------
+ * Puts `replace` where `find` stands in `whole`. The piece must mean exactly one place in the file.
+ * It is looked for as it was written; then line by line, without regard to spaces at the ends of the lines; then
+ * without regard to how far the lines are moved in (the new lines are then moved in by as much as the old ones were).
+ * -> { text, line, how: "exact" | "ends" | "indent" }  or  { error: "empty" | "many" | "none", count, near: { line, text } }
+ */
+function changeText(whole, find, replace) {
+  const W = String(whole == null ? "" : whole), F = String(find == null ? "" : find);
+  let R = String(replace == null ? "" : replace);
+  if (!F.trim()) return { error: "empty" };
+  // a model that escapes line breaks twice sends them written out: a piece with no line break in it and several "\n"
+  const spilled = (s) => !s.includes("\n") && (s.match(/\\n/g) || []).length >= 2;
+  if (!/\\n/.test(F) && spilled(R)) R = unspill(R);
+  const tries = [[F, R]];
+  if (spilled(F)) tries.push([unspill(F), unspill(R)]);
+  for (const [f, r0] of tries) {
+    const at = W.indexOf(f);
+    if (at < 0) continue;
+    if (W.indexOf(f, at + 1) >= 0) return { error: "many", count: Math.max(2, W.split(f).length - 1) };
+    let r = r0, from = at, to = at + f.length;
+    // a piece that takes its line break along leaves one behind; whole lines that are taken out leave no empty line
+    if (r && /\n$/.test(f) && !/\n$/.test(r)) r += "\n";
+    if (r && /^\n/.test(f) && !/^\n/.test(r)) r = "\n" + r;
+    if (!r && (from === 0 || W[from - 1] === "\n") && !/\n$/.test(f)) { if (W[to] === "\n") to++; else if (W.startsWith("\r\n", to)) to += 2; else if (to === W.length && from > 0) from--; }
+    return { text: W.slice(0, from) + r + W.slice(to), line: W.slice(0, at + (/^\n/.test(f) ? 1 : 0)).split("\n").length, how: "exact" };
+  }
+  const eol = W.includes("\r\n") ? "\r\n" : "\n", wl = W.split(/\r?\n/);
+  const strip = (s) => { const a = String(s).replace(/\r/g, "").split("\n"); while (a.length && !a[0].trim()) a.shift(); while (a.length && !a[a.length - 1].trim()) a.pop(); return a; };
+  const moved = (s) => /^[ \t]*/.exec(s)[0];
+  for (const [how, norm] of [["ends", (s) => s.replace(/\s+$/, "")], ["indent", (s) => s.trim()]]) {
+    for (const [f, r] of tries) {
+      const fl = strip(f), n = fl.length;
+      if (!n) continue;
+      const want = fl.map(norm), hits = [];
+      for (let i = 0; i + n <= wl.length; i++) { let k = 0; while (k < n && norm(wl[i + k]) === want[k]) k++; if (k === n) hits.push(i); }
+      if (!hits.length) continue;
+      if (hits.length > 1) return { error: "many", count: hits.length };
+      const i = hits[0];
+      let rl = strip(r);
+      if (how === "indent") {
+        const have = moved(wl[i]), had = moved(fl[0]);
+        if (have !== had && have.endsWith(had)) { const add = have.slice(0, have.length - had.length); rl = rl.map((x) => (x.trim() ? add + x : x)); }
+        else if (have !== had && had.endsWith(have)) { const drop = had.slice(0, had.length - have.length); rl = rl.map((x) => (x.startsWith(drop) ? x.slice(drop.length) : x)); }
+      }
+      return { text: [...wl.slice(0, i), ...rl, ...wl.slice(i + n)].join(eol), line: i + 1, how };
+    }
+  }
+  // not there: where its first line is, and what the file reads there, helps the model to send it right
+  const fl = strip(tries[tries.length - 1][0]), key = (fl[0] || "").trim();
+  let at = key ? wl.findIndex((l) => l.trim() === key) : -1;
+  if (at < 0 && key.length >= 12) at = wl.findIndex((l) => l.includes(key));
+  return { error: "none", near: at < 0 ? undefined : { line: at + 1, text: wl.slice(at, at + Math.min(14, Math.max(4, fl.length + 2))).map((l) => l.slice(0, 240)).join("\n") } };
+}
+/** What the model is told when a change could not be made. `see`: how it can look at the file as it stands. */
+/**
+ * The lines around a change, as the file reads now, for the model to see what its change made (a model that changes
+ * a file without seeing the outcome does not notice a line it doubled). Found by comparing before and after.
+ */
+function readsNow(before, after) {
+  const a = String(before).split("\n"), b = String(after).split("\n");
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const from = Math.max(0, p - 2), to = Math.max(from + 1, Math.min(b.length, b.length - s + 2));
+  let lines = b.slice(from, to).map((l) => l.replace(/\r$/, "").slice(0, 200));
+  if (lines.length > 30) lines = [...lines.slice(0, 15), "[... " + (lines.length - 30) + " more lines ...]", ...lines.slice(-15)];
+  return { from_line: from + 1, to_line: to, text: lines.join("\n") };
+}
+const changeTold = (c, name, see) => (c.error === "empty" ? "Nothing to look for was given, so nothing was changed. \"find\" must hold the piece of " + name + " to replace, copied exactly from the file."
+  : c.error === "many" ? "That piece stands " + c.count + " times in " + name + ", so it is not clear which place is meant. Nothing was changed. Send the change again with more of the file around the piece: a line or two before or after it, copied exactly."
+    : c.near ? "That piece is not in " + name + " as you wrote it, so nothing was changed. Its first line is line " + c.near.line + " of the file, and the file reads there:\n" + c.near.text + "\nCopy the piece exactly from the file and send the change again."
+      : "That piece is not in " + name + ", not even its first line, so nothing was changed. " + see + " Copy the piece exactly from the file and send the change again.");
+/** The piece to look for and what goes in its place, under the names the tool asks for or the ones models are used to. */
+const changeArgs = (a) => {
+  const pick = (...keys) => { for (const k of keys) if (a && typeof a[k] === "string") return a[k]; return ""; };
+  return { file: pick("file", "path", "name"), find: pick("find", "old", "old_text", "old_string", "old_str", "search"), replace: pick("replace", "new", "new_text", "new_string", "new_str", "with") };
+};
 
 /** System errors read like a stack trace; the person reads these. */
 function plainError(e, args) {
@@ -139,6 +239,26 @@ function at(folder) {
     return { file: shortPath(abs), size: st.size, text: fs.readFileSync(abs, "utf8") };
   }
 
+  /**
+   * Reading for the model. What it is handed must be whole or say that it is not: a long file comes in parts of
+   * whole lines, each with the line to read on from. (Handed a silently shortened file, a model takes it for the
+   * whole file and "mends" it where it was cut.)
+   */
+  function readPart({ file, from } = {}) {
+    const whole = readFile({ file });
+    const lines = whole.text.split("\n"), total = lines.length;
+    const start = Math.min(Math.max(1, Math.floor(Number(from)) || 1), total);
+    let end = start - 1, size = 0;
+    while (end < total && (end === start - 1 || size + lines[end].length + 1 <= READ_CHARS)) { size += lines[end].length + 1; end++; }
+    const out = { file: whole.file, size: whole.size, lines: total, text: lines.slice(start - 1, end).join("\n") };
+    if (start > 1 || end < total) { out.from = start; out.to = end; }
+    if (out.text.length > READ_CHARS * 1.5) { out.text = out.text.slice(0, READ_CHARS); out.more = true; out.note = "Line " + start + " of this file is very long and is cut off here. The rest of that line is not shown."; }
+    else if (end < total) { out.more = true; out.note = "These are lines " + start + " to " + end + " of " + total + ". The file goes on: read the rest with read_file and \"from\": " + (end + 1) + "."; }
+    else if (whole.truncated) { out.more = true; out.note = "This file is too long to read to its end here: what follows line " + end + " cannot be read."; }
+    else if (start > 1) out.note = "These are lines " + start + " to " + end + ", the end of the file.";
+    return out;
+  }
+
   // The file's text arrives as "content" (toolargs.js gives it that name); "text" is what the tool calls it.
   const textOf = (args) => String(args.content != null ? args.content : args.text != null ? args.text : "");
   function writeFile(args = {}) {
@@ -167,7 +287,7 @@ function at(folder) {
     try {
       switch (name) {
         case "list_files": return listFiles(args);
-        case "read_file": return readFile(args);
+        case "read_file": return readPart(args);
         case "write_file": return writeFile(args);
         default: throw new Error("Unknown tool: " + name);
       }
@@ -185,12 +305,29 @@ function at(folder) {
         appends: !!args.append && exists, content: text, whole: before + text
       };
     }
+    if (name === "change_file") {
+      try {
+        const a = changeArgs(args);
+        if (!a.file.trim()) throw new Error("No file name was given. Say which file to change.");
+        const abs = resolveInside(a.file), st = fs.statSync(abs);
+        if (!st.isFile()) throw new Error("That is a folder, not a file.");
+        const kind = KIND_BY_EXT[path.extname(abs).toLowerCase()];
+        if ((kind && kind !== "text") || fs.readFileSync(abs).includes(0)) throw new Error("That file isn't text, so no piece of it can be changed.");
+        if (st.size > MAX_WRITE) throw new Error("That file is too big to change here.");
+        const was = fs.readFileSync(abs, "utf8"), c = changeText(was, a.find, a.replace);
+        if (c.error) return { file: shortPath(abs), error: changeTold(c, shortPath(abs), "Read the file with read_file to see it as it stands now.") };
+        return { file: shortPath(abs), bytes: Buffer.byteLength(c.text, "utf8"), replaces: true, appends: false, whole: c.text, line: c.line, reads_now: readsNow(was, c.text) };
+      } catch (e) { throw plainError(e, args); }
+    }
     if (name === "read_file") return { file: String(args.file || "") };
     if (name === "list_files") return { folder: String(args.folder || ".") };
     return {};
   }
 
-  return { root, run, describe, resolveInside };
+  /** The whole file, for showing it to the person. */
+  const read = (file) => { try { return readFile({ file }); } catch (e) { throw plainError(e, { file }); } };
+
+  return { root, run, describe, resolveInside, read };
 }
 
-module.exports = { at, TOOLS, NEEDS_PERMISSION, MAX_WRITE };
+module.exports = { at, TOOLS, NEEDS_PERMISSION, MAX_WRITE, changeText };

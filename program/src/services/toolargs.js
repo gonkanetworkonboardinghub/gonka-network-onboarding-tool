@@ -129,6 +129,21 @@ function readShort(text) {
   return Object.keys(out).length ? out : null;
 }
 
+/** A change call that came badly packed: the name, the piece and the new piece, each taken from between its quotes. */
+function readChange(text) {
+  const fAt = valueStart(text, "find");
+  if (fAt < 0 || text[fAt] !== '"') return null;
+  const key = /"\s*,\s*"replace"\s*:\s*"/g; key.lastIndex = fAt + 1;
+  const k = key.exec(text);
+  if (!k) return null;
+  const brace = text.lastIndexOf("}"), end = text.lastIndexOf('"', brace < 0 ? text.length : brace), rAt = k.index + k[0].length;
+  if (end < rAt) return null;
+  const out = { find: unescape(text.slice(fAt + 1, k.index)), replace: unescape(text.slice(rAt, end)) };
+  const nAt = valueStart(text, "file");
+  if (nAt >= 0 && nAt < fAt && text[nAt] === '"') { for (let i = nAt + 1; i < fAt; i++) { if (text[i] === "\\") { i++; continue; } if (text[i] === '"') { out.file = unescape(text.slice(nAt + 1, i)); break; } } }
+  return out;
+}
+
 /** A write whose call was cut off on the way: its name, and the text that did arrive, to the end of what came. */
 function cutWrite(raw) {
   const s = String(raw || "");
@@ -179,7 +194,7 @@ function read0(raw, toolName) {
   try { return { args: JSON.parse(escapeRawControls(text).replace(/,\s*([}\]])/g, "$1")), how: "repaired" }; } catch (_) {}
 
   const cut = looksCut(text);
-  const salvaged = toolName === "write_file" ? readFileAndContent(text) : readShort(text);
+  const salvaged = toolName === "write_file" ? readFileAndContent(text) : toolName === "change_file" ? readChange(text) : readShort(text);
   if (salvaged && !cut) return { args: salvaged, how: "repaired" };
   if (cut) return { args: salvaged || {}, how: "cut" };
   return { args: {}, how: "unreadable" };

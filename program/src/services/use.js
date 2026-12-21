@@ -327,7 +327,7 @@ function make(dir, deps = {}) {
       }
       if (waited) onEvent({ type: "wait", on: false });
 
-      let content = "", reasoning = "", finish = null, stopped = false;
+      let content = "", reasoning = "", finish = null, stopped = false, cut = false;
       const last = {}, calls = [];
       if (/application\/json/i.test(res.headers.get("content-type") || "")) {
         // the whole answer in one piece
@@ -384,15 +384,24 @@ function make(dir, deps = {}) {
             }
           }
         } catch (e) {
-          if (!ctl.signal.aborted) throw e;
-          stopped = true;
+          // Stopped by the person: nothing of it counts. Stopped here (the window saw a model that only thinks, or a
+          // reply that went silent; see stop) or out of time: the reply broke off, and what arrived of it counts.
+          if (ctl.signal.aborted) { if (ctl.here) cut = true; else stopped = true; }
+          else if (e && e.name === "TimeoutError") cut = true;
+          else throw e;
         }
         if (!stopped) calls.forEach((c, i) => { if (c) tell(i, true); });
       }
 
       const usage = usageOf(last);
+      // a reply stopped here ends without its figures: it is counted the way the service counts it then
+      if (cut && !last.usage) {
+        usage.tin = Math.ceil(JSON.stringify({ model: m, messages, ...withTools, stream: true }).length / 4);
+        usage.tout = Math.ceil((content.length + reasoning.length + calls.reduce((a, c) => a + (c ? String(c.raw || "").length + String(c.name || "").length : 0), 0)) / 4);
+        usage.tokens = usage.tin + usage.tout;
+      }
       return {
-        content, reasoning, finish, stopped, model: m, usage,
+        content, reasoning, finish, stopped, cut, model: m, usage,
         // `how` says what had to be done to read the arguments: nothing, a repair, or nothing doing because they
         // stop in the middle. Models pack a whole file into a JSON string and get the escaping wrong all the
         // time; see toolargs.js.
@@ -409,9 +418,10 @@ function make(dir, deps = {}) {
     } finally { if (id) running.delete(id); }
   }
 
-  function stop(id) {
+  /** Stops an ask. here: only this one ask is ended, as a reply that broke off; the answer it belongs to goes on. */
+  function stop(id, { here = false } = {}) {
     const ctl = running.get(id);
-    if (ctl) ctl.abort();
+    if (ctl) { if (here) ctl.here = true; ctl.abort(); }
     return !!ctl;
   }
 
@@ -666,7 +676,7 @@ function make(dir, deps = {}) {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`There is no "${file}" in this folder.`);
     return abs;
   };
-  const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).run("read_file", { file });
+  const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).read(file);
 
   return {
     status, start, setCode, me, info, models, setModel, setCodeSaved, turn, peek, stop, noteAnswer, answers,
