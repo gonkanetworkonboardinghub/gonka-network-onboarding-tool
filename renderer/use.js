@@ -52,7 +52,7 @@
   // where to write to GNOT: a page of the website with a form (no mail address is shown anywhere)
   const CONTACT_PAGE = "https://gonkanetworkonboardingtool.com/contact";
   const NGONKA = 1e9;       // 1 GNK
-  const MAX_STEPS = 12;     // a runaway loop costs real GNK, so it stops itself
+  const MAX_STEPS = 20;     // a runaway loop costs real GNK, so it stops itself (a long file is written in several parts, and each part is a step)
   const FILE_KEEP = 200000; // a made file's text is kept with its chat up to this length (src/services/use.js)
 
   const U = {
