@@ -603,6 +603,9 @@ async function estimate(seed, { force = false } = {}) {
     },
     // What is minted, per H100 equivalent of measured weight (see minting above).
     minting: minting(facts, perDay),
+    // A setup's GPU count is read whole here (netdata.js repoGpuConfigs). A reader that falls back on a
+    // published copy of this answer looks for the mark, and leaves an older copy's setups alone.
+    setupsWhole: true,
     // Every setup Gonka publishes for a model the network serves now: its kind of GPU and how many it takes.
     // What a node can run, whoever runs it today: read from the published setups, not from hosts' reports.
     setups: [...new Map(rows.filter((r) => r.gpuClass && r.model && r.gpuCount && !(running.size && !running.has(r.model)))

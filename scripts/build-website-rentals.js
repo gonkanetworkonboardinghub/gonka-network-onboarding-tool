@@ -24,7 +24,10 @@
  *     else from the data job's last reading of it (earnings.json;
  *     scripts/website-price.js), and the middle of all four is taken, as the app.
  *   - Gonka's setup files: GitHub's API also limits a shared address. When it
- *     will not list them, the setups the data job last listed stand in.
+ *     will not list them, the setups the data job last listed stand in; and
+ *     when that file comes from before a setup's GPU count was read whole, the
+ *     setups as they were listed when this function was made
+ *     (scripts/setups-as-made.json; "--list" reads them again).
  * Should the network not answer at all, the data job's last earnings.json is
  * answered, marked earningsLive: false.
  *
@@ -65,6 +68,18 @@ const knowledge = `{
   requirements: ${JSON.stringify(k.requirements)},
   h100Weight: ${JSON.stringify(k.h100Weight)}
 }`;
+// Gonka's setup files as the app's code listed them last: node scripts/build-website-rentals.js --list
+const AS_MADE = path.join(__dirname, "setups-as-made.json");
+if (process.argv.includes("--list")) {
+  require("../src/services/netdata").repoGpuConfigs().then((rows) => {
+    if (!rows.length) throw new Error("no setup was listed");
+    rows.sort((a, b) => (a.file + "|" + a.model).localeCompare(b.file + "|" + b.model));
+    fs.writeFileSync(AS_MADE, "[\n" + rows.map((r) => "  " + JSON.stringify(r)).join(",\n") + "\n]\n");
+    console.log(`${AS_MADE}: ${rows.length} setups`);
+  }).catch((e) => { console.error("FAILED: " + e.message); process.exit(1); });
+  return;
+}
+const asMade = JSON.parse(fs.readFileSync(AS_MADE, "utf8"));
 const wrap = (name, file) => `const ${name} = (() => {
   const module = { exports: {} };
   const require = need;
@@ -119,6 +134,14 @@ ${priceCode()}
 // Gonka's setup files, from GitHub's API as the app reads them. GitHub limits
 // how often one address may ask, so a listing is kept for an hour, and when
 // none can be had the setups the data job last listed stand in.
+//
+// A data job from before 20 December 2026 read a setup's GPU count from one
+// launch flag alone, so its file names setups for a single GPU that no model
+// runs on. Its file carries no "setupsWhole" mark, and then the setups as they
+// were listed when this function was made stand in instead.
+const SETUPS_AS_MADE = [
+${asMade.map((r) => "  " + JSON.stringify(r)).join(",\n")}
+];
 const listSetups = Netdata.repoGpuConfigs;
 let setups = { at: 0, rows: null };
 Netdata.repoGpuConfigs = async () => {
@@ -129,7 +152,8 @@ Netdata.repoGpuConfigs = async () => {
   } catch (_) { /* refused or unreachable */ }
   if (setups.rows) return setups.rows;
   const f = await publishedEarnings();
-  return !f ? [] : [...(f.configs || []).filter((c) => c.deployable !== false && !(c.copies > 1)), ...(f.noHosts || []).filter((c) => !(c.copies > 1))]
+  if (!f || !f.setupsWhole) return SETUPS_AS_MADE;
+  return [...(f.configs || []).filter((c) => c.deployable !== false && !(c.copies > 1)), ...(f.noHosts || []).filter((c) => !(c.copies > 1))]
     .map((c) => ({ file: "published", gpuClass: c.gpuClass, model: c.model, gpuCount: c.gpuCount }));
 };
 

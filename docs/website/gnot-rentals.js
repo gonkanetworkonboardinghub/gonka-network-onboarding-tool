@@ -1135,6 +1135,9 @@ async function estimate(seed, { force = false } = {}) {
     },
     // What is minted, per H100 equivalent of measured weight (see minting above).
     minting: minting(facts, perDay),
+    // A setup's GPU count is read whole here (netdata.js repoGpuConfigs). A reader that falls back on a
+    // published copy of this answer looks for the mark, and leaves an older copy's setups alone.
+    setupsWhole: true,
     // Every setup Gonka publishes for a model the network serves now: its kind of GPU and how many it takes.
     // What a node can run, whoever runs it today: read from the published setups, not from hosts' reports.
     setups: [...new Map(rows.filter((r) => r.gpuClass && r.model && r.gpuCount && !(running.size && !running.has(r.model)))
@@ -1520,6 +1523,58 @@ function priceFrom(browser, own, published) {
 // Gonka's setup files, from GitHub's API as the app reads them. GitHub limits
 // how often one address may ask, so a listing is kept for an hour, and when
 // none can be had the setups the data job last listed stand in.
+//
+// A data job from before 20 December 2026 read a setup's GPU count from one
+// launch flag alone, so its file names setups for a single GPU that no model
+// runs on. Its file carries no "setupsWhole" mark, and then the setups as they
+// were listed when this function was made stand in instead.
+const SETUPS_AS_MADE = [
+  {"file":"node-config-deepseekv4flash0731-B200-decode-max.json","gpuClass":"B200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-B200-nvfp4.json","gpuClass":"B200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-B200-prefill-max.json","gpuClass":"B200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-B200.json","gpuClass":"B200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-B300-decode-max.json","gpuClass":"B300","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":1},
+  {"file":"node-config-deepseekv4flash0731-B300-nvfp4.json","gpuClass":"B300","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":1},
+  {"file":"node-config-deepseekv4flash0731-B300-prefill-max.json","gpuClass":"B300","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":1},
+  {"file":"node-config-deepseekv4flash0731-B300.json","gpuClass":"B300","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":1},
+  {"file":"node-config-deepseekv4flash0731-H100-decode-max.json","gpuClass":"H100","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":4},
+  {"file":"node-config-deepseekv4flash0731-H100-prefill-max.json","gpuClass":"H100","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":4},
+  {"file":"node-config-deepseekv4flash0731-H100.json","gpuClass":"H100","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":4},
+  {"file":"node-config-deepseekv4flash0731-H200-decode-max.json","gpuClass":"H200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-H200-prefill-max.json","gpuClass":"H200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-deepseekv4flash0731-H200.json","gpuClass":"H200","model":"deepseek-ai/DeepSeek-V4-Flash-0731","gpuCount":2},
+  {"file":"node-config-glm53flash-8xH200.json","gpuClass":"H200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-8xH200.json","gpuClass":"H200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-B200-decode-max.json","gpuClass":"B200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-B200-prefill-max.json","gpuClass":"B200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-B200.json","gpuClass":"B200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-B300-decode-max.json","gpuClass":"B300","model":"zai-org/GLM-5.3-Flash","gpuCount":2},
+  {"file":"node-config-glm53flash-B300-prefill-max.json","gpuClass":"B300","model":"zai-org/GLM-5.3-Flash","gpuCount":2},
+  {"file":"node-config-glm53flash-B300.json","gpuClass":"B300","model":"zai-org/GLM-5.3-Flash","gpuCount":2},
+  {"file":"node-config-glm53flash-H100-decode-max.json","gpuClass":"H100","model":"zai-org/GLM-5.3-Flash","gpuCount":8},
+  {"file":"node-config-glm53flash-H100-prefill-max.json","gpuClass":"H100","model":"zai-org/GLM-5.3-Flash","gpuCount":8},
+  {"file":"node-config-glm53flash-H100.json","gpuClass":"H100","model":"zai-org/GLM-5.3-Flash","gpuCount":8},
+  {"file":"node-config-glm53flash-H200-decode-max.json","gpuClass":"H200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-H200-prefill-max.json","gpuClass":"H200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-glm53flash-H200.json","gpuClass":"H200","model":"zai-org/GLM-5.3-Flash","gpuCount":4},
+  {"file":"node-config-kimik26-B200.json","gpuClass":"B200","model":"moonshotai/Kimi-K2.6","gpuCount":4},
+  {"file":"node-config-kimik26-H200.json","gpuClass":"H200","model":"moonshotai/Kimi-K2.6","gpuCount":8},
+  {"file":"node-config-minimaxm27-A100.json","gpuClass":"A100","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":4},
+  {"file":"node-config-minimaxm27-B200-decode-max.json","gpuClass":"B200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-minimaxm27-B200-prefill-max.json","gpuClass":"B200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-minimaxm27-B200.json","gpuClass":"B200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-minimaxm27-B300-decode-max.json","gpuClass":"B300","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":1},
+  {"file":"node-config-minimaxm27-B300-prefill-max.json","gpuClass":"B300","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":1},
+  {"file":"node-config-minimaxm27-B300.json","gpuClass":"B300","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":1},
+  {"file":"node-config-minimaxm27-H100-decode-max.json","gpuClass":"H100","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":4},
+  {"file":"node-config-minimaxm27-H100-prefill-max.json","gpuClass":"H100","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":4},
+  {"file":"node-config-minimaxm27-H100.json","gpuClass":"H100","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":4},
+  {"file":"node-config-minimaxm27-H200-decode-max.json","gpuClass":"H200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-minimaxm27-H200-prefill-max.json","gpuClass":"H200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-minimaxm27-H200.json","gpuClass":"H200","model":"MiniMaxAI/MiniMax-M2.7","gpuCount":2},
+  {"file":"node-config-qwen235B-B200.json","gpuClass":"B200","model":"Qwen/Qwen3-235B-A22B-Instruct-2507-FP8","gpuCount":2},
+  {"file":"node-config.json","gpuClass":null,"model":"Qwen/Qwen3-235B-A22B-Instruct-2507-FP8","gpuCount":4}
+];
 const listSetups = Netdata.repoGpuConfigs;
 let setups = { at: 0, rows: null };
 Netdata.repoGpuConfigs = async () => {
@@ -1530,7 +1585,8 @@ Netdata.repoGpuConfigs = async () => {
   } catch (_) { /* refused or unreachable */ }
   if (setups.rows) return setups.rows;
   const f = await publishedEarnings();
-  return !f ? [] : [...(f.configs || []).filter((c) => c.deployable !== false && !(c.copies > 1)), ...(f.noHosts || []).filter((c) => !(c.copies > 1))]
+  if (!f || !f.setupsWhole) return SETUPS_AS_MADE;
+  return [...(f.configs || []).filter((c) => c.deployable !== false && !(c.copies > 1)), ...(f.noHosts || []).filter((c) => !(c.copies > 1))]
     .map((c) => ({ file: "published", gpuClass: c.gpuClass, model: c.model, gpuCount: c.gpuCount }));
 };
 
