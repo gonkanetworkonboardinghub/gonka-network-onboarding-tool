@@ -220,9 +220,13 @@ function parseGithubRepo(url) {
 /**
  * For every reference node-config-*.json file currently in the repo, reads
  * which GPU class it targets (from the filename) and how many GPUs each
- * model in it needs (from its --tensor-parallel-size vLLM arg) — read
- * directly from GitHub, so it reflects whatever the repo has right now
- * without needing a server connection or an app update.
+ * model in it needs — read directly from GitHub, so it reflects whatever the
+ * repo has right now without needing a server connection or an app update.
+ * One copy of a model runs on --tensor-parallel-size x --pipeline-parallel-size
+ * GPUs (vLLM): Gonka's "prefill-max" files for MiniMax spread the model over
+ * the same GPUs in stages (1 x 4 on H100, 1 x 2 on H200 and B200), and read
+ * by the first number alone they looked like setups for a single GPU, which
+ * no such file is (found 2026-12-20).
  * Returns rows: { file, gpuClass, model, gpuCount }.
  */
 /**
@@ -348,8 +352,9 @@ async function repoGpuConfigs() {
       for (const node of cfg) {
         for (const [model, def] of Object.entries(node.models || {})) {
           const args = def.args || [];
-          const idx = args.indexOf("--tensor-parallel-size");
-          const gpuCount = idx >= 0 ? parseInt(args[idx + 1], 10) : null;
+          const sizeOf = (flag) => { const i = args.indexOf(flag); const n = i >= 0 ? parseInt(args[i + 1], 10) : NaN; return n > 0 ? n : null; };
+          const tensor = sizeOf("--tensor-parallel-size"), stages = sizeOf("--pipeline-parallel-size");
+          const gpuCount = tensor || stages ? (tensor || 1) * (stages || 1) : null;
           rows.push({ file: f.name, gpuClass: cls ? cls.id : null, model, gpuCount });
         }
       }
