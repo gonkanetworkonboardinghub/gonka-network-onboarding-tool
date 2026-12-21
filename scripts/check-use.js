@@ -436,6 +436,13 @@ const server = http.createServer((req, res) => {
   {
     check("the window: what a tool said goes back to the model whole, never cut in the middle", screen.includes("content: told(o.result) })") && !/JSON\.stringify\(o\.result\)\.slice\(/.test(screen) && screen.includes("Read a file to its end before you change it"));
     check("the window: after an allowed change the model is told how the lines read now", screen.includes("changed_at_line: about.line, reads_now: about.reads_now"));
+    check("the window: lost in thought after its file was written, the model is told the file is there, and the person that it is ready", screen.includes("content: made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN") && screen.includes("text: made ? t(\"Done. {file} is ready.\", { file: made.name }) : t(\"It thought for so long") && /NUDGE_FILE_THERE = \(name\) => "[^\n]*is already written\.[^\n]*Do not write the file again\.";/.test(screen));
+    // the line heading a model's handed-back notes never shows, whole or while it arrives
+    {
+      const at = screen.indexOf("const THINK_MARK = "), end = screen.indexOf("const cleanAnswer = ", at);
+      const noMark = at > 0 && end > at ? new Function(screen.slice(at, end).replace(/\/\*\*[\s\S]*?\*\//g, "") + "; return { noMark, THINK_MARK };")() : null;
+      check("the window: the line heading handed-back notes is taken out of what is shown", !!noMark && noMark.noMark(noMark.THINK_MARK + "\n\nThe file is complete.").trim() === "The file is complete." && noMark.noMark("Fine. " + noMark.THINK_MARK.slice(0, 40)) === "Fine. " && noMark.noMark("A sum (2 + 2) stays, and so does (I was there).") === "A sum (2 + 2) stays, and so does (I was there)." && screen.includes("const cleanAnswer = (text) => noMark(text)") && screen.includes("THINK_MARK + \"\\n\\n\" + notesOf(thinking)"));
+    }
     // a change to a piece of a file: asked for like any write, and what was shown is what is written
     const at = screen.indexOf("async function doChange("), end = screen.indexOf("function haltChat(", at), body = at > 0 && end > at ? screen.slice(at, end) : "";
     const describes = body.indexOf('api("useWsDescribe", { folderId: chat.folderId, name: "change_file"'), asks = body.indexOf("await gate(R, tot)"), writes = body.indexOf('api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } })');
@@ -445,7 +452,7 @@ const server = http.createServer((req, res) => {
   }
   // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.
   check("thinking that broke off is never shown as the answer: only when the model ended its reply itself", /if \(!words && thought && r\.finish === "stop" && /.test(screen) && !/if \(!words && thought && !m\.parts/.test(screen));
-  check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
+  check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: made \? NUDGE_FILE_THERE\(made\.name\) : R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
   check("a reply that broke off in its words says so", /else if \(brokeOff && words\) words = closeFence\(words\)/.test(screen) && /const brokeOff = !r\.finish && !hitLimit;/.test(screen));
   check("a built page runs in a closed box: its own scripts and nothing more", /<iframe[^>]*sandbox="allow-scripts"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
     && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-pointer-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));

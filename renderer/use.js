@@ -586,8 +586,20 @@
   }
   /** An answer that was cut off inside a block of code: the block is closed, so what follows it is not shown as code. */
   const closeFence = (text) => { const s = String(text || ""); return (s.match(/^\s*```/gm) || []).length % 2 ? s.replace(/\s+$/, "") + "\n```" : s; };
+  /**
+   * The line that heads the notes handed back to a model that was stopped while thinking (it is written as the
+   * model's own, so that the turns stay in order). A model sometimes copies it into a later answer: it is taken out
+   * of whatever is shown, also while it is still arriving letter by letter.
+   */
+  const THINK_MARK = "(I was still thinking when my reply was stopped. Nothing reached the person. My notes so far:)";
+  const noMark = (text) => {
+    let s = String(text || "").split(THINK_MARK).join("");
+    const at = s.lastIndexOf("(", s.length - 1);
+    if (at >= 0 && s.length - at >= 4 && s.length - at < THINK_MARK.length && THINK_MARK.startsWith(s.slice(at).replace(/\s+$/, ""))) s = s.slice(0, at);
+    return s;
+  };
   /** Some models spill the shape of their tool calls into ordinary text. */
-  const cleanAnswer = (text) => String(text || "")
+  const cleanAnswer = (text) => noMark(text)
     .replace(/<\/?(?:invoke|parameter|function_calls|tool_call|tools?)[^>]*>/gi, "")
     .replace(/\|?\s*DSML\s*\|?/g, "")
     .replace(/<\/?\s*\|?\s*tool_calls?\s*\|?\s*>?\]?\}?/gi, "")
@@ -872,6 +884,8 @@ Only use write_file when the person asks for something to keep: a page, a progra
   // the way: left alone, such a model thinks until nothing can be written any more.
   const THINK_MAX_MS = 2 * 60 * 1000, THINK_MAX_CHARS = 40000;
   const NOTES_CHARS = 16000;   // how much of its thinking is given back to it as its notes
+  // the file is already written in this answer: it is not told to start one, but to say so, or to mend one piece
+  const NUDGE_FILE_THERE = (name) => "Your last reply was stopped while you were still thinking, so nothing reached the person. Your notes so far are above. Do not think it all through again. " + name + " is already written. If it is whole, tell the person in a sentence or two that it is ready, and stop there. If one thing in it must be mended, mend that piece now with change_file, then say it is ready. Do not write the file again.";
   const MAX_PUSHES = 2;        // how many times in a row it is told to act, before the person is told
   const QUIET_MAX_MS = 3 * 60 * 1000;   // nothing at all arrives for this long in the middle of a reply: it is taken as broken off
   // said to the model when its whole reply was thinking and nothing reached the person
@@ -880,7 +894,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
   const NUDGE_AGAIN = "You were stopped again while you were still thinking, and still nothing has reached the person. No more planning: your notes above are enough. If a file is wanted, your very next output must be the write_file call with the first part of the file (about 150 lines, append false, closing nothing at its end); the rest follows in further parts. If no file is wanted, answer in a few sentences now.";
   // what the model is given back of its own thinking: the end of it, from the start of a line
   const notesOf = (thinking) => { const s = String(thinking || "").trim(); if (s.length <= NOTES_CHARS) return s; const cut = s.slice(-NOTES_CHARS); const nl = cut.indexOf("\n"); return (nl >= 0 && nl < 400 ? cut.slice(nl + 1) : cut).trim(); };
-  const STOPPED_THINKING = (thinking) => "(I was still thinking when my reply was stopped. Nothing reached the person. My notes so far:)\n\n" + notesOf(thinking);
+  const STOPPED_THINKING = (thinking) => THINK_MARK + "\n\n" + notesOf(thinking);
   /**
    * A file has one card in an answer, however many times it is written (a long file comes in parts): written again,
    * it goes on in its card, which moves to the end.
@@ -1064,13 +1078,14 @@ Only use write_file when the person asks for something to keep: a page, a progra
           // The whole reply was thinking, and nothing was said. The thinking is not the answer: the model is given
           // its notes back and told to act on them; after the second time in a row, the person is told.
           if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; }
+          const made = [...m.parts].reverse().find((p) => p.type === "file" && p.stage === "done");
           if (R.pushes < MAX_PUSHES && round + 1 < MAX_STEPS) {
             R.pushes++;
-            convo.push({ role: "assistant", content: STOPPED_THINKING(thought) }, { role: "user", content: R.pushes === 1 ? NUDGE : NUDGE_AGAIN });
+            convo.push({ role: "assistant", content: STOPPED_THINKING(thought) }, { role: "user", content: made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN });
             redraw(m);
             continue;
           }
-          m.parts.push({ type: "text", text: t("It thought for so long that no room was left for the answer. Ask again, or ask for a smaller step.") });
+          m.parts.push({ type: "text", text: made ? t("Done. {file} is ready.", { file: made.name }) : t("It thought for so long that no room was left for the answer. Ask again, or ask for a smaller step.") });
           redraw(m);
           return;
         }
