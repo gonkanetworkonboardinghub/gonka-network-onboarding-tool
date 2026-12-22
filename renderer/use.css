@@ -759,20 +759,29 @@ button.a-start-x svg { width: 12px; height: 12px; fill: none; stroke: currentCol
 .a-pane-esc { position: absolute; z-index: 2; left: 50%; top: 10px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: rgba(12, 13, 15, .86); border: 1px solid rgba(255, 255, 255, .16); color: #f2f2f2; font-size: 12.5px; line-height: 1.3; white-space: nowrap; pointer-events: none; }
 .a-pane-esc[hidden] { display: none; }
 .a-pane .a-pane-box iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; flex: none; transform-origin: 0 0; }
-/* "Use Gonka with GNOT": a quiet line under the examples, and its window */
-/* one quiet row just above the box, where a new chat starts, as wide as the box: the code a person already has at its
-   start, the usage line at its end (the bottom right of the chat) */
-.a-under { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 18px; max-width: 780px; margin: 0 auto 10px max(0px, calc((100% - 780px) * 0.25)); animation: a-fade 0.3s; }
-.a-under[hidden] { display: none; }
-.a-under .a-hello-code { margin: 0; }
-.a-under button.a-stat { margin-left: auto; }
-[dir="rtl"] .a-under button.a-stat { margin-left: 0; margin-right: auto; }
-button.a-stat { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px 8px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: none; font: 500 11.5px/1.3 var(--mono); letter-spacing: 0.02em; color: var(--muted); }
+/* "Use Gonka with GNOT": only its name, a small quiet button. It stands to the right of the box, at the box's level,
+   where the window has the room (use.js measures that and sets the row's width); else at the end of the start screen. */
+.a-comp-row { display: flex; align-items: flex-end; gap: 14px; max-width: 780px; margin: 0 auto 0 max(0px, calc((100% - 780px) * 0.25)); direction: ltr; }
+.a-comp-row > * { direction: inherit; }
+[dir="rtl"] .a-comp-row > * { direction: rtl; }
+.a-composer .a-comp-row > .a-box { flex: 1 1 auto; min-width: 0; max-width: none; margin: 0; }
+button.a-stat { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: none; font: 500 11.5px/1.3 var(--mono); letter-spacing: 0.02em; color: var(--muted); white-space: nowrap; }
+button.a-stat[hidden] { display: none; }
 button.a-stat:hover { border-color: var(--line-strong); color: var(--text); background: none; }
-button.a-stat b { font-weight: 600; color: var(--text); }
-button.a-stat i { font-style: normal; opacity: 0.5; }
 button.a-stat svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 [dir="rtl"] button.a-stat svg { transform: scaleX(-1); }
+button.a-stat-side { flex: none; margin-bottom: 12px; animation: a-fade 0.3s; }
+/* the last row of the start screen: the code a person already has at its start, the name at its end */
+.a-hello-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; }
+.a-hello-foot[hidden] { display: none; }
+.a-hello-foot .a-hello-code { margin: 0; }
+.a-hello-foot button.a-stat { margin-inline-start: auto; }
+/* the round arrow to the end of the talk: there when the reader has scrolled up */
+.a-down-w { position: relative; height: 0; max-width: 780px; margin: 0 auto 0 max(0px, calc((100% - 780px) * 0.25)); }
+button.a-down { position: absolute; right: 0; bottom: 10px; z-index: 4; width: 36px; height: 36px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); animation: a-fade 0.2s; }
+button.a-down[hidden] { display: none; }
+button.a-down:hover { background: var(--panel-2, var(--panel)); border-color: var(--text); }
+button.a-down svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(180deg); }
 /* its page: over the chat, the list at the left stays */
 .a-page { position: absolute; inset: 0; z-index: 15; overflow-y: auto; padding: 18px 34px 44px; background: var(--bg); animation: a-fade 0.2s; }
 .a-page-in { max-width: 780px; margin: 0 auto 0 max(0px, calc((100% - 780px) * 0.25)); }
@@ -783,14 +792,13 @@ button.a-page-back:hover { border-color: var(--line-strong); color: var(--text);
 .a-num-top .a-kicker { display: block; min-height: 11px; font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .a-num-top h1 { margin: 12px 0 0; font-size: 34px; letter-spacing: -0.035em; line-height: 1.08; }
 .a-num-globe { display: block; width: 150px; height: 150px; }
-.a-num-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
-.a-num-tiles.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
+.a-num-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
 .a-num-tiles > div { padding: 20px 18px 16px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); }
 .a-num-tiles b { display: block; font: 600 30px/1.05 var(--mono); letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .a-num-tiles span { display: block; margin-top: 10px; font: 500 11px/1.35 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .a-page h3 { margin: 32px 0 12px; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 /* one set of columns for all rows: each column is as wide as its widest word or figure, in any language */
-.a-num-models { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; column-gap: 28px; padding: 2px 18px 4px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); }
+.a-num-models { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 28px; padding: 2px 18px 4px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); }
 .a-num-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; row-gap: 9px; align-items: baseline; padding: 14px 0 13px; border-top: 1px solid var(--line); }
 .a-num-row.is-head, .a-num-row.is-head + .a-num-row { border-top: 0; }
 .a-num-row.is-head { padding: 13px 0 2px; }

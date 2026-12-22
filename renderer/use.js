@@ -314,7 +314,7 @@
       <div class="a-main">
         <div class="a-head" id="a-head"></div>
         <div class="a-thread" id="a-thread"><div class="a-col" id="a-col"></div></div>
-        <div class="a-composer"><div class="a-under" id="a-under" hidden></div><div class="a-box">
+        <div class="a-composer"><div class="a-down-w"><button class="a-down" id="a-down" hidden aria-label="${esc(t("Go to the end"))}" data-tip="${esc(t("Go to the end"))}">${ICON.up}</button></div><div class="a-comp-row" id="a-comp-row"><div class="a-box">
           <div class="a-atts" id="a-atts" hidden></div>
           <textarea id="a-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
           <div class="a-box-row">
@@ -326,8 +326,11 @@
             <span class="a-box-hint"></span>
             <button class="a-send" id="a-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
           </div>
-        </div></div>
+        </div><button class="a-stat a-stat-side" id="a-stat-side" hidden></button></div></div>
       </div>`;
+    followWatch();
+    $("#a-down").onclick = () => toBottom(true);
+    if (window.ResizeObserver) { if (!U.placeRO) U.placeRO = new ResizeObserver(() => placeStat()); U.placeRO.disconnect(); U.placeRO.observe(document.querySelector("#use .a-main")); }
     $("#a-home").onclick = (e) => { e.preventDefault(); leaveUse(); };
     $("#a-new").onclick = () => newChat(null);
     const input = $("#a-input"), send = $("#a-send");
@@ -791,13 +794,21 @@
     else if (p.type === "did") { el.className = "a-did"; el.innerHTML = `<i></i>${esc(p.text)}`; }
     else { el.className = "a-text"; el.dir = "auto"; el.innerHTML = md(p.text); if (p.live && el.lastElementChild) el.lastElementChild.classList.add("a-caret"); }
   }
-  // Words arrive many times a second; the screen is redrawn once a frame at most.
-  const waitingDraw = new Set();
+  // Words arrive many times a second. A growing text is drawn again about ten times a second, a long one about four
+  // times: drawing it every frame kept the screen busy, and scrolling felt stuck while an answer was written.
+  const waitingDraw = new Set(), drawnAt = new Map();
+  const DRAW_EVERY_MS = 90, DRAW_LONG_EVERY_MS = 240, DRAW_LONG_FROM = 20000;
   function queueDraw(m, p) {
     const key = m.id + ":" + m.parts.indexOf(p);
     if (waitingDraw.has(key)) return;
     waitingDraw.add(key);
-    requestAnimationFrame(() => { waitingDraw.delete(key); const i = m.parts.indexOf(p); if (i >= 0) drawPart(m, i); toBottom(); });
+    const every = String(p.text || "").length > DRAW_LONG_FROM ? DRAW_LONG_EVERY_MS : DRAW_EVERY_MS;
+    setTimeout(() => {
+      waitingDraw.delete(key); drawnAt.set(key, Date.now());
+      const i = m.parts.indexOf(p); if (i >= 0) drawPart(m, i);
+      if (!p.live) drawnAt.delete(key);
+      toBottom();
+    }, Math.max(0, every - (Date.now() - (drawnAt.get(key) || 0))));
   }
   /** What an answer said in words (the files it made are not part of it). */
   const wordsOf = (m) => (m.parts || []).filter((p) => p && p.type !== "file" && p.type !== "did" && p.text).map((p) => p.text).join("\n\n");
@@ -908,6 +919,7 @@
           <canvas class="a-hello-globe" aria-hidden="true"></canvas>
         </div>
         <div class="a-starts">${EXAMPLES.map((e, k) => (exAway().includes(e.q) ? "" : `<div class="a-start-w"><button class="a-start" data-ex="${k}"><i>${ICON[e.kind]}${esc(t(e.kind))}</i><b>${esc(t(e.q))}</b></button><button class="a-start-x" data-exx="${k}" aria-label="${esc(t("Hide this example"))}" data-tip="${esc(t("Hide this example"))}">${ICON.x}</button></div>`)).join("")}</div>
+        <div class="a-hello-foot" id="a-hello-foot" hidden></div>
       </div>`;
       col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!curBusy()) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
       col.querySelectorAll("[data-exx]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); exPutAway(EXAMPLES[Number(b.dataset.exx)].q); const w = b.closest(".a-start-w"), box = w && w.parentNode; if (w) w.remove(); if (box && !box.children.length) box.remove(); }; });
@@ -922,7 +934,37 @@
     toBottom(true);
   }
   renderThread.kicker = () => { const k = $("#a-kicker"), f = folderNow(); if (k) k.textContent = "Use Gonka" + (f ? " · " + t("in the folder “{name}”", { name: f.name }) : ""); };
-  function toBottom(force) { const el = $("#a-thread"); if (el && (force || el.scrollHeight - el.scrollTop - el.clientHeight < 260)) el.scrollTop = el.scrollHeight; }
+  /* The talk follows the newest words only while the reader is at its end. Scrolling up, by any amount, ends that at
+     once: nothing pulls the reader back down while an answer is thought about or written. Coming back to the end, or
+     the round arrow above the box, starts it again. A new question, and a question Gonka asks the person, show the end. */
+  const FOLLOW = { on: true, upAt: 0, held: false };
+  const awayFromEnd = (el) => el.scrollHeight - el.scrollTop - el.clientHeight;
+  function toBottom(force) {
+    const el = $("#a-thread"); if (!el) return;
+    if (force) { FOLLOW.on = true; FOLLOW.upAt = 0; }
+    if (FOLLOW.on) el.scrollTop = el.scrollHeight;
+    drawDown();
+  }
+  function drawDown() { const b = $("#a-down"), el = $("#a-thread"); if (b && el) b.hidden = FOLLOW.on || !U.msgs.length || awayFromEnd(el) < 140; }
+  const followUp = () => { const el = $("#a-thread"); if (el && el.scrollHeight > el.clientHeight + 4) { FOLLOW.on = false; FOLLOW.upAt = Date.now(); drawDown(); } };
+  function followWatch() {
+    const el = $("#a-thread"); if (!el) return;
+    el.addEventListener("wheel", (e) => { if (e.deltaY < 0) followUp(); else if (e.deltaY > 0) FOLLOW.upAt = 0; }, { passive: true });
+    el.addEventListener("touchmove", followUp, { passive: true });
+    el.addEventListener("pointerdown", () => { FOLLOW.held = true; });         // the scroll bar, or marking text
+    el.addEventListener("scroll", () => {
+      if (awayFromEnd(el) <= 24) { if (Date.now() - FOLLOW.upAt > 350) FOLLOW.on = true; }
+      else if (FOLLOW.held) FOLLOW.on = false;
+      drawDown();
+    }, { passive: true });
+  }
+  window.addEventListener("pointerup", () => { FOLLOW.held = false; });
+  window.addEventListener("resize", () => placeStat());       // (the watcher on the chat does the same; this one also runs where frames are rare)
+  document.addEventListener("keydown", (e) => {
+    if (!onScreen() || (e.target && e.target.closest && e.target.closest("textarea, input, select, [contenteditable]"))) return;
+    if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home") followUp();
+    else if (e.key === "PageDown" || e.key === "ArrowDown" || e.key === "End") FOLLOW.upAt = 0;
+  });
 
   /* In the talk, once, after the first answer: the code that was just made, and why it must be kept. */
   function drawCodeCard() {
@@ -934,7 +976,7 @@
     if (!want) { if (old) old.remove(); return; }
     const w = saveWords(), mode = U.chatsMode;
     if (old && old.dataset.mode === mode && old.dataset.code === code) return;
-    const th = $("#a-thread"), near = th && th.scrollHeight - th.scrollTop - th.clientHeight < 260 + (old ? old.offsetHeight : 0);
+    const th = $("#a-thread"), near = FOLLOW.on;
     if (old) old.remove();
     const el = document.createElement("div"); el.className = "a-codecard"; el.dataset.mode = mode; el.dataset.code = code;
     el.innerHTML = `<div class="a-codecard-h"><i class="a-dot"></i><b>${esc(t("Your code was made. It is your account."))}</b></div>
@@ -957,7 +999,7 @@
     copyButtons(el);
     // the card is not left under the edge when the reader was at the end; taller than the room, its top is shown (the code first)
     if (near && th && el.offsetHeight > th.clientHeight - 24) th.scrollTop += el.getBoundingClientRect().top - th.getBoundingClientRect().top - 12;
-    else toBottom(near);
+    else toBottom();
   }
   async function setCodeSaved(yes) {
     U.codeSaved = !!yes;
@@ -1116,6 +1158,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     if (RUNS.get(chat.id) === R) RUNS.delete(chat.id);
     renderTree();
     if (U.hasCode) refreshMe();
+    U.statsAt = 0; if (U.page === "numbers") loadStats(0);      // the figures for everybody moved with this answer
   }
 
   /** One answer: turn after turn until the model has nothing left to ask for. */
@@ -1506,24 +1549,48 @@ Only use write_file when the person asks for something to keep: a page, a progra
   }
 
   /* ----- "Use Gonka with GNOT": how much it is used by everybody since it opened. No GNK. -----
-     A quiet line at the bottom right of a new chat, just above the box; a press opens the page, which lies over the
-     chat and leaves the list at the left. The service counts; GNOT's own test accounts are left out.
-     The line shares its row with "Already have a code?", which stands at the row's start for a person without one. */
-  function loadStats() {
-    if (U.statsAt && Date.now() - U.statsAt < 10 * 60 * 1000) return;
+     Only its name shows on a new chat; a press opens the page, which lies over the chat and leaves the list at the
+     left. The name stands to the right of the box, at the box's level, where the window has the room. The box may
+     give up a little of its width for that, never more than a tenth: the box matters more. In a smaller window the
+     name stands at the end of the start screen, in one row with "Already have a code?".
+     The service adds every answer to the figures the moment it ends. They are asked for when Use Gonka opens, after
+     each own answer, and every quarter of a minute while the page is open. */
+  function loadStats(maxAgeMs) {
+    const age = typeof maxAgeMs === "number" ? maxAgeMs : 60 * 1000;
+    if (U.statsAt && Date.now() - U.statsAt < age) return;
     U.statsAt = Date.now();
     api("useStats").then((s) => { U.stats = s; drawStat(); if (U.page === "numbers") drawNumbers(); }).catch(() => { U.statsAt = 0; });
   }
-  const accountsWord = (n) => (n === 1 ? t("1 account") : t("{n} accounts", { n: num(n) }));
   function drawStat() {
-    const row = $("#a-under"), s = U.stats; if (!row) return;
-    const code = !U.hasCode, stat = !!(s && s.accounts > 0);
-    if (U.msgs.length || (!code && !stat)) { row.hidden = true; row.innerHTML = ""; return; }      // only where a new chat starts
-    row.hidden = false;
-    row.innerHTML = (code ? `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>` : "")
-      + (stat ? `<button class="a-stat" id="a-stat"><span>${esc(t("Use Gonka with GNOT, so far"))}</span><b>${esc(accountsWord(s.accounts))}</b><i>·</i><b>${esc(t("{n} tokens", { n: num(s.tokens) }))}</b>${ICON.chev}</button>` : "");
-    const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
-    const b = $("#a-stat"); if (b) b.onclick = openNumbers;
+    const s = U.stats, stat = !!(s && s.accounts > 0);            // nothing shows while there is nothing to show
+    const name = `<span>${esc(t("Use Gonka with GNOT"))}</span>${ICON.chev}`;
+    const side = $("#a-stat-side");
+    if (side) { side.innerHTML = name; side.onclick = openNumbers; }
+    const foot = $("#a-hello-foot");
+    if (foot) {
+      foot.innerHTML = (U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`)
+        + (stat ? `<button class="a-stat" id="a-stat">${name}</button>` : "");
+      const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
+      const b = $("#a-stat"); if (b) b.onclick = openNumbers;
+    }
+    placeStat();
+  }
+  const SIDE_GAP = 14, SIDE_EDGE = 14, BOX_FULL = 780, BOX_LEAST = 700;
+  function placeStat() {
+    const row = $("#a-comp-row"), side = $("#a-stat-side"), main = document.querySelector("#use .a-main"); if (!row || !side || !main) return;
+    const s = U.stats, want = !!(s && s.accounts > 0) && !U.msgs.length;
+    let width = 0;
+    if (want) {
+      side.hidden = false; row.style.width = ""; row.style.maxWidth = "";
+      const need = side.offsetWidth + SIDE_GAP;
+      const room = main.getBoundingClientRect().right - SIDE_EDGE - row.getBoundingClientRect().left;     // from the box's left edge to the edge of the chat
+      const all = Math.min(BOX_FULL + need, room);
+      if (all - need >= BOX_LEAST) width = all;
+    }
+    side.hidden = !width;
+    row.style.maxWidth = width ? "none" : ""; row.style.width = width ? Math.floor(width) + "px" : "";
+    const foot = $("#a-hello-foot");
+    if (foot) { const b = foot.querySelector("#a-stat"); if (b) b.hidden = !!width; foot.hidden = !foot.querySelector(":scope > :not([hidden])"); }
   }
   function openNumbers() {
     const main = document.querySelector("#use .a-main"); if (!main) return;
@@ -1531,58 +1598,53 @@ Only use write_file when the person asks for something to keep: a page, a progra
     U.page = "numbers";
     let el = $("#a-page");
     if (!el) { el = document.createElement("div"); el.id = "a-page"; el.className = "a-page"; main.appendChild(el); }
+    el.innerHTML = `<div class="a-page-in">
+      <button class="a-page-back" id="a-page-back"><span aria-hidden="true">←</span> ${esc(t("Back"))}</button>
+      <div class="a-num-top">
+        <div>
+          <span class="a-kicker" id="a-num-since"></span>
+          <h1>${esc(t("Use Gonka with GNOT"))}</h1>
+        </div>
+        <canvas class="a-num-globe" aria-hidden="true"></canvas>
+      </div>
+      <div id="a-num-body"></div>
+    </div>`;
+    $("#a-page-back").onclick = () => { closeNumbers(); const box = $("#a-input"); if (box) box.focus(); };
+    globeOn(el.querySelector(".a-num-globe"), { n: 100, link: 0.52 });
     drawNumbers();
-    loadStats();
+    loadStats(0);
+    clearInterval(U.pageTimer);
+    U.pageTimer = setInterval(() => { if (U.page === "numbers" && onScreen() && !document.hidden) loadStats(10 * 1000); }, 15 * 1000);
   }
   function closeNumbers() {
+    clearInterval(U.pageTimer); U.pageTimer = 0;
     if (U.page !== "numbers") return;
     U.page = null;
     const el = $("#a-page"); if (el) el.remove();
   }
+  // The figures themselves; drawn again when new ones arrive, without touching the rest of the page.
   function drawNumbers() {
-    const el = $("#a-page"); if (!el) return;
-    const s = U.stats || { accounts: 0, tokens: 0, answers: 0, models: [], since: "", asOf: 0 };
-    const day = s.since ? new Date(s.since + "T12:00:00Z").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
-    const when = s.asOf ? new Date(s.asOf).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const body = $("#a-num-body"); if (!body) return;
+    const s = U.stats || { accounts: 0, tokens: 0, models: [], since: "" };
+    const since = $("#a-num-since");
+    if (since) since.textContent = s.since ? t("Since {day}", { day: new Date(s.since + "T12:00:00Z").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) }) : "";
     // the models that answered, the one that answered most first; each one's part of all tokens
     const models = (s.models || []).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens);
     const all = models.reduce((n, m) => n + m.tokens, 0);
     const part = (n) => (all > 0 ? (n / all) * 100 : 0);
     const pct = (n) => { const p = part(n); return (p > 0 && p < 1 ? "< 1" : String(Math.round(p))) + "%"; };
-    const oneDec = (x) => (Math.round(x * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
-    const kept = el.scrollTop;
-    el.innerHTML = `<div class="a-page-in">
-      <button class="a-page-back" id="a-page-back"><span aria-hidden="true">←</span> ${esc(t("Back"))}</button>
-      <div class="a-num-top">
-        <div>
-          <span class="a-kicker">${esc(day ? t("Since {day}", { day }) : "")}</span>
-          <h1>${esc(t("Use Gonka with GNOT"))}</h1>
-        </div>
-        <canvas class="a-num-globe" aria-hidden="true"></canvas>
-      </div>
-      <div class="a-num-tiles">
+    body.innerHTML = `<div class="a-num-tiles">
         <div><b>${esc(num(s.accounts))}</b><span>${esc(t("Accounts"))}</span></div>
-        <div><b>${esc(num(s.answers))}</b><span>${esc(t("Answers"))}</span></div>
         <div><b>${esc(num(s.tokens))}</b><span>${esc(t("Tokens processed"))}</span></div>
       </div>
       ${models.length ? `<h3>${esc(t("Which model answered"))}</h3>
       <div class="a-num-models" role="table">
-        <div class="a-num-row is-head" role="row"><span role="columnheader">${esc(t("Model"))}</span><span role="columnheader">${esc(t("Answers"))}</span><span role="columnheader">${esc(t("Tokens"))}</span><span role="columnheader">${esc(t("Share"))}</span></div>
-        ${models.map((m) => `<div class="a-num-row" role="row"><b role="cell" dir="auto">${esc(m.name)}</b><span role="cell">${esc(num(m.answers))}</span><span role="cell">${esc(num(m.tokens))}</span><span role="cell">${esc(pct(m.tokens))}</span><i aria-hidden="true"><u data-w="${Math.max(1, part(m.tokens)).toFixed(1)}"></u></i></div>`).join("")}
-      </div>` : ""}
-      ${s.answers > 0 && s.accounts > 0 ? `<h3>${esc(t("On average"))}</h3>
-      <div class="a-num-tiles is-two">
-        <div><b>${esc(num(s.tokens / s.answers))}</b><span>${esc(t("Tokens in one answer"))}</span></div>
-        <div><b>${esc(oneDec(s.answers / s.accounts))}</b><span>${esc(t("Answers per account"))}</span></div>
+        <div class="a-num-row is-head" role="row"><span role="columnheader">${esc(t("Model"))}</span><span role="columnheader">${esc(t("Tokens"))}</span><span role="columnheader">${esc(t("Share"))}</span></div>
+        ${models.map((m) => `<div class="a-num-row" role="row"><b role="cell" dir="auto">${esc(m.name)}</b><span role="cell">${esc(num(m.tokens))}</span><span role="cell">${esc(pct(m.tokens))}</span><i aria-hidden="true"><u data-w="${Math.max(1, part(m.tokens)).toFixed(1)}"></u></i></div>`).join("")}
       </div>` : ""}
       <h3>${esc(t("How this is counted"))}</h3>
-      <p class="a-num-p">${esc(t("An account is a code that got its first answer here. Tokens are the pieces of text the Gonka network read and wrote for them. GNOT's own tests are not counted."))}</p>
-      <p class="a-num-p">${esc(t("Only counts are shown here: no question, no answer and no code."))}${when ? " " + esc(t("Last counted: {time}", { time: when })) : ""}</p>
-    </div>`;
-    el.querySelectorAll("u[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });
-    el.scrollTop = kept;
-    $("#a-page-back").onclick = () => { closeNumbers(); const box = $("#a-input"); if (box) box.focus(); };
-    globeOn(el.querySelector(".a-num-globe"), { n: 100, link: 0.52 });
+      <p class="a-num-p">${esc(t("An account is a code that got its first answer here. Tokens are the pieces of text the Gonka network read and wrote for them."))}</p>`;
+    body.querySelectorAll("u[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });
   }
 
   /* ================= the windows: "Your usage", "Your code", "Add GNK". The same three as on the website. ================= */
