@@ -188,6 +188,7 @@
     const box = $("#a-input"), kept = box ? box.value : "";
     closeMenu(); renderUse();
     const again = $("#a-input"); if (again && kept) { again.value = kept; again.oninput(); }
+    if (U.page === "numbers") openNumbers();
     if (U.sheet === "use") openUsage(); else if (U.sheet === "code") openCode(); else if (U.sheet === "add") openAdd();
   };
 
@@ -206,7 +207,7 @@
   }
   window.showUse = showUse;
   function leaveUse() {
-    closeMenu(); closeSheet();     // an answer that is being written goes on
+    closeMenu(); closeSheet(); closeNumbers();     // an answer that is being written goes on
     clearInterval(U.syncTimer); U.syncTimer = 0;
     document.body.classList.remove("on-use");
     U.factsAt = 0;
@@ -313,7 +314,7 @@
       <div class="a-main">
         <div class="a-head" id="a-head"></div>
         <div class="a-thread" id="a-thread"><div class="a-col" id="a-col"></div></div>
-        <div class="a-composer"><div class="a-box">
+        <div class="a-composer"><div class="a-under" id="a-under" hidden></div><div class="a-box">
           <div class="a-atts" id="a-atts" hidden></div>
           <textarea id="a-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
           <div class="a-box-row">
@@ -469,6 +470,7 @@
   }
 
   async function show(id, folderId) {
+    closeNumbers();
     // a chat that is being answered right now is in memory, further on than its saved copy
     const R = id ? RUNS.get(id) : null;
     let c = R ? R.chat : null;
@@ -906,17 +908,15 @@
           <canvas class="a-hello-globe" aria-hidden="true"></canvas>
         </div>
         <div class="a-starts">${EXAMPLES.map((e, k) => (exAway().includes(e.q) ? "" : `<div class="a-start-w"><button class="a-start" data-ex="${k}"><i>${ICON[e.kind]}${esc(t(e.kind))}</i><b>${esc(t(e.q))}</b></button><button class="a-start-x" data-exx="${k}" aria-label="${esc(t("Hide this example"))}" data-tip="${esc(t("Hide this example"))}">${ICON.x}</button></div>`)).join("")}</div>
-        ${U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`}
-        <button class="a-hello-stat" id="a-hello-stat" hidden></button>
       </div>`;
       col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!curBusy()) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
       col.querySelectorAll("[data-exx]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); exPutAway(EXAMPLES[Number(b.dataset.exx)].q); const w = b.closest(".a-start-w"), box = w && w.parentNode; if (w) w.remove(); if (box && !box.children.length) box.remove(); }; });
-      const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
       drawStat(); loadStats();
       globeOn(col.querySelector(".a-hello-globe"), { n: 100, link: 0.52 });
       renderThread.kicker();
       return;
     }
+    drawStat();
     U.msgs.forEach(addMsgEl);
     drawCodeCard();
     toBottom(true);
@@ -1054,6 +1054,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
     const you = { id: id + "y", who: "you", text: q, ...(sent && sent.length ? { files: sent } : {}) }, m = { id, who: "gonka", state: "finding", parts: [], since: Date.now() };
     const msgs = U.msgs;
     msgs.push(you, m);
+    drawStat();
     if (!U.cur) { U.cur = { id: "c" + id, title: titleOf(q || (sent && sent[0] && sent[0].name) || ""), folderId: U.draft || null, model: U.model || undefined, ask: U.ask }; U.draft = null; }
     const chat = U.cur;
     // the answer belongs to this chat from here on, whatever is opened meanwhile
@@ -1504,40 +1505,84 @@ Only use write_file when the person asks for something to keep: a page, a progra
     on("a-reveal", () => api("useWsReveal", { folderId: p.folderId, file: p.name }).catch((err) => toast(t(err.message))));
   }
 
-  /* ----- "Use Gonka with GNOT": how many accounts, how many tokens, since it opened. No GNK and no chart. -----
-     A quiet line under the examples; a press opens the window. The service counts; its own test account is left out. */
+  /* ----- "Use Gonka with GNOT": how much it is used by everybody since it opened. No GNK. -----
+     A quiet line at the bottom right of a new chat, just above the box; a press opens the page, which lies over the
+     chat and leaves the list at the left. The service counts; GNOT's own test accounts are left out.
+     The line shares its row with "Already have a code?", which stands at the row's start for a person without one. */
   function loadStats() {
     if (U.statsAt && Date.now() - U.statsAt < 10 * 60 * 1000) return;
     U.statsAt = Date.now();
-    api("useStats").then((s) => { U.stats = s; drawStat(); if (U.sheet === "numbers") openNumbers(); }).catch(() => { U.statsAt = 0; });
+    api("useStats").then((s) => { U.stats = s; drawStat(); if (U.page === "numbers") drawNumbers(); }).catch(() => { U.statsAt = 0; });
   }
   const accountsWord = (n) => (n === 1 ? t("1 account") : t("{n} accounts", { n: num(n) }));
   function drawStat() {
-    const b = $("#a-hello-stat"), s = U.stats; if (!b) return;
-    if (!s || !(s.accounts > 0)) { b.hidden = true; return; }
-    b.hidden = false;
-    b.innerHTML = `<span>${esc(t("Use Gonka with GNOT, so far"))}</span><b>${esc(accountsWord(s.accounts))}</b><i>·</i><b>${esc(t("{n} tokens", { n: num(s.tokens) }))}</b>${ICON.chev}`;
-    b.onclick = openNumbers;
+    const row = $("#a-under"), s = U.stats; if (!row) return;
+    const code = !U.hasCode, stat = !!(s && s.accounts > 0);
+    if (U.msgs.length || (!code && !stat)) { row.hidden = true; row.innerHTML = ""; return; }      // only where a new chat starts
+    row.hidden = false;
+    row.innerHTML = (code ? `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>` : "")
+      + (stat ? `<button class="a-stat" id="a-stat"><span>${esc(t("Use Gonka with GNOT, so far"))}</span><b>${esc(accountsWord(s.accounts))}</b><i>·</i><b>${esc(t("{n} tokens", { n: num(s.tokens) }))}</b>${ICON.chev}</button>` : "");
+    const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
+    const b = $("#a-stat"); if (b) b.onclick = openNumbers;
   }
   function openNumbers() {
-    const sheet = sheetEl(), s = U.stats || { accounts: 0, tokens: 0, since: "" };
-    clearInterval(U.timer); U.timer = 0; U.sheet = "numbers";
+    const main = document.querySelector("#use .a-main"); if (!main) return;
+    closeMenu(); closeSheet();
+    U.page = "numbers";
+    let el = $("#a-page");
+    if (!el) { el = document.createElement("div"); el.id = "a-page"; el.className = "a-page"; main.appendChild(el); }
+    drawNumbers();
+    loadStats();
+  }
+  function closeNumbers() {
+    if (U.page !== "numbers") return;
+    U.page = null;
+    const el = $("#a-page"); if (el) el.remove();
+  }
+  function drawNumbers() {
+    const el = $("#a-page"); if (!el) return;
+    const s = U.stats || { accounts: 0, tokens: 0, answers: 0, models: [], since: "", asOf: 0 };
     const day = s.since ? new Date(s.since + "T12:00:00Z").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
-    sheet.innerHTML = `<div class="a-sheet a-use a-numbers" role="dialog" aria-modal="true" aria-label="${esc(t("Use Gonka with GNOT"))}">
-      <button class="a-x" id="a-x" aria-label="${esc(t("Close"))}">✕</button>
-      <canvas class="a-numbers-globe" aria-hidden="true"></canvas>
-      <span class="a-numbers-kicker">${esc(day ? t("Since {day}", { day }) : "")}</span>
-      <h2>${esc(t("Use Gonka with GNOT"))}</h2>
-      <div class="a-numbers-two">
+    const when = s.asOf ? new Date(s.asOf).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    // the models that answered, the one that answered most first; each one's part of all tokens
+    const models = (s.models || []).filter((m) => m.tokens > 0).sort((a, b) => b.tokens - a.tokens);
+    const all = models.reduce((n, m) => n + m.tokens, 0);
+    const part = (n) => (all > 0 ? (n / all) * 100 : 0);
+    const pct = (n) => { const p = part(n); return (p > 0 && p < 1 ? "< 1" : String(Math.round(p))) + "%"; };
+    const oneDec = (x) => (Math.round(x * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    const kept = el.scrollTop;
+    el.innerHTML = `<div class="a-page-in">
+      <button class="a-page-back" id="a-page-back"><span aria-hidden="true">←</span> ${esc(t("Back"))}</button>
+      <div class="a-num-top">
+        <div>
+          <span class="a-kicker">${esc(day ? t("Since {day}", { day }) : "")}</span>
+          <h1>${esc(t("Use Gonka with GNOT"))}</h1>
+        </div>
+        <canvas class="a-num-globe" aria-hidden="true"></canvas>
+      </div>
+      <div class="a-num-tiles">
         <div><b>${esc(num(s.accounts))}</b><span>${esc(t("Accounts"))}</span></div>
+        <div><b>${esc(num(s.answers))}</b><span>${esc(t("Answers"))}</span></div>
         <div><b>${esc(num(s.tokens))}</b><span>${esc(t("Tokens processed"))}</span></div>
       </div>
-      <p class="a-plain">${esc(t("An account is a code that got its first answer here. Tokens are the pieces of text the Gonka network read and wrote for them. GNOT's own tests are not counted."))}</p>
-      <div class="btn-row"><span class="spacer"></span><button id="a-x2">${esc(t("Close"))}</button></div>
+      ${models.length ? `<h3>${esc(t("Which model answered"))}</h3>
+      <div class="a-num-models" role="table">
+        <div class="a-num-row is-head" role="row"><span role="columnheader">${esc(t("Model"))}</span><span role="columnheader">${esc(t("Answers"))}</span><span role="columnheader">${esc(t("Tokens"))}</span><span role="columnheader">${esc(t("Share"))}</span></div>
+        ${models.map((m) => `<div class="a-num-row" role="row"><b role="cell" dir="auto">${esc(m.name)}</b><span role="cell">${esc(num(m.answers))}</span><span role="cell">${esc(num(m.tokens))}</span><span role="cell">${esc(pct(m.tokens))}</span><i aria-hidden="true"><u data-w="${Math.max(1, part(m.tokens)).toFixed(1)}"></u></i></div>`).join("")}
+      </div>` : ""}
+      ${s.answers > 0 && s.accounts > 0 ? `<h3>${esc(t("On average"))}</h3>
+      <div class="a-num-tiles is-two">
+        <div><b>${esc(num(s.tokens / s.answers))}</b><span>${esc(t("Tokens in one answer"))}</span></div>
+        <div><b>${esc(oneDec(s.answers / s.accounts))}</b><span>${esc(t("Answers per account"))}</span></div>
+      </div>` : ""}
+      <h3>${esc(t("How this is counted"))}</h3>
+      <p class="a-num-p">${esc(t("An account is a code that got its first answer here. Tokens are the pieces of text the Gonka network read and wrote for them. GNOT's own tests are not counted."))}</p>
+      <p class="a-num-p">${esc(t("Only counts are shown here: no question, no answer and no code."))}${when ? " " + esc(t("Last counted: {time}", { time: when })) : ""}</p>
     </div>`;
-    sheet.onmousedown = (e) => { if (e.target === sheet) closeSheet(); };
-    $("#a-x").onclick = $("#a-x2").onclick = closeSheet;
-    globeOn(sheet.querySelector(".a-numbers-globe"), { n: 100, link: 0.52 });
+    el.querySelectorAll("u[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });
+    el.scrollTop = kept;
+    $("#a-page-back").onclick = () => { closeNumbers(); const box = $("#a-input"); if (box) box.focus(); };
+    globeOn(el.querySelector(".a-num-globe"), { n: 100, link: 0.52 });
   }
 
   /* ================= the windows: "Your usage", "Your code", "Add GNK". The same three as on the website. ================= */

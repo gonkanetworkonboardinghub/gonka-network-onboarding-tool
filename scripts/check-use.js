@@ -574,7 +574,16 @@ const server = http.createServer((req, res) => {
   }
   check("the window: a typed code says it is loading the account while the service is asked", screen.includes('said.classList.add("is-wait"); said.innerHTML = \'<i class="a-spin"></i><span>\' + esc(t("Loading your account…")) + "</span>";'));
   check("the window: a question that waits for its turn says the other answers are still being written", (screen.match(/t\("Your other answers are still being written\. This one is next\."\)/g) || []).length === 2 && !screen.includes("Waiting for another answer to finish"));
-  check("the window: the figures shown to everyone are accounts and tokens, never GNK, and nothing shows while there is none", screen.includes('api("useStats")') && /function drawStat\(\)[\s\S]{0,400}accounts > 0/.test(screen) && !/GNK|chart|canvas class="(?!a-numbers-globe)/.test(screen.slice(screen.indexOf("function loadStats("), screen.indexOf("/* ================= the windows:"))));
+  const figures = screen.slice(screen.indexOf("function loadStats("), screen.indexOf("/* ================= the windows:"));
+  check("the window: the figures shown to everyone are counts, never GNK, and nothing shows while there is none", screen.includes('api("useStats")') && /function drawStat\(\)[\s\S]{0,400}accounts > 0/.test(screen) && !/GNK|ngonka|balance|canvas class="(?!a-num-globe)/.test(figures));
+  check("the window: the line of the figures stands just above the box, only where a new chat starts, and opens its own page", screen.includes('<div class="a-composer"><div class="a-under" id="a-under" hidden></div><div class="a-box">') && /function drawStat\(\)[\s\S]{0,300}if \(U\.msgs\.length \|\| \(!code && !stat\)\) \{ row\.hidden = true;/.test(screen) && figures.includes("if (b) b.onclick = openNumbers;") && figures.includes('if (hc) hc.onclick = () => openCode("have");') && !screen.includes("a-hello-stat") && !figures.includes("sheetEl()"));
+  check("the window: the page of the figures goes away when a chat is opened or Use Gonka is left, and comes back after a change of language", /async function show\(id, folderId\) \{\s+closeNumbers\(\);/.test(screen) && screen.includes("closeMenu(); closeSheet(); closeNumbers();") && screen.includes('if (U.page === "numbers") openNumbers();'));
+  {
+    // what the service says is passed on as counts only
+    const S = fs.readFileSync(path.join(__dirname, "..", "src", "services", "use.js"), "utf8");
+    const fn = S.slice(S.indexOf("async function stats()"), S.indexOf("function setModel("));
+    check("the figures the app passes on: accounts, answers, tokens, and each model's answers and tokens", /accounts: num\(/.test(fn) && /answers: num\(/.test(fn) && /tokens: num\(/.test(fn) && /models: \(Array\.isArray/.test(fn) && /asOf: num\(/.test(fn) && !/ngonka|balance|memo/.test(fn));
+  }
 
   server.close();
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* the system clears it */ }

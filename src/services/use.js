@@ -243,10 +243,15 @@ function make(dir, deps = {}) {
     };
   }
   const models = async () => (await info()).models;
-  /** How much Use Gonka was used by everyone since it opened: accounts and tokens. No GNK, nothing about anyone. */
+  /** How much Use Gonka was used by everyone since it opened: accounts, answers and tokens, and which model answered
+   *  how much. No GNK, nothing about anyone. */
   async function stats() {
     const j = await (await call("/stats", { auth: false })).json();
-    return { accounts: num(j && j.accounts), tokens: num(j && j.tokens), since: /^\d{4}-\d{2}-\d{2}$/.test(String(j && j.since)) ? String(j.since) : "" };
+    return {
+      accounts: num(j && j.accounts), tokens: num(j && j.tokens), answers: num(j && j.answers),
+      models: (Array.isArray(j && j.models) ? j.models : []).map((m) => ({ id: String((m && m.id) || ""), name: String((m && (m.name || m.id)) || ""), answers: num(m && m.answers), tokens: num(m && m.tokens) })).filter((m) => m.id),
+      since: /^\d{4}-\d{2}-\d{2}$/.test(String(j && j.since)) ? String(j.since) : "", asOf: num(j && j.as_of)
+    };
   }
   function setModel(id) { const s = state(); s.model = String(id || "") || null; write(stateFile(), s); return s.model; }
   /** Files in the folder: asked for one by one ("first", the start), or made and changed without asking ("auto"). */
