@@ -173,12 +173,17 @@ function createWindow() {
     e.preventDefault();
   });
   // Of everything a page can ask the computer for, GNOT's page needs two: showing a notice, and copying text when a
-  // Copy button is pressed. Camera, microphone, location, screen and the rest are refused. Only the app's own page
-  // may ask: a frame inside it (what Gonka built) gets nothing at all.
+  // Copy button is pressed. Camera, microphone, location, screen and the rest are refused, and a frame inside the
+  // page (what Gonka built) is refused all of these too.
   const ALLOWED = new Set(["notifications", "clipboard-sanitized-write"]);
   const ownPageAsks = (details) => !details || details.isMainFrame !== false;
-  win.webContents.session.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && ownPageAsks(details)));
-  win.webContents.session.setPermissionCheckHandler((_wc, permission, _origin, details) => ALLOWED.has(permission) && ownPageAsks(details));
+  // One thing more, and it is for what Gonka built: holding the pointer, which a game that looks around with the
+  // mouse needs. This ask is reported as the app page's own whichever frame made it, so it cannot be told apart by
+  // who asks; what keeps it to built pages is that only their frame is marked as allowed to ask (GNOT's own page
+  // never does). Esc lets the pointer go.
+  const mayHave = (permission, details) => permission === "pointerLock" || (ALLOWED.has(permission) && ownPageAsks(details));
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done, details) => done(mayHave(permission, details)));
+  win.webContents.session.setPermissionCheckHandler((_wc, permission, _origin, details) => mayHave(permission, details));
 
   // Guard against accidentally closing mid-setup and losing an SSH session /
   // progress. The renderer turns it off on the home screen (unless a server
@@ -742,6 +747,7 @@ const useEvent = (id) => (ev) => { if (win && !win.isDestroyed()) win.webContent
 const useWrap = (fn) => wrap(async (a) => { if (!useGonka.status().on) throw new Error("Use Gonka is not switched on in this version."); return fn(a); });
 ipcMain.handle("use:status", wrap(async () => useGonka.status()));
 ipcMain.handle("use:info", useWrap(async () => useGonka.info()));
+ipcMain.handle("use:stats", useWrap(async () => useGonka.stats()));
 ipcMain.handle("use:start", useWrap(async () => useGonka.start()));
 ipcMain.handle("use:me", useWrap(async () => useGonka.me()));
 ipcMain.handle("use:setCode", useWrap(async ({ code }) => useGonka.setCode(code)));

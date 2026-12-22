@@ -7,8 +7,10 @@
  *  - It is served by the app under an address of its own (gnot-built://) and shown in a frame without
  *    "same origin". To the app's page it is a stranger: it cannot read the page, the code, the chats or the
  *    wallets, and it has no bridge to the program (the bridge exists in the app's own page only).
- *  - It cannot reach the internet: its policy allows its own scripts and styles and pictures written into
- *    the file, and nothing else. No requests, no outside scripts or pictures, no frames, no forms sent.
+ *  - It reaches almost nothing on the internet: its policy allows its own scripts and styles and pictures
+ *    written into the file, plus code libraries (scripts, styles, fonts) from three well-known library hosts,
+ *    because a 3D page or a chart is usually built on one. No requests, no pictures or data from outside, no
+ *    frames, no forms sent.
  *  - It cannot leave the frame: the app's page allows a frame to show gnot-built:// only, and main.js refuses
  *    every other address for a frame.
  *  - It keeps nothing: what it stores lives in memory until the preview is closed.
@@ -22,13 +24,14 @@ const SCHEME = "gnot-built";
 const HOST = "page";
 
 /** What a built page may do. Its own scripts, styles and written-in pictures: yes. Anything from outside: no. */
+const LIBRARIES = ["https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com"];
 const POLICY = [
   "default-src 'none'",
-  "script-src 'unsafe-inline' 'unsafe-eval'",
-  "style-src 'unsafe-inline'",
+  "script-src 'unsafe-inline' 'unsafe-eval' " + LIBRARIES.join(" "),
+  "style-src 'unsafe-inline' " + LIBRARIES.join(" "),
   "img-src data: blob:",
   "media-src data: blob:",
-  "font-src data:",
+  "font-src data: " + LIBRARIES.join(" "),
   "connect-src 'none'",
   "worker-src blob:",
   "frame-src 'none'",
@@ -51,6 +54,27 @@ const SHIM = [
   "document.addEventListener(\"click\",function(e){var a=e.target&&e.target.closest?e.target.closest(\"a[href]\"):null;if(!a)return;var h=a.getAttribute(\"href\")||\"\";if(h.charAt(0)===\"#\"||/^javascript:/i.test(h))return;e.preventDefault();say(\"\\u2197 \"+h)},true);",
   "[\"RTCPeerConnection\",\"webkitRTCPeerConnection\"].forEach(function(n){try{Object.defineProperty(window,n,{value:undefined,configurable:false,writable:false})}catch(e){}});",
   "try{parent.postMessage(\"gnot-box-ready\",\"*\")}catch(e){}",
+  // Holding the pointer, for a game that looks around with the mouse. The page asks as it always would. If the
+  // hold is given, this does nothing. If it is refused, the page is told it has the pointer all the same, so the
+  // game starts and looks around while the mouse is over it; Esc ends that, as it ends a real hold. The window
+  // that shows the page is told when the pointer is held, so it can say how to get it back.
+  "(function(){var P=Element.prototype,real=P.requestPointerLock,want=null,held=null,get=null;if(!real)return;",
+  "try{var d=Object.getOwnPropertyDescriptor(Document.prototype,\"pointerLockElement\");get=d&&d.get}catch(e){}",
+  "function tell(){try{document.dispatchEvent(new Event(\"pointerlockchange\"))}catch(e){}}",
+  "function stand(){if(held||!want)return;held=want;tell()}",
+  "function drop(){if(!held)return;held=null;want=null;tell()}",
+  "try{Object.defineProperty(document,\"pointerLockElement\",{configurable:true,get:function(){return held||(get?get.call(document):null)}})}catch(e){}",
+  "document.addEventListener(\"pointerlockerror\",function(e){if(!want)return;e.stopImmediatePropagation();stand()},true);",
+  "P.requestPointerLock=function(){want=this;if(held){held=this;return Promise.resolve()}var r;try{r=real.apply(this,arguments)}catch(e){stand();return Promise.resolve()}return r&&r.then?r.then(function(){},function(){stand()}):r};",
+  "var out=document.exitPointerLock;document.exitPointerLock=function(){if(held){drop();return}want=null;return out.apply(document,arguments)};",
+  "document.addEventListener(\"keydown\",function(e){if(held&&e.key===\"Escape\")drop()},true);",
+  "document.addEventListener(\"pointerlockchange\",function(){try{parent.postMessage({gnotBox:\"pointer\",held:!!document.pointerLockElement},\"*\")}catch(e){}});",
+  "})();",
+  // How wide and how tall the page is laid out, and whether it has a playing field (a canvas of some size), told to
+  // the window that shows it: a page wider than its frame is shown whole, and so is a playing field taller than it.
+  "function size(){try{var b=document.body;if(!b)return;var e=b.getElementsByTagName(\"*\"),l=0,r=window.innerWidth,bot=0,field=false,sy=window.pageYOffset||0,i,q,wide=document.documentElement.scrollWidth>r+4||b.scrollWidth>r+4;for(i=0;i<e.length&&i<4000;i++){q=e[i].getBoundingClientRect();if(q.width>0&&q.height>0){if(wide){if(q.left<l)l=q.left;if(q.right>r)r=q.right}if(q.bottom+sy>bot)bot=q.bottom+sy;if(e[i].tagName===\"CANVAS\"&&q.width>=200&&q.height>=150)field=true}}parent.postMessage({gnotBox:\"size\",w:Math.ceil(r-l),h:Math.ceil(bot),field:field},\"*\")}catch(x){}}",
+  "var sizeT=0;function sizeSoon(){clearTimeout(sizeT);sizeT=setTimeout(size,120)}",
+  "window.addEventListener(\"load\",function(){size();setTimeout(size,500);setTimeout(size,1600)});window.addEventListener(\"resize\",sizeSoon);",
   "})();"
 ].join("\n");
 
@@ -106,4 +130,4 @@ function answer(url, method) {
   return { status: 200, headers: { ...HEADERS }, body: text };
 }
 
-module.exports = { SCHEME, POLICY, SHIM, boxed, put, answer, isOurs };
+module.exports = { SCHEME, POLICY, LIBRARIES, SHIM, boxed, put, answer, isOurs };

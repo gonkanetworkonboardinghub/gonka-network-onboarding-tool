@@ -243,6 +243,11 @@ function make(dir, deps = {}) {
     };
   }
   const models = async () => (await info()).models;
+  /** How much Use Gonka was used by everyone since it opened: accounts and tokens. No GNK, nothing about anyone. */
+  async function stats() {
+    const j = await (await call("/stats", { auth: false })).json();
+    return { accounts: num(j && j.accounts), tokens: num(j && j.tokens), since: /^\d{4}-\d{2}-\d{2}$/.test(String(j && j.since)) ? String(j.since) : "" };
+  }
   function setModel(id) { const s = state(); s.model = String(id || "") || null; write(stateFile(), s); return s.model; }
   /** Files in the folder: asked for one by one ("first", the start), or made and changed without asking ("auto"). */
   function setAsk(mode) { const s = state(); s.ask = mode === "auto" ? "auto" : "first"; write(stateFile(), s); return s.ask; }
@@ -469,6 +474,8 @@ function make(dir, deps = {}) {
     if ("folderId" in change) c.folderId = change.folderId && state().folders.some((f) => f.id === change.folderId) ? change.folderId : null;
     // the model this chat is answered by: each chat keeps its own
     if (typeof change.model === "string") c.model = change.model.slice(0, 160) || null;
+    // how this chat goes about files in its folder: each chat keeps its own
+    if (change.ask === "auto" || change.ask === "first") c.ask = change.ask;
     return saveChat(c);
   }
   function deleteChat(id) {
@@ -681,7 +688,7 @@ function make(dir, deps = {}) {
   const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).read(file);
 
   return {
-    status, start, setCode, me, info, models, setModel, setAsk, setCodeSaved, turn, peek, stop, noteAnswer, answers,
+    status, start, setCode, me, info, stats, models, setModel, setAsk, setCodeSaved, turn, peek, stop, noteAnswer, answers,
     listChats, loadChat, saveChat, changeChat, deleteChat,
     sync, flush, setChatsMode, exportFile, importFile,
     // is anything still waiting to be saved with the code, or to be deleted there?

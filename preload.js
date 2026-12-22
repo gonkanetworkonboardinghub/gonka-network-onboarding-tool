@@ -134,6 +134,7 @@ contextBridge.exposeInMainWorld("gonka", {
   // Use Gonka (renderer/use.js)
   useStatus: call("use:status"),
   useInfo: call("use:info"),
+  useStats: call("use:stats"),
   useStart: call("use:start"),
   useMe: call("use:me"),
   useSetCode: call("use:setCode"),

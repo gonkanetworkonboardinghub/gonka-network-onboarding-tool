@@ -31,8 +31,13 @@ GNOT opens on a home screen of tools:
   something built in a folder you choose. The Gonka network answers. There is
   no sign-up: a code made on your own computer is the account, and the GNK for
   the answers is under it. The same code brings the same balance and chats on
-  GNOT's website. A page or game it built can be tried right beside the chat:
-  it runs in a closed box, cut off from the app, your files and the internet
+  GNOT's website. Add a file to a question with the plus button or by
+  dropping it in: text, PDF, Word, Excel and PowerPoint files are read on your
+  computer and their text goes with the question (pictures cannot be read
+  yet). A page or game it built can be tried right beside the chat: it runs in
+  a closed box, cut off from the app and your files. The only places it can
+  reach on the internet are three public code-library hosts, to load a
+  well-known library such as the one a 3D game is built on
   (`src/services/builtpage.js`).
 - **Gonka Host Setup** takes a GPU server to a registered Gonka node, step by
   step: connect over SSH, health check and fixes, wallet, network and SSL,
@@ -142,7 +147,16 @@ The short version:
     fingerprint. Chats saved "with my code" are locked on your computer with a
     second key made from the code before they are sent, so the service keeps
     pieces it cannot open; chats saved "on this device" are not sent
-    (`src/services/use.js`).
+    (`src/services/use.js`). A file you add to a question is opened and read
+    on your computer (`renderer/filetext.js`); the text found in it goes with
+    the question, the same way and to the same places, so the same care
+    applies. The file itself is not sent.
+  - three public code-library hosts (cdnjs.cloudflare.com, cdn.jsdelivr.net
+    and unpkg.com), only while you look at a page Gonka built for you in the
+    app, and only if that page is built on a library from there, as a 3D
+    game is. It is the request your browser makes when you open the same
+    page in it. The page can load scripts, styles and typefaces from those
+    three, and it can reach nothing else (`src/services/builtpage.js`).
 
   That is the whole list. To see it for yourself, search `main.js` and `src`
   for `https://`.
@@ -268,3 +282,7 @@ website/README.md        README of the public releases repository
 
 Copyright (c) 2026 The Gonka Network Onboarding Tool (GNOT). All rights reserved.
 See [LICENSE](LICENSE).
+
+One part is not GNOT's own: the PDF reader in `renderer/vendor/pdfjs` is Mozilla's
+PDF.js, unchanged, under the Apache-2.0 licence kept in that folder
+([renderer/vendor/pdfjs/ABOUT.md](renderer/vendor/pdfjs/ABOUT.md)).

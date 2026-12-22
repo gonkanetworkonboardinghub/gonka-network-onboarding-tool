@@ -273,8 +273,26 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const built = require(path.join(ROOT, "src", "services", "builtpage.js"));
   ok(/frame-src gnot-built:(;|$)/.test(csp) && built.SCHEME === "gnot-built", "a frame may show only what the app itself serves");
   ok(/on\("will-frame-navigate"/.test(main) && /builtPage\.isOurs\(e\.url\)/.test(main), "and a frame cannot be taken anywhere else");
-  ok(/ALLOWED\.has\(permission\) && ownPageAsks\(details\)/.test(main) && (main.match(/ownPageAsks\(details\)/g) || []).length === 2, "a frame inside the page is allowed nothing");
-  ok(/default-src 'none'/.test(built.POLICY) && /connect-src 'none'/.test(built.POLICY) && /frame-src 'none'/.test(built.POLICY) && /form-action 'none'/.test(built.POLICY) && /base-uri 'none'/.test(built.POLICY) && !/https?:|\*|'self'/.test(built.POLICY), "a built page may reach nothing outside itself");
+  // What a page may ask the computer for is decided in one line. A frame inside the page (what Gonka built) gets one
+  // thing only: holding the pointer, for a game that looks around with the mouse.
+  ok(main.includes('const mayHave = (permission, details) => permission === "pointerLock" || (ALLOWED.has(permission) && ownPageAsks(details));')
+    && main.includes("setPermissionRequestHandler((_wc, permission, done, details) => done(mayHave(permission, details)));")
+    && main.includes("setPermissionCheckHandler((_wc, permission, _origin, details) => mayHave(permission, details));")
+    && (main.match(/mayHave\(/g) || []).length === 2 && (main.match(/"pointerLock"/g) || []).length === 1 && (main.match(/ownPageAsks\(details\)/g) || []).length === 1,
+    "a frame inside the page is allowed one thing only: holding the pointer");
+  // A built page may load code libraries from three well-known places (a 3D game needs its 3D library), as scripts,
+  // styles and typefaces. It may send nothing anywhere, fetch nothing, show no picture from the internet, open no frame.
+  {
+    const rule = (name) => ((built.POLICY.split("; ").find((x) => x.split(" ")[0] === name) || "").split(" ").slice(1));
+    const LIBS = ["https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com"];
+    const outside = (name) => rule(name).filter((x) => /^[a-z]+:\/\//.test(x));
+    ok(JSON.stringify(built.LIBRARIES) === JSON.stringify(LIBS) && (built.POLICY.match(/https?:\/\/[^\s;]+/g) || []).every((x) => LIBS.includes(x)) && !/http:\/\//.test(built.POLICY),
+      "the only places a built page may load from are three code libraries");
+    ok(["script-src", "style-src", "font-src"].every((n) => JSON.stringify(outside(n)) === JSON.stringify(LIBS)) && ["img-src", "media-src", "worker-src"].every((n) => outside(n).length === 0),
+      "and from there only scripts, styles and typefaces: no picture, sound or film");
+    ok(/default-src 'none'/.test(built.POLICY) && /connect-src 'none'/.test(built.POLICY) && /frame-src 'none'/.test(built.POLICY) && /object-src 'none'/.test(built.POLICY) && /form-action 'none'/.test(built.POLICY) && /base-uri 'none'/.test(built.POLICY) && /webrtc 'block'/.test(built.POLICY) && !/\*|'self'/.test(built.POLICY),
+      "a built page can make no request of its own, open no frame and post no form");
+  }
   ok(!/nodeIntegrationInSubFrames/.test(main), "and a frame gets no bridge to the program");
   ok(!/https?:/.test(csp), "the page may load nothing from the internet");
   ok(!/require\(["'](?!electron["'])/.test(preload), "the bridge to the page loads nothing but Electron's own bridge");

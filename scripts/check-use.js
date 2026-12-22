@@ -20,6 +20,8 @@ let ok = 0, bad = 0;
 function check(name, pass, detail) {
   if (pass) ok++; else { bad++; console.log(`FAIL  ${name}${detail !== undefined ? "\n   " + JSON.stringify(detail) : ""}`); }
 }
+// two lists that must be the same, item for item
+const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
 const throwsWith = async (fn, re) => { try { await fn(); return false; } catch (e) { return re.test(e.message) ? true : e.message; } };
 
 const seen = [];                 // every request the made-up service got
@@ -454,9 +456,19 @@ const server = http.createServer((req, res) => {
     {
       const write = screen.indexOf("// where may it go?") > 0 ? screen.slice(screen.indexOf("// where may it go?"), at) : "";
       check("the window: which folder Gonka may use is asked whatever was chosen", /p\.stage = "folder"; m\.state = "waiting"; redraw\(m\); toBottom\(true\);\s+const a = await gate\(R, tot\);\s+if \(!a \|\| !a\.folder\)/.test(write));
-      check("the window: a written file is asked for unless the person chose not to be asked, and a file the chat did not make either way", write.includes('p.must = p.verb !== "create" && !savedHere(R, name);') && write.includes('const asking = U.ask !== "auto" || p.must;') && write.includes('const a = asking ? await gate(R, tot) : "allow";'));
-      check("the window: a changed piece follows the same rule", body.includes("p.must = !savedHere(R, name);") && body.includes('const asking = U.ask !== "auto" || p.must;') && body.includes('const a = asking ? await gate(R, tot) : "allow";'));
-      check("the window: nothing but the person's own choice turns the asking off", (screen.match(/U\.ask = /g) || []).length === 2 && screen.includes('U.ask = st.ask === "auto" ? "auto" : "first";') && screen.includes('U.ask = mode === "auto" ? "auto" : "first";') && (screen.match(/setAsk\("auto"\)/g) || []).length === 1);
+      check("the window: a written file is asked for unless the person chose not to be asked, and a file the chat did not make either way", write.includes('p.must = p.verb !== "create" && !savedHere(R, name);') && write.includes('const asking = askOf(chat) !== "auto" || p.must;') && write.includes('const a = asking ? await gate(R, tot) : "allow";'));
+      check("the window: a changed piece follows the same rule", body.includes("p.must = !savedHere(R, name);") && body.includes('const asking = askOf(chat) !== "auto" || p.must;') && body.includes('const a = asking ? await gate(R, tot) : "allow";'));
+      check("the window: nothing but the person's own choice turns the asking off", (screen.match(/U\.ask = /g) || []).length === 2 && screen.includes('U.ask = st.ask === "auto" ? "auto" : "first";') && screen.includes('const a = mode === "auto" ? "auto" : "first";\n    U.ask = a;') && (screen.match(/setAsk\("auto"\)/g) || []).length === 1
+        && (screen.match(/\.ask = /g) || []).length === 4 && screen.includes("if (c && c.ask !== a) { c.ask = a; ") && screen.includes('if (c && c.ask !== "auto" && c.ask !== "first") c.ask = U.ask;'));
+      // each chat keeps its own choice; a chat from before that goes by the choice made last
+      {
+        const line = (screen.match(/const askOf = \(chat\) => [^\n]+;/) || [""])[0];
+        const askOf = line ? new Function("U", line + " return askOf;") : null;
+        const of = (U, chat) => askOf(U)(chat);
+        check("the window: asking first or not is each chat's own choice", !!askOf && [of({ ask: "first" }, { ask: "auto" }), of({ ask: "auto" }, { ask: "first" }), of({ ask: "auto" }, {}), of({ ask: "first" }, {}), of({ ask: "first" }, null), of({ ask: "auto" }, { ask: "yes" })], ["auto", "first", "auto", "first", "first", "auto"]);
+        check("the window: a new chat starts with the choice made last, and the choice is saved with the chat", screen.includes("model: U.model || undefined, ask: U.ask }") && screen.includes("ask: chat.ask || undefined, msgs:") && screen.includes('api("useChatChange", { id: c.id, change: { ask: a } })'));
+        check("the window: choosing not to be asked lets go only this chat's waiting file, and never one that is asked for either way", screen.includes("const R = c && RUNS.get(c.id);") && screen.includes('if (p && !p.must) R.gate.resolve("allow");'));
+      }
       const sAt = screen.indexOf("const sameFile = "), sEnd = screen.indexOf("const gate = (R, tot)", sAt);
       const own = sAt > 0 && sEnd > sAt ? new Function(screen.slice(sAt, sEnd).replace(/^\s*\/\/.*$/gm, "") + "; return { sameFile, savedHere };")() : null;
       const R = (parts) => ({ chat: { folderId: "f1" }, msgs: [{ who: "you", text: "hi" }, { who: "gonka", parts }] });
@@ -477,16 +489,92 @@ const server = http.createServer((req, res) => {
   check("thinking that broke off is never shown as the answer: only when the model ended its reply itself", /if \(!words && thought && r\.finish === "stop" && /.test(screen) && !/if \(!words && thought && !m\.parts/.test(screen));
   check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: made \? NUDGE_FILE_THERE\(made\.name\) : R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
   check("a reply that broke off in its words says so", /else if \(brokeOff && words\) words = closeFence\(words\)/.test(screen) && /const brokeOff = !r\.finish && !hitLimit;/.test(screen));
-  check("a built page runs in a closed box: its own scripts and nothing more", /<iframe[^>]*sandbox="allow-scripts"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
-    && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-pointer-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));
+  check("a built page runs in a closed box: its own scripts, the pointer for a game, and nothing more", /<iframe[^>]*sandbox="allow-scripts allow-pointer-lock"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
+    && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-presentation|allow-orientation-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));
+  check("the box tells the window only how large its page is and whether the pointer is held, and the window takes that from its own frame alone",
+    screen.includes("if (!fr || e.source !== fr.contentWindow || !e.data) return;") && (screen.match(/addEventListener\("message"/g) || []).length === 1 && (screen.match(/e\.data\.gnotBox/g) || []).length === 2 && !/e\.data\.(html|text|url|code|run)\b/.test(screen));
+  check("the person is told that a page which does not respond in the box opens in the browser", screen.includes('t("It runs in a closed box and remembers nothing. If it does not respond here, open it in your browser.")') && screen.includes('t("Press Esc to get your mouse back")'));
   const Built = require("../src/services/builtpage");
   const shown = Built.put("<!DOCTYPE html>\n<html><body><p>hello</p></body></html>");
   const served = Built.answer(shown.url, "GET");
-  check("the app serves a built page by a long random name, with its strict rules", [/^gnot-built:\/\/page\/[0-9a-f]{36}$/.test(shown.url), served.status, served.headers["content-security-policy"] === Built.POLICY, /<p>hello<\/p>/.test(served.body)], [true, 200, true, true]);
+  same("the app serves a built page by a long random name, with its strict rules", [/^gnot-built:\/\/page\/[0-9a-f]{36}$/.test(shown.url), served.status, served.headers["content-security-policy"] === Built.POLICY, /<p>hello<\/p>/.test(served.body)], [true, 200, true, true]);
   check("its DOCTYPE stays first, and the box's lines come before anything of the page", /^<!DOCTYPE html><meta http-equiv="Content-Security-Policy"[^>]*><script>/.test(served.body) && served.body.indexOf("<html>") > served.body.indexOf("</script>"));
-  check("any other name, address or way of asking gets nothing", [Built.answer("gnot-built://page/" + "0".repeat(36), "GET").status, Built.answer(shown.url, "POST").status, Built.answer(shown.url.replace("://page/", "://other/"), "GET").status, Built.answer("file:///C:/x.html", "GET").status, Built.isOurs("https://example.com/")], [404, 404, 404, 404, false]);
+  same("any other name, address or way of asking gets nothing", [Built.answer("gnot-built://page/" + "0".repeat(36), "GET").status, Built.answer(shown.url, "POST").status, Built.answer(shown.url.replace("://page/", "://other/"), "GET").status, Built.answer("file:///C:/x.html", "GET").status, Built.isOurs("https://example.com/")], [404, 404, 404, 404, false]);
   check("a page far too long is not previewed", (() => { try { Built.put("x".repeat(4 * 1024 * 1024 + 1)); return false; } catch (e) { return /too long to preview/.test(e.message); } })());
+  {
+    // the lines put in front of a built page: what they do to the pointer, and what they tell the window
+    const vm = require("vm");
+    const mk = (refuse) => {
+      const seen = [], posted = [], L = {};
+      const doc = { body: null, documentElement: { scrollWidth: 0 }, cookie: "", addEventListener: (n, f) => { (L[n] = L[n] || []).push(f); }, dispatchEvent: (e) => { (L[e.type] || []).forEach((f) => f(e)); return true; }, exitPointerLock: () => { seen.push("real exit"); }, createElement: () => ({ setAttribute() {}, style: {} }) };
+      function Element() {} Element.prototype.requestPointerLock = function () { seen.push("real ask"); return refuse ? Promise.reject(new Error("no")) : Promise.resolve(); };
+      function Document() {} Object.defineProperty(Document.prototype, "pointerLockElement", { configurable: true, get: () => null });
+      const w = { document: doc, Element, Document, Event: function (type) { this.type = type; this.stopImmediatePropagation = () => {}; }, Promise, Object, String, Math, parent: { postMessage: (m) => posted.push(m) }, addEventListener() {}, setTimeout() {}, clearTimeout() {}, innerWidth: 500, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null } };
+      w.window = w; vm.runInNewContext(Built.SHIM, w);
+      return { w, doc, seen, posted, L, el: new Element() };
+    };
+    const a = mk(true); const asked = a.el.requestPointerLock();
+    await asked.catch(() => "rejected"); await new Promise((r) => setImmediate(r));
+    const held = a.doc.pointerLockElement === a.el;
+    (a.L.keydown || []).forEach((f) => f({ key: "Escape" }));
+    same("a game that asks for the pointer and is refused is told it has it, so it starts; Esc ends that", [a.seen.join(), held, a.doc.pointerLockElement, a.posted.filter((m) => m && m.gnotBox === "pointer").map((m) => m.held).join()], ["real ask", true, null, "true,false"]);
+    const b = mk(false); await b.el.requestPointerLock(); await new Promise((r) => setImmediate(r));
+    same("where the pointer is really given, the box's lines stay out of it", [b.seen.join(), b.doc.pointerLockElement], ["real ask", null]);
+    check("the box's lines send the window nothing but 'ready', a size and whether the pointer is held", (Built.SHIM.match(/postMessage\(/g) || []).length === 3 && Built.SHIM.includes('postMessage("gnot-box-ready"') && Built.SHIM.includes('postMessage({gnotBox:"size",w:Math.ceil(r-l),h:Math.ceil(bot),field:field}') && Built.SHIM.includes('postMessage({gnotBox:"pointer",held:!!document.pointerLockElement}'));
+  }
   check("the screen opens no window and runs no text as code", !/window\.open\(|\beval\(|new Function\(/.test(screen));
+
+  /* ----- files added to a question: read on this computer, only their text goes on ----- */
+  {
+    const vm = require("vm"), zlib = require("zlib");
+    const win = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "renderer", "filetext.js"), "utf8"), { window: win, TextDecoder, Uint8Array, DataView, DecompressionStream, Response, Blob, File, Promise, URL, console, document: { baseURI: "file:///x/renderer/index.html" } });
+    const FT = win.FileText;
+    const zip = (entries) => { const parts = [], central = []; let at = 0;
+      for (const [name, text] of entries) { const raw = Buffer.from(text, "utf8"), packed = zlib.deflateRawSync(raw), crc = zlib.crc32(raw), n = Buffer.from(name, "utf8");
+        const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8); local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(n.length, 26);
+        parts.push(local, n, packed);
+        const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc, 16); c.writeUInt32LE(packed.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+        central.push(c, n); at += 30 + n.length + packed.length; }
+      const cd = Buffer.concat(central), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+      return Buffer.concat([...parts, cd, end]); };
+    const read = (name, data, room) => FT.read(new File([data], name), { room: room === undefined ? 200000 : room });
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const docx = zip([["word/document.xml", '<?xml version="1.0"?><w:document ' + W + '><w:body><w:p><w:r><w:t>First &amp; second</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Month</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Loaves</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>']]);
+    const xlsx = zip([["xl/workbook.xml", '<workbook xmlns:r="r"><sheets><sheet name="Sales" sheetId="1" r:id="rId1"/></sheets></workbook>'], ["xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'], ["xl/sharedStrings.xml", "<sst><si><t>Month</t></si></sst>"], ["xl/worksheets/sheet1.xml", '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1"><v>41.5</v></c></row></sheetData></worksheet>']]);
+    const pptx = zip([["ppt/slides/slide2.xml", "<p:sld><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>"], ["ppt/slides/slide1.xml", "<p:sld><a:p><a:r><a:t>First</a:t></a:r></a:p></p:sld>"]]);
+    // Word, Excel and PowerPoint files are zips of small pages; the window reads those pages with the browser's own
+    // reader, which this check does not have. What is checked here: each file opens and gives its parts whole.
+    const part = async (bytes, name) => { const z = FT.zipOf(new Uint8Array(bytes)); return z[name] ? new TextDecoder().decode(await z[name]()) : null; };
+    same("a Word, Excel or PowerPoint file is opened here, on this computer, part by part", [/First &amp; second/.test(await part(docx, "word/document.xml")), /<v>41\.5<\/v>/.test(await part(xlsx, "xl/worksheets/sheet1.xml")), /Second/.test(await part(pptx, "ppt/slides/slide2.xml")), await part(docx, "no/such.xml")], [true, true, true, null]);
+    check("a file that only looks like one of those is turned away, not guessed at", (await read("report.docx", zip([["readme.txt", "x"]]))).why === FT.WHY.binary && (await read("other.zip", zip([["readme.txt", "x"]]))).why === FT.WHY.binary);
+    const txt = await read("notes.txt", "one\nдва\n三"), ru = await read("old.txt", Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2, 0x2c, 0x20, 0xec, 0xe8, 0xf0])), long = await read("big.txt", "x".repeat(5000), 1000);
+    same("a text file is read as it is, in the alphabet it was written in, and a long one is cut to the room there is", [txt.text, txt.count, ru.text, long.text.length, long.cut], ["one\nдва\n三", 3, "Привет, мир", 1000, true]);
+    const no = async (name, data) => { const r = await read(name, data); return r.ok ? "READ" : r.why; };
+    same("what cannot be read says why, in a sentence: a picture, sound, an old Office file, a file with no text, an empty one",
+      [await no("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])), await no("song.mp3", Buffer.from("ID3")), await no("old.doc", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])), await no("x.dat", Buffer.from([1, 2, 0, 0, 0, 255])), await no("empty.txt", "")],
+      [FT.WHY.picture, FT.WHY.media, FT.WHY.old, FT.WHY.binary, FT.WHY.empty]);
+    check("a file that is no room for is not half-added", (await read("notes.txt", "hello", 0)).why === FT.WHY.full);
+    check("a question goes on with its files' text between plain marks", FT.withFiles("What is this?", [{ name: "a.txt", text: "alpha" }]) === "What is this?\n\n[Attached file: a.txt]\nalpha\n[End of a.txt]" && FT.withFiles("Hi", []) === "Hi");
+    const I18N = (() => { const store = {}; const sb = { window: {}, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } }; vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "renderer", "i18n.js"), "utf8"), sb); return sb.window.I18N; })();
+    check("every sentence a file can be turned away with is in all ten languages", Object.values(FT.WHY).every((k) => ["ru", "zh", "hi", "es", "ar", "fr", "pt", "de", "it", "pl"].every((l) => { I18N.set(l); return !!I18N.maybe(k); })));
+    I18N.set("en");
+    check("a file is read in the window, never sent anywhere: the reader asks for no address", !/fetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//.test(fs.readFileSync(path.join(__dirname, "..", "renderer", "filetext.js"), "utf8").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "")));
+    check("the PDF reader is the app's own copy, beside its page", fs.existsSync(path.join(__dirname, "..", "renderer", "vendor", "pdfjs", "pdf.min.mjs")) && fs.existsSync(path.join(__dirname, "..", "renderer", "vendor", "pdfjs", "pdf.worker.min.mjs")) && fs.existsSync(path.join(__dirname, "..", "renderer", "vendor", "pdfjs", "LICENSE")));
+    check("the window: a file is added with the plus button, a drop or a paste, and a question can go with files alone", screen.includes('id="a-plus"') && screen.includes('<input type="file" id="a-file" multiple hidden>') && screen.includes("const canSend = ") && screen.includes("ATT_ROOM = 200000") && screen.includes("ATT_MAX = 8"));
+    check("the window: the newest files go along whole while there is room, older ones as a line that says so", screen.includes("window.FileText.withFiles(") && screen.includes("[A file was added here earlier: "));
+  }
+
+  /* ----- the small things of this round ----- */
+  check("the window: each example can be put away, and stays away", screen.includes('const EX_KEY = "gnot.use.examplesAway";') && screen.includes("data-exx") && screen.includes('t("Hide this example")'));
+  check("the window: the code works with or without its dashes, and the person is told so where the code is shown and where it is typed", (screen.match(/t\("The dashes only make it easier to read\. When you type your code in, it works with or without them, in capital or small letters\."\)/g) || []).length === 2 && screen.includes('t("With or without the dashes, in capital or small letters: both work.")'));
+  {
+    const E = require("../src/services/use");
+    const tidy = E.tidyCode;
+    check("a code typed without dashes, with spaces or in small letters is the same code", typeof tidy === "function" && (tidy("abcde-fghij-klmno-pqrst") === "ABCDE-FGHIJ-KLMNO-PQRST" && tidy("ABCDEFGHIJKLMNOPQRST") === "ABCDE-FGHIJ-KLMNO-PQRST" && tidy(" abcde fghij\tklmno pqrst ") === "ABCDE-FGHIJ-KLMNO-PQRST"));
+  }
+  check("the window: a typed code says it is loading the account while the service is asked", screen.includes('said.classList.add("is-wait"); said.innerHTML = \'<i class="a-spin"></i><span>\' + esc(t("Loading your account…")) + "</span>";'));
+  check("the window: a question that waits for its turn says the other answers are still being written", (screen.match(/t\("Your other answers are still being written\. This one is next\."\)/g) || []).length === 2 && !screen.includes("Waiting for another answer to finish"));
+  check("the window: the figures shown to everyone are accounts and tokens, never GNK, and nothing shows while there is none", screen.includes('api("useStats")') && /function drawStat\(\)[\s\S]{0,400}accounts > 0/.test(screen) && !/GNK|chart|canvas class="(?!a-numbers-globe)/.test(screen.slice(screen.indexOf("function loadStats("), screen.indexOf("/* ================= the windows:"))));
 
   server.close();
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* the system clears it */ }
