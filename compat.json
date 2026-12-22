@@ -1,9 +1,9 @@
 {
- "asOf": "2026-12-21T21:43:29.912Z",
+ "asOf": "2026-12-22T02:54:44.133Z",
  "ok": true,
  "chain": {
   "version": "v0.2.17",
-  "height": 7653948,
+  "height": 7657381,
   "upgrade": null
  },
  "checkedAgainst": {
@@ -22,7 +22,7 @@
  },
  "problems": [],
  "warnings": [
-  "No node has been set up with this app from start to finish for 52 days (last: 2026-10-30)."
+  "No node has been set up with this app from start to finish for 53 days (last: 2026-10-30)."
  ],
  "unknown": [],
  "fix": null,
@@ -34,6 +34,10 @@
   "feeNgonka": 157952
  },
  "changes": [
+  {
+   "at": "2026-12-22T02:54:44.133Z",
+   "text": "Gonka changed its deploy folder on 2026-12-21: \"docs: add AGENTS.md coding standard and PR template (#2493)\"."
+  },
   {
    "at": "2026-12-18T20:51:51.087Z",
    "text": "The quickstart's commands changed (1 new, 2 gone). New: curl -s \"http://node2.gonka.ai:8000/v2/participants/<your-gonka-cold-address>\" | jq '.participant | {address, inference_url, status}'."
@@ -298,7 +302,7 @@
    "P2P_EXTERNAL_ADDRESS",
    "PUBLIC_URL"
   ],
-  "deploy": "92cde294ffd7",
+  "deploy": "214728f71a1b",
   "guide": [
    "./inferenced --help",
    "./inferenced keys add gonka-account-key --keyring-backend file",
