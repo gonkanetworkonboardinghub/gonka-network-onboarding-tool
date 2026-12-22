@@ -50,9 +50,10 @@ env:
 
 jobs:
   mac:
-    # macOS 14 runners retire on 2 November 2026 (brownouts before that).
+    # macOS 26 is what GitHub means by "macos-latest" now. Until 1.10.3 this job ran on macos-15; on 2026-12-22
+    # no macOS 15 machine took the job in three tries of 15 minutes each (GitHub: short on those machines).
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.only != 'skill' }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
