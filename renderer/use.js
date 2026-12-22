@@ -336,7 +336,8 @@
     // files: the plus opens the system's own window for choosing; a file can also be dropped on the chat or pasted
     $("#a-plus").onclick = () => $("#a-file").click();
     $("#a-file").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
-    input.onpaste = (e) => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); addFiles(f); } };
+    // (words copied from Word or Excel come with a picture of themselves: where there are words, the words are pasted)
+    input.onpaste = (e) => { const c = e.clipboardData, f = c && c.files; if (f && f.length && !(c.getData("text/plain") || "").length) { e.preventDefault(); addFiles(f); } };
     dropOn(document.querySelector("#use .a-main"));
     drawAtts();
     $("#a-pill").onclick = (e) => pickFolder(e.currentTarget, true);

@@ -10,7 +10,7 @@
  *
  * PDFs are read by PDF.js (Mozilla, Apache-2.0), which lies beside this file in vendor/pdfjs and is only loaded
  * when the first PDF comes. The Office kinds are zip files of XML: they are opened with what the browser has.
- * The website has the same file (the prototype's src/useGonkaFiles.js): keep the two alike.
+ * The website runs this same file, word for word, with a few lines in front that say where PDF.js is.
  */
 (function (root) {
   "use strict";
@@ -183,8 +183,11 @@
   let pdfLib = null;
   const here = (rel) => new URL(rel, (root.document && root.document.baseURI) || root.location.href).href;
   function pdfjs() {
+    // where PDF.js is: beside this file in the app; the website says where (GNOT_PDFJS: the three places, or a function that finds them)
     const at = root.GNOT_PDFJS || { lib: here("vendor/pdfjs/pdf.min.mjs"), worker: here("vendor/pdfjs/pdf.worker.min.mjs"), cmaps: here("vendor/pdfjs/cmaps/") };
-    pdfLib = pdfLib || import(at.lib).then((lib) => { lib.GlobalWorkerOptions.workerSrc = at.worker; return { lib, cmaps: at.cmaps }; }, (e) => { pdfLib = null; throw e; });
+    pdfLib = pdfLib || Promise.resolve(typeof at === "function" ? at() : at)
+      .then((a) => import(/* @vite-ignore */ a.lib).then((lib) => { lib.GlobalWorkerOptions.workerSrc = a.worker; return { lib, cmaps: a.cmaps }; }))
+      .catch((e) => { pdfLib = null; throw e; });
     return pdfLib;
   }
   async function pdfText(bytes, room) {
