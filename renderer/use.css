@@ -770,12 +770,19 @@ button.a-stat[hidden] { display: none; }
 button.a-stat:hover { border-color: var(--line-strong); color: var(--text); background: none; }
 button.a-stat svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 [dir="rtl"] button.a-stat svg { transform: scaleX(-1); }
-button.a-stat-side { flex: none; margin-bottom: 12px; animation: a-fade 0.3s; }
+button.a-stat-side { flex: none; gap: 12px; margin-bottom: 10px; padding: 8px 12px 8px 13px; border-radius: 12px; text-align: start; animation: a-fade 0.3s; }
+button.a-stat-side > span { display: grid; gap: 3px; }
+button.a-stat-side i { font-style: normal; }
+button.a-stat-side b { font-weight: 500; color: var(--text); }
+/* in a smaller window: one thin line directly under the box, at its end */
+.a-stat-under { display: flex; justify-content: flex-end; max-width: 780px; margin: 7px auto 0 max(0px, calc((100% - 780px) * 0.25)); }
+.a-stat-under[hidden] { display: none; }
+button.a-stat-plain, button.a-stat-plain:hover { padding: 2px 2px; border: 0; border-radius: 0; }
+.a-composer:has(.a-stat-under:not([hidden])) { padding-bottom: 10px; }
 /* the last row of the start screen: the code a person already has at its start, the name at its end */
 .a-hello-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; }
 .a-hello-foot[hidden] { display: none; }
 .a-hello-foot .a-hello-code { margin: 0; }
-.a-hello-foot button.a-stat { margin-inline-start: auto; }
 /* the round arrow to the end of the talk: there when the reader has scrolled up */
 .a-down-w { position: relative; height: 0; max-width: 780px; margin: 0 auto 0 max(0px, calc((100% - 780px) * 0.25)); }
 button.a-down { position: absolute; right: 0; bottom: 10px; z-index: 4; width: 36px; height: 36px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); animation: a-fade 0.2s; }

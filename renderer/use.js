@@ -326,7 +326,7 @@
             <span class="a-box-hint"></span>
             <button class="a-send" id="a-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
           </div>
-        </div><button class="a-stat a-stat-side" id="a-stat-side" hidden></button></div></div>
+        </div><button class="a-stat a-stat-side" id="a-stat-side" hidden></button></div><div class="a-stat-under" id="a-stat-under" hidden><button class="a-stat a-stat-plain" id="a-stat-under-b"></button></div></div>
       </div>`;
     followWatch();
     $("#a-down").onclick = () => toBottom(true);
@@ -1548,11 +1548,12 @@ Only use write_file when the person asks for something to keep: a page, a progra
     on("a-reveal", () => api("useWsReveal", { folderId: p.folderId, file: p.name }).catch((err) => toast(t(err.message))));
   }
 
-  /* ----- "Use Gonka with GNOT": how much it is used by everybody since it opened. No GNK. -----
-     Only its name shows on a new chat; a press opens the page, which lies over the chat and leaves the list at the
-     left. The name stands to the right of the box, at the box's level, where the window has the room. The box may
-     give up a little of its width for that, never more than a tenth: the box matters more. In a smaller window the
-     name stands at the end of the start screen, in one row with "Already have a code?".
+  /* ----- "Use Gonka with GNOT: total usage": how much it is used by everybody since it opened. No GNK. -----
+     Only its name shows, never a figure, and it is there on every chat, new or open. A press opens the page, which
+     lies over the chat and leaves the list at the left. The name stands to the right of the box, at the box's level,
+     in two short lines, where the window has the room. The box may give up a little of its width for that, never
+     more than a tenth: the box matters more. In a smaller window, or with a file open beside the talk, the name is
+     one thin line directly under the box, at its end.
      The service adds every answer to the figures the moment it ends. They are asked for when Use Gonka opens, after
      each own answer, and every quarter of a minute while the page is open. */
   function loadStats(maxAgeMs) {
@@ -1562,23 +1563,22 @@ Only use write_file when the person asks for something to keep: a page, a progra
     api("useStats").then((s) => { U.stats = s; drawStat(); if (U.page === "numbers") drawNumbers(); }).catch(() => { U.statsAt = 0; });
   }
   function drawStat() {
-    const s = U.stats, stat = !!(s && s.accounts > 0);            // nothing shows while there is nothing to show
-    const name = `<span>${esc(t("Use Gonka with GNOT"))}</span>${ICON.chev}`;
     const side = $("#a-stat-side");
-    if (side) { side.innerHTML = name; side.onclick = openNumbers; }
+    if (side) { side.innerHTML = `<span><i>${esc(t("Use Gonka with GNOT"))}</i><b>${esc(t("Total usage"))}</b></span>${ICON.chev}`; side.setAttribute("aria-label", t("Use Gonka with GNOT: total usage")); side.onclick = openNumbers; }
+    const under = $("#a-stat-under-b");
+    if (under) { under.innerHTML = `<span>${esc(t("Use Gonka with GNOT: total usage"))}</span>${ICON.chev}`; under.onclick = openNumbers; }
     const foot = $("#a-hello-foot");
     if (foot) {
-      foot.innerHTML = (U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`)
-        + (stat ? `<button class="a-stat" id="a-stat">${name}</button>` : "");
+      foot.innerHTML = U.hasCode ? "" : `<p class="a-hello-code">${esc(t("Already have a code?"))} <button id="a-hello-code">${esc(t("Enter it here"))}</button></p>`;
+      foot.hidden = !!U.hasCode;
       const hc = $("#a-hello-code"); if (hc) hc.onclick = () => openCode("have");
-      const b = $("#a-stat"); if (b) b.onclick = openNumbers;
     }
     placeStat();
   }
   const SIDE_GAP = 14, SIDE_EDGE = 14, BOX_FULL = 780, BOX_LEAST = 700;
   function placeStat() {
-    const row = $("#a-comp-row"), side = $("#a-stat-side"), main = document.querySelector("#use .a-main"); if (!row || !side || !main) return;
-    const s = U.stats, want = !!(s && s.accounts > 0) && !U.msgs.length;
+    const row = $("#a-comp-row"), side = $("#a-stat-side"), under = $("#a-stat-under"), main = document.querySelector("#use .a-main"); if (!row || !side || !under || !main) return;
+    const s = U.stats, want = !!(s && s.accounts > 0);            // on every chat, new or open; nothing shows while there is nothing to show
     let width = 0;
     if (want) {
       side.hidden = false; row.style.width = ""; row.style.maxWidth = "";
@@ -1588,9 +1588,8 @@ Only use write_file when the person asks for something to keep: a page, a progra
       if (all - need >= BOX_LEAST) width = all;
     }
     side.hidden = !width;
+    under.hidden = !want || !!width;
     row.style.maxWidth = width ? "none" : ""; row.style.width = width ? Math.floor(width) + "px" : "";
-    const foot = $("#a-hello-foot");
-    if (foot) { const b = foot.querySelector("#a-stat"); if (b) b.hidden = !!width; foot.hidden = !foot.querySelector(":scope > :not([hidden])"); }
   }
   function openNumbers() {
     const main = document.querySelector("#use .a-main"); if (!main) return;
@@ -1603,7 +1602,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
       <div class="a-num-top">
         <div>
           <span class="a-kicker" id="a-num-since"></span>
-          <h1>${esc(t("Use Gonka with GNOT"))}</h1>
+          <h1>${esc(t("Use Gonka with GNOT: total usage"))}</h1>
         </div>
         <canvas class="a-num-globe" aria-hidden="true"></canvas>
       </div>
