@@ -170,8 +170,11 @@ function make(dir, deps = {}) {
       });
     } catch (e) {
       if (signal && signal.aborted) { const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
-      throw new Error(e && e.name === "TimeoutError" ? "No answer came in time. Gonka may be busy; ask again."
+      const late = e && e.name === "TimeoutError";
+      const lost = new Error(late ? "No answer came in time. Gonka may be busy; ask again."
         : "The Use Gonka service could not be reached. Check the internet connection and ask again.");
+      lost.soft = !late;      // a connection that could not be made: turn asks again (see there)
+      throw lost;
     }
     if (!res.ok) throw await errorOf(res);
     return res;
@@ -305,6 +308,7 @@ function make(dir, deps = {}) {
    * waits its turn: onEvent gets { type: "wait", on: true }, the ask is made again every little while, and
    * { type: "wait", on: false } follows when it was taken. Only after turnWaitMs() does it give up.
    */
+  const SOFT_TRIES = 3;      // how many times a later reply of an answer is asked for again when it fails before anything came
   async function turn({ id, model, messages, tools, round } = {}, onEvent = () => {}) {
     const m = model || state().model;
     if (!m) throw new Error("No model chosen yet.");
@@ -326,83 +330,106 @@ function make(dir, deps = {}) {
           throw e;
         }
       };
-      let res, waited = false;
-      for (const from = Date.now(); ;) {
-        try { res = await first(); break; }
-        catch (e) {
-          if (e.status !== 429 || Date.now() - from >= turnWaitMs()) throw e;
-          waited = true;
-          onEvent({ type: "wait", on: true });
-          await pause(turnEveryMs(), ctl.signal);
-          if (ctl.signal.aborted) { const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
-        }
-      }
-      if (waited) onEvent({ type: "wait", on: false });
-
       let content = "", reasoning = "", finish = null, stopped = false, cut = false;
-      const last = {}, calls = [];
-      if (/application\/json/i.test(res.headers.get("content-type") || "")) {
-        // the whole answer in one piece
-        const data = await res.json();
-        const choice = (data.choices && data.choices[0]) || {};
-        const msg = choice.message || {};
-        content = msg.content || ""; reasoning = msg.reasoning_content || msg.reasoning || ""; finish = choice.finish_reason || null;
-        Object.assign(last, { usage: data.usage, x_gonka: data.x_gonka });
-        (msg.tool_calls || []).forEach((c) => calls.push({ id: c.id, name: c.function && c.function.name, raw: (c.function && c.function.arguments) || "{}" }));
-        if (content || reasoning) onEvent({ type: "delta", content, reasoning });
-      } else {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "", told = 0;
-        const tell = (i, force) => {
-          const now = Date.now();
-          if (!force && now - told < 180) return;
-          told = now;
-          onEvent({ type: "tool", index: i, name: calls[i].name || "", ...peek(calls[i].raw) });
-        };
+      let last = {}, calls = [];
+      // A reply that failed before anything of it came (a host that did not start, a connection that dropped for a
+      // moment) is asked for again: once for the first reply of an answer, a few times for a later one, where giving
+      // up would throw away what the answer already holds. The website has the same.
+      for (let tries = 0; ; tries++) {
+        content = ""; reasoning = ""; finish = null; stopped = false; cut = false; last = {}; calls = [];
         try {
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buf += decoder.decode(value, { stream: true });
-            let nl;
-            while ((nl = buf.indexOf("\n")) >= 0) {
-              const line = buf.slice(0, nl).trim();
-              buf = buf.slice(nl + 1);
-              if (!line.startsWith("data:")) continue;
-              const data = line.slice(5).trim();
-              if (data === "[DONE]") continue;
-              let j;
-              try { j = JSON.parse(data); } catch (_) { continue; }
-              if (j.error) throw new Error(typeof j.error === "string" ? j.error : j.error.message || "The service reported an error.");
-              if (j.usage) last.usage = j.usage;
-              if (j.x_gonka) last.x_gonka = j.x_gonka;
-              const choice = j.choices && j.choices[0];
-              if (!choice) continue;
-              // Why it stopped comes on the last piece; without it an answer that ran out of room just ends mid-sentence.
-              if (choice.finish_reason) finish = choice.finish_reason;
-              const d = choice.delta;
-              if (!d) continue;
-              const piece = { type: "delta", content: d.content || "", reasoning: d.reasoning_content || d.reasoning || "" };
-              if (piece.content || piece.reasoning) { content += piece.content; reasoning += piece.reasoning; onEvent(piece); }
-              for (const c of d.tool_calls || []) {
-                const i = Number(c.index) || 0;
-                calls[i] = calls[i] || { id: null, name: "", raw: "" };
-                if (c.id) calls[i].id = c.id;
-                if (c.function && c.function.name) calls[i].name = c.function.name;
-                if (c.function && typeof c.function.arguments === "string") calls[i].raw += c.function.arguments;
-                tell(i, false);
-              }
+          let res, waited = false;
+          for (const from = Date.now(); ;) {
+            try { res = await first(); break; }
+            catch (e) {
+              if (e.status !== 429 || Date.now() - from >= turnWaitMs()) throw e;
+              waited = true;
+              onEvent({ type: "wait", on: true });
+              await pause(turnEveryMs(), ctl.signal);
+              if (ctl.signal.aborted) { const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
             }
           }
+          if (waited) onEvent({ type: "wait", on: false });
+          if (/application\/json/i.test(res.headers.get("content-type") || "")) {
+            // the whole answer in one piece
+            const data = await res.json();
+            const choice = (data.choices && data.choices[0]) || {};
+            const msg = choice.message || {};
+            content = msg.content || ""; reasoning = msg.reasoning_content || msg.reasoning || ""; finish = choice.finish_reason || null;
+            Object.assign(last, { usage: data.usage, x_gonka: data.x_gonka });
+            (msg.tool_calls || []).forEach((c) => calls.push({ id: c.id, name: c.function && c.function.name, raw: (c.function && c.function.arguments) || "{}" }));
+            if (content || reasoning) onEvent({ type: "delta", content, reasoning });
+          } else {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = "", told = 0;
+            const tell = (i, force) => {
+              const now = Date.now();
+              if (!force && now - told < 180) return;
+              told = now;
+              onEvent({ type: "tool", index: i, name: calls[i].name || "", ...peek(calls[i].raw) });
+            };
+            try {
+              for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                let nl;
+                while ((nl = buf.indexOf("\n")) >= 0) {
+                  const line = buf.slice(0, nl).trim();
+                  buf = buf.slice(nl + 1);
+                  if (!line.startsWith("data:")) continue;
+                  const data = line.slice(5).trim();
+                  if (data === "[DONE]") continue;
+                  let j;
+                  try { j = JSON.parse(data); } catch (_) { continue; }
+                  if (j.error) {
+                    // A host that fails in the middle of its reply is the same as a connection that broke: what arrived
+                    // counts, and the answer goes on from there. The closing figures still follow, so reading goes on.
+                    if (content || reasoning || calls.length) { cut = true; continue; }
+                    const said = new Error(typeof j.error === "string" ? j.error : j.error.message || "The service reported an error.");
+                    said.soft = true;      // nothing had come yet: it is asked for again
+                    throw said;
+                  }
+                  if (j.usage) last.usage = j.usage;
+                  if (j.x_gonka) last.x_gonka = j.x_gonka;
+                  const choice = j.choices && j.choices[0];
+                  if (!choice) continue;
+                  // Why it stopped comes on the last piece; without it an answer that ran out of room just ends mid-sentence.
+                  if (choice.finish_reason) finish = choice.finish_reason;
+                  const d = choice.delta;
+                  if (!d) continue;
+                  const piece = { type: "delta", content: d.content || "", reasoning: d.reasoning_content || d.reasoning || "" };
+                  if (piece.content || piece.reasoning) { content += piece.content; reasoning += piece.reasoning; onEvent(piece); }
+                  for (const c of d.tool_calls || []) {
+                    const i = Number(c.index) || 0;
+                    calls[i] = calls[i] || { id: null, name: "", raw: "" };
+                    if (c.id) calls[i].id = c.id;
+                    if (c.function && c.function.name) calls[i].name = c.function.name;
+                    if (c.function && typeof c.function.arguments === "string") calls[i].raw += c.function.arguments;
+                    tell(i, false);
+                  }
+                }
+              }
+            } catch (e) {
+              // Stopped by the person: nothing of it counts. Stopped here (the window saw a model that only thinks, or a
+              // reply that went silent; see stop) or out of time: the reply broke off, and what arrived of it counts.
+              if (ctl.signal.aborted) { if (ctl.here) cut = true; else stopped = true; }
+              else if (e && e.name === "TimeoutError") cut = true;
+              // The connection broke while the reply was coming: what arrived still counts, and the answer goes on from
+              // there (see answer in renderer/use.js). When nothing had come yet, it is asked for again (below).
+              else if (content || reasoning || calls.length) cut = true;
+              else if (e && e.soft) throw e;
+              else { const lost = new Error("The Use Gonka service could not be reached. Check the internet connection and ask again."); lost.soft = true; throw lost; }
+            }
+            if (!stopped) calls.forEach((c, i) => { if (c) tell(i, true); });
+          }
+          break;
         } catch (e) {
-          // Stopped by the person: nothing of it counts. Stopped here (the window saw a model that only thinks, or a
-          // reply that went silent; see stop) or out of time: the reply broke off, and what arrived of it counts.
-          if (ctl.signal.aborted) { if (ctl.here) cut = true; else stopped = true; }
-          else if (e && e.name === "TimeoutError") cut = true;
-          else throw e;
+          if (!(e && e.soft) || ctl.signal.aborted || tries >= (num(round) > 0 ? SOFT_TRIES : 1)) throw e;
+          await pause((tries + 1) * 2000, ctl.signal);
+          if (ctl.signal.aborted) { if (ctl.here) { cut = true; break; } const stop = new Error("Stopped."); stop.stopped = true; throw stop; }
         }
-        if (!stopped) calls.forEach((c, i) => { if (c) tell(i, true); });
       }
 
       const usage = usageOf(last);
