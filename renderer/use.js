@@ -35,23 +35,8 @@
     up: `<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`,
     stop: `<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>`,
     chev: `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>`,
-    dots: `<svg viewBox="0 0 24 24" class="is-fill"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>`,
-    Ask: `<svg viewBox="0 0 24 24"><path d="M5 5.5h14A1.5 1.5 0 0120.500 7v8a1.5 1.5 0 01-1.5 1.5h-6L8.5 20v-3.5H5A1.5 1.5 0 013.5 15V7A1.5 1.5 0 015 5.500z"/></svg>`,
-    Build: `<svg viewBox="0 0 24 24"><path d="M8.5 8l-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13"/></svg>`,
-    Write: `<svg viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16 5a2.1 2.1 0 013 3L8.5 18.5z"/><path d="M14 7l3 3"/></svg>`,
-    Plan: `<svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>`
+    dots: `<svg viewBox="0 0 24 24" class="is-fill"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>`
   };
-  // Things to try first. Each is said in the person's language and asked as it reads.
-  const EXAMPLES = [
-    { kind: "Ask", q: "What is Gonka, in a few sentences?" },
-    { kind: "Build", q: "Build a web page for a bakery called Sunrise" },
-    { kind: "Write", q: "Write a short, polite message to my landlord about a broken heater" },
-    { kind: "Plan", q: "Plan three dinners for this week that share ingredients" }
-  ];
-  // An example the person put away with its x stays away on this computer.
-  const EX_KEY = "gnot.use.examplesAway";
-  const exAway = () => { try { const a = JSON.parse(localStorage.getItem(EX_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
-  const exPutAway = (q) => { try { localStorage.setItem(EX_KEY, JSON.stringify([...new Set([...exAway(), q])])); } catch (_) { /* then it comes back next time */ } };
   // where a payment's public record can be looked at: a page of GNOT's website that reads it from the chain
   const PAY_PAGE = "https://gonkanetworkonboardingtool.com/use-gonka/payment#";
   // where to write to GNOT: a page of the website with a form (no mail address is shown anywhere)
@@ -136,7 +121,6 @@
             <textarea id="h-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>
             <button class="a-send" id="h-send" aria-label="${esc(t("Send"))}" disabled>${ICON.up}</button>
           </div>
-          <div class="home-chips">${EXAMPLES.map((e, k) => { const q = t(e.q); return `<button class="home-chip" data-hex="${k}"><i>${esc(t(e.kind))}</i>${esc(q.length > 34 && q.lastIndexOf(" ", 34) > 10 ? q.slice(0, q.lastIndexOf(" ", 34)) + "…" : q)}</button>`; }).join("")}</div>
           <div class="home-ask-foot"><span id="h-left"></span></div>
         </div>
       </section>`);
@@ -157,7 +141,6 @@
     hIn.oninput = () => { if (hIn.value) hIn.dir = "auto"; else hIn.removeAttribute("dir"); hIn.style.height = "52px"; hIn.style.height = Math.min(120, Math.max(52, hIn.scrollHeight)) + "px"; hSend.disabled = !hIn.value.trim(); };
     hIn.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); fromHome(hIn.value); } };
     hSend.onclick = () => fromHome(hIn.value);
-    panel.querySelectorAll("[data-hex]").forEach((b) => { b.onclick = () => fromHome(t(EXAMPLES[Number(b.dataset.hex)].q)); });
     globeOn($("#home-globe"), { n: 150, link: 0.44, place: homePlace });
     // ready to type into, unless the person is doing something else on this screen
     if (document.body.classList.contains("on-home") && (!document.activeElement || document.activeElement === document.body) && !$("#sheet")) hIn.focus({ preventScroll: true });
@@ -980,11 +963,8 @@
           </div>
           <canvas class="a-hello-globe" aria-hidden="true"></canvas>
         </div>
-        <div class="a-starts">${EXAMPLES.map((e, k) => (exAway().includes(e.q) ? "" : `<div class="a-start-w"><button class="a-start" data-ex="${k}"><i>${ICON[e.kind]}${esc(t(e.kind))}</i><b>${esc(t(e.q))}</b></button><button class="a-start-x" data-exx="${k}" aria-label="${esc(t("Hide this example"))}" data-tip="${esc(t("Hide this example"))}">${ICON.x}</button></div>`)).join("")}</div>
         <div class="a-hello-foot" id="a-hello-foot" hidden></div>
       </div>`;
-      col.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { if (!curBusy()) ask(t(EXAMPLES[Number(b.dataset.ex)].q)); }; });
-      col.querySelectorAll("[data-exx]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); exPutAway(EXAMPLES[Number(b.dataset.exx)].q); const w = b.closest(".a-start-w"), box = w && w.parentNode; if (w) w.remove(); if (box && !box.children.length) box.remove(); }; });
       drawStat(); loadStats();
       globeOn(col.querySelector(".a-hello-globe"), { n: 100, link: 0.52 });
       renderThread.kicker();

@@ -90,12 +90,6 @@ button.a-bal-btn:hover .a-bal-note { color: var(--text); }
 .a-hello .a-kicker { font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .a-hello h1 { margin: 12px 0 10px; font-size: 38px; letter-spacing: -0.035em; line-height: 1.08; }
 .a-hello p { margin: 0; font-size: 15.5px; line-height: 1.6; color: var(--muted); max-width: 56ch; }
-.a-starts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 26px; }
-button.a-start { text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); transition: transform 0.2s var(--ease), border-color 0.2s, background 0.2s; }
-button.a-start:hover { transform: translateY(-2px); border-color: rgba(var(--glow), 0.55); background: var(--panel-2); }
-.a-start i { display: flex; align-items: center; gap: 7px; font: 500 10.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); font-style: normal; }
-.a-start i svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.a-start b { display: block; margin-top: 8px; font-size: 14.5px; font-weight: 500; line-height: 1.45; }
 
 .a-you { align-self: flex-end; max-width: min(82%, 600px); background: var(--panel-2); border: 1px solid var(--line); border-radius: 16px 16px 5px 16px; padding: 10px 15px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; animation: a-in 0.3s var(--ease-out); }
 .a-gonka { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; animation: a-in 0.3s var(--ease-out); }
@@ -285,7 +279,6 @@ button.a-pill.is-open { border-color: var(--text); color: var(--text); }
   .a-pane { left: 216px; }
   .a-thread { padding: 20px 16px 8px; }
   .a-composer { padding: 6px 16px 14px; }
-  .a-starts { grid-template-columns: minmax(0, 1fr); }
   .a-hello h1 { font-size: 28px; }
   .a-box-hint { display: none; }
 }
@@ -302,7 +295,7 @@ html:not([dir="rtl"]) body.on-use.has-bell #use.has-pane .a-pane-top { padding-r
 @media (max-width: 1080px) { html:not([dir="rtl"]) body.on-use #use.has-pane .a-head { padding-right: 104px; } html:not([dir="rtl"]) body.on-use.has-bell #use.has-pane .a-head { padding-right: 150px; } }
 /* right to left the rail is the part under those two buttons, so its top moves down instead */
 [dir="rtl"] body.on-use .use-rail { padding-top: 50px; }
-#use .a-li-main, #use .a-li-new, #use button.a-start, #use button.a-bal-btn, .a-menu button { text-align: start; }
+#use .a-li-main, #use .a-li-new, #use button.a-bal-btn, .a-menu button { text-align: start; }
 [dir="rtl"] .a-li-main em { margin-left: 0; margin-right: auto; }
 [dir="rtl"] .a-folder-in { margin: 0 15px 4px 0; padding-left: 0; padding-right: 8px; border-left: 0; border-right: 1px solid var(--line); }
 [dir="rtl"] .a-chev:not(.is-open) svg { transform: scaleX(-1); }
@@ -377,14 +370,6 @@ details.a-more-d summary { cursor: pointer; color: var(--muted); }
 .home-ask .tool-tag { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); opacity: 0.82; }
 .a-box.home-box { max-width: none; margin: 16px 0 0; background: var(--inset); }
 .home-box .a-box-hint { color: color-mix(in srgb, var(--text) 46%, var(--muted)); font-family: inherit; font-size: 12.5px; padding-left: 6px; }
-.home-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-button.home-chip {
-  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px;
-  border: 1px solid var(--line); background: var(--inset); color: color-mix(in srgb, var(--text) 70%, var(--muted));
-  transition: transform 0.15s var(--ease), border-color 0.15s, color 0.15s;
-}
-button.home-chip:hover { transform: translateY(-1px); border-color: rgba(var(--glow), 0.6); color: var(--text); background: var(--inset); }
-.home-chip i { font: 500 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-style: normal; }
 .home-ask-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px;
   border-top: 1px solid var(--line); font-size: 13px; color: color-mix(in srgb, var(--text) 46%, var(--muted));
@@ -436,8 +421,6 @@ button.home-ask-open:hover i { transform: translateX(3px); background: var(--acc
 .a-box.home-box { display: flex; align-items: flex-end; gap: 8px; margin-top: 13px; padding: 0 8px 0 0; border-radius: 16px; }
 .a-box.home-box textarea { flex: 1; min-width: 0; height: 52px; max-height: 120px; padding: 14px 6px 12px 18px; font-size: 15.5px; border-radius: 16px; }
 .a-box.home-box button.a-send { margin: 0 0 7px; }
-.home-chips { margin-top: 10px; gap: 7px; }
-button.home-chip { height: 30px; font-size: 12.5px; }
 .home-ask-foot { margin-top: 12px; padding-top: 10px; }
 
 .home-ask + .home-choices .tool-card.big {
@@ -460,7 +443,6 @@ button.home-chip { height: 30px; font-size: 12.5px; }
   .home-wrap.has-use .home-top { margin-bottom: 16px; }
   #home .home-wrap.has-use .home-foot { padding-top: 14px; }
 }
-@media (max-height: 650px) { .home-chips { display: none; } }
 
 /* the low cards: the words keep together at the top, the arrow stands in the upper corner beside the name, and the
    sentence may run the card's whole width (two lines, not three); the corner drawing has no room here */
@@ -469,9 +451,6 @@ button.home-chip { height: 30px; font-size: 12.5px; }
 .home-ask + .home-choices .tool-card.big .tool-go { position: absolute; top: 16px; inset-inline-end: 18px; grid-column: auto; grid-row: auto; }
 .home-ask + .home-choices .tool-card.big > .tool-go { position: absolute; }
 .home-ask + .home-choices .tool-art { display: none; }
-/* one row of examples; a tall window shows them all */
-.home-chips { max-height: 30px; overflow: hidden; }
-@media (min-height: 800px) { .home-chips { max-height: none; } }
 @media (max-height: 780px) {
   #home .home-wrap.has-use { padding-top: 32px; padding-bottom: 16px; }
   .home-wrap.has-use .home-top { margin-bottom: 18px; }
@@ -529,8 +508,8 @@ details.a-more-d summary { cursor: pointer; color: var(--muted); }
 .home-ask-foot { border-top: 0; padding-top: 0; }
 button.home-ask-go { position: absolute; z-index: 2; top: 16px; inset-inline-end: 18px; width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 15px; transition: transform 0.18s var(--ease-out), background 0.18s, color 0.18s, border-color 0.18s; }
 button.home-ask-go i { font-style: normal; line-height: 1; }
-.home-ask:hover:not(:has(.home-box:hover, .home-chip:hover)) { border-color: rgba(var(--glow), 0.7); box-shadow: 0 0 0 1px rgba(var(--glow), 0.22), 0 18px 44px rgba(0, 0, 0, 0.22); }
-.home-ask:hover:not(:has(.home-box:hover, .home-chip:hover)) button.home-ask-go, button.home-ask-go:hover { transform: translateX(3px); background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.home-ask:hover:not(:has(.home-box:hover)) { border-color: rgba(var(--glow), 0.7); box-shadow: 0 0 0 1px rgba(var(--glow), 0.22), 0 18px 44px rgba(0, 0, 0, 0.22); }
+.home-ask:hover:not(:has(.home-box:hover)) button.home-ask-go, button.home-ask-go:hover { transform: translateX(3px); background: var(--accent); color: var(--on-accent); border-color: transparent; }
 [dir="rtl"] .home-ask:hover button.home-ask-go { transform: translateX(-3px); }
 
 /* the card under the list of chats: its upper part is a button */
@@ -730,10 +709,9 @@ body.on-use #gnot-bell, body.on-use #gnot-look { top: 3px; }
 button.a-plus { position: relative; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--muted); border-color: var(--line); }
 button.a-plus:hover { color: var(--text); border-color: var(--line-strong); }
 button.a-plus svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-button.a-plus::after, button.a-start-x::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 9px); padding: 7px 11px; border-radius: 9px; background: var(--text); color: var(--bg);
+button.a-plus::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 9px); padding: 7px 11px; border-radius: 9px; background: var(--text); color: var(--bg);
   font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity 0.15s, transform 0.15s; z-index: 5; }
-button.a-plus:hover::after, button.a-plus:focus-visible::after, button.a-start-x:hover::after, button.a-start-x:focus-visible::after { opacity: 1; transform: none; }
-button.a-start-x::after { left: auto; right: 0; }
+button.a-plus:hover::after, button.a-plus:focus-visible::after { opacity: 1; transform: none; }
 [dir="rtl"] button.a-plus::after { left: auto; right: 0; }
 /* the whole chat is a place to drop a file on */
 .a-main { position: relative; }
@@ -754,16 +732,6 @@ button.a-start-x::after { left: auto; right: 0; }
 .a-you-file > span { display: flex; flex-direction: column; min-width: 0; }
 .a-you-file b { font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .a-you-file em { font-style: normal; font-size: 11px; line-height: 1.35; color: var(--muted); }
-/* an example can be put away */
-.a-start-w { position: relative; display: flex; min-width: 0; }
-.a-start-w > button.a-start { flex: 1; min-width: 0; padding-right: 40px; }
-button.a-start-x { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center; color: var(--muted); background: none; opacity: 0.5; transition: opacity 0.15s, background 0.15s; }
-.a-start-w:hover button.a-start-x, button.a-start-x:focus-visible { opacity: 1; }
-button.a-start-x:hover { background: var(--wash-strong); color: var(--text); }
-button.a-start-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-[dir="rtl"] button.a-start-x { right: auto; left: 8px; }
-[dir="rtl"] button.a-start-x::after { right: auto; left: 0; }
-[dir="rtl"] .a-start-w > button.a-start { padding-right: 16px; padding-left: 40px; }
 /* the code and its dashes; a code typed in: the account is being loaded */
 .a-code-dash { margin-top: 7px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .a-code-said.is-wait { display: flex; align-items: center; gap: 11px; margin-top: 12px; padding: 12px 15px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--inset); font-size: 15px; font-weight: 600; color: var(--text); }
