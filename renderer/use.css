@@ -596,6 +596,20 @@ button.a-use-btn:hover .a-use-h i { background: var(--accent); color: var(--on-a
 .a-codecard-h { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .a-codecard p { margin: 11px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
 .a-codecard .btn-row { margin-top: 13px; }
+/* the note with the code that was just made: small, under the answer. One line, the code, two buttons; the rest opens under "What is this?" */
+.a-codecard.is-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-width: 540px; padding: 10px 13px 11px; border-radius: 13px; border-color: rgba(var(--glow), 0.42); }
+.a-codecard.is-note .a-codecard-h { font-size: 13.5px; gap: 9px; }
+.a-codecard-code { font: 600 14px/1.3 var(--mono); letter-spacing: 0.05em; overflow-wrap: anywhere; color: var(--text); user-select: text; }
+.a-codecard.is-note > .btn-row { flex-basis: 100%; margin-top: 5px; gap: 8px; }
+.a-codecard.is-note .btn-row button { padding: 7px 12px; font-size: 12.5px; }
+#a-code-what { display: inline-flex; align-items: center; gap: 6px; }
+#a-code-what svg { width: 12px; height: 12px; transform: rotate(90deg); transition: transform 0.2s; }
+.a-codecard.is-open #a-code-what svg { transform: rotate(-90deg); }
+.a-codecard-more { display: none; flex-basis: 100%; margin-top: 8px; border-top: 1px solid rgba(var(--glow), 0.26); padding-top: 1px; }
+.a-codecard.is-open .a-codecard-more { display: block; }
+.a-codecard.is-note .a-codecard-more p { font-size: 13px; }
+.a-codecard-more .a-code-dash { margin-top: 9px; }
+.a-codecard-more .btn-row { margin-top: 12px; }
 .a-code-first { display: flex; align-items: center; gap: 14px; margin-top: 15px; border: 1px solid rgba(217, 164, 65, 0.6); background: rgba(217, 164, 65, 0.09); border-radius: 12px; padding: 11px 13px; }
 .a-code-first div { flex: 1; min-width: 0; }
 .a-code-first b { display: block; font-size: 14px; }

@@ -1040,24 +1040,37 @@
     if (old && old.dataset.mode === mode && old.dataset.code === code) return;
     const th = $("#a-thread"), near = FOLLOW.on;
     if (old) old.remove();
-    const el = document.createElement("div"); el.className = "a-codecard"; el.dataset.mode = mode; el.dataset.code = code;
+    const el = document.createElement("div"); el.className = "a-codecard is-note" + (U.codeMore ? " is-open" : ""); el.dataset.mode = mode; el.dataset.code = code;
+    // A small note under the answer: one line, the code, two buttons. The answer stays what the person sees;
+    // everything else about the code opens under "What is this?".
     el.innerHTML = `<div class="a-codecard-h"><i class="a-dot"></i><b>${esc(t("Your code was made. It is your account."))}</b></div>
-      <div class="a-code-big"><span>${esc(code)}</span><button data-copy="${esc(code)}">${esc(t("Copy"))}</button></div>
-      <div class="a-code-dash">${esc(t("The dashes only make it easier to read. When you type your code in, it works with or without them, in capital or small letters."))}</div>
-      <p>${esc(t("It gets you in from anywhere, and your GNK is under it. GNOT does not keep it: if you lose it, what is under it is lost. Write it down on paper."))}</p>
-      <div class="a-codecard-save">
-        <span class="a-label">${esc(t("How your chats are saved now"))}</span>
-        <p><b>${esc(w[mode].name)}.</b> ${esc(w[mode].line)}</p>
-        <p class="a-small">${esc(t("Want it another way?"))} <button id="a-code-save">${esc(t("Change it here"))}</button>${esc(t(", or later under “Your code”."))}</p>
-      </div>
-      <div class="btn-row"><button class="primary" id="a-code-ok">${esc(t("I wrote it down"))}</button><button id="a-code-more-btn">${esc(t("More about the code"))}</button></div>
-      <p class="a-codecard-have">${esc(t("Already have a code?"))} <button id="a-code-have">${esc(t("Enter it here"))}</button></p>`;
+      <div class="a-codecard-code">${esc(code)}</div>
+      <div class="btn-row"><button class="primary" id="a-code-ok">${esc(t("I wrote it down"))}</button><button id="a-code-what" aria-expanded="${U.codeMore ? "true" : "false"}">${esc(t("What is this?"))}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+      <div class="a-codecard-more">
+        <p>${esc(t("It gets you in from anywhere, and your GNK is under it. GNOT does not keep it: if you lose it, what is under it is lost. Write it down on paper."))}</p>
+        <div class="a-code-dash">${esc(t("The dashes only make it easier to read. When you type your code in, it works with or without them, in capital or small letters."))}</div>
+        <div class="a-codecard-save">
+          <span class="a-label">${esc(t("How your chats are saved now"))}</span>
+          <p><b>${esc(w[mode].name)}.</b> ${esc(w[mode].line)}</p>
+          <p class="a-small">${esc(t("Want it another way?"))} <button id="a-code-save">${esc(t("Change it here"))}</button>${esc(t(", or later under “Your code”."))}</p>
+        </div>
+        <div class="btn-row"><button data-copy="${esc(code)}">${esc(t("Copy"))}</button><button id="a-code-more-btn">${esc(t("More about the code"))}</button></div>
+        <p class="a-codecard-have">${esc(t("Already have a code?"))} <button id="a-code-have">${esc(t("Enter it here"))}</button></p>
+      </div>`;
     col.appendChild(el);
     // a person who came with a code of their own sees where it goes
     el.querySelector("#a-code-have").onclick = () => openCode("have");
     el.querySelector("#a-code-ok").onclick = () => setCodeSaved(true);
     el.querySelector("#a-code-more-btn").onclick = () => openCode();
     el.querySelector("#a-code-save").onclick = () => openCode("save");
+    el.querySelector("#a-code-what").onclick = (e) => {
+      U.codeMore = !U.codeMore;
+      el.classList.toggle("is-open", U.codeMore);
+      e.currentTarget.setAttribute("aria-expanded", U.codeMore ? "true" : "false");
+      // opened: as much of it as fits is brought into view, its first line staying in sight
+      const room = $("#a-thread");
+      if (U.codeMore && room) { const c = el.getBoundingClientRect(), r = room.getBoundingClientRect(); if (c.bottom > r.bottom - 8) room.scrollTop += Math.max(0, Math.min(c.top - r.top - 12, c.bottom - r.bottom + 12)); }
+    };
     copyButtons(el);
     // the card is not left under the edge when the reader was at the end; taller than the room, its top is shown (the code first)
     if (near && th && el.offsetHeight > th.clientHeight - 24) th.scrollTop += el.getBoundingClientRect().top - th.getBoundingClientRect().top - 12;
