@@ -374,7 +374,7 @@ function make(dir, deps = {}) {
               if (data === "[DONE]") continue;
               let j;
               try { j = JSON.parse(data); } catch (_) { continue; }
-              if (j.error) throw new Error(typeof j.error === "string" ? j.error : j.error.message || "The service reported an error.");
+              if (j.error) { const said = new Error(typeof j.error === "string" ? j.error : j.error.message || "The service reported an error."); said.said = true; throw said; }
               if (j.usage) last.usage = j.usage;
               if (j.x_gonka) last.x_gonka = j.x_gonka;
               const choice = j.choices && j.choices[0];
@@ -400,6 +400,9 @@ function make(dir, deps = {}) {
           // reply that went silent; see stop) or out of time: the reply broke off, and what arrived of it counts.
           if (ctl.signal.aborted) { if (ctl.here) cut = true; else stopped = true; }
           else if (e && e.name === "TimeoutError") cut = true;
+          // The connection broke while the reply was coming: what arrived still counts, and the answer goes on from
+          // there (see answer in renderer/use.js). An error the service itself reported stays an error.
+          else if (!(e && e.said) && (content || reasoning || calls.length)) cut = true;
           else throw e;
         }
         if (!stopped) calls.forEach((c, i) => { if (c) tell(i, true); });

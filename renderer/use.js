@@ -677,9 +677,15 @@
    * send both marks, so each case is read: none of the thinking may end up in the answer. The website has the same.
    */
   const T_OPEN = "<think>", T_CLOSE = "</think>";
-  function splitThinking(text) {
+  /**
+   * lead "thinking": the reply is taken to begin with thinking that carries no start mark (see looksLikeThinking).
+   * Then words that stand before any mark are thinking as long as no mark has come.
+   * gap: the white space the answer began with (kept for joinSeam; the answer itself comes without it).
+   */
+  function splitThinking(text, lead) {
     let s = String(text || "");
     const thinking = [];
+    if (lead === "thinking" && s.indexOf(T_OPEN) < 0 && s.indexOf(T_CLOSE) < 0) return { thinking: s.trim(), answer: "", gap: "" };
     for (let n = 0; n < 50; n++) {
       const open = s.indexOf(T_OPEN), close = s.indexOf(T_CLOSE);
       // an end mark with no start mark before it: everything before it was thinking
@@ -692,8 +698,64 @@
       if (gap < 0) { thinking.push(rest); s = s.slice(0, open); } else { thinking.push(rest.slice(0, gap)); s = s.slice(0, open) + rest.slice(gap); }
       break;
     }
-    return { thinking: thinking.map((x) => x.trim()).filter(Boolean).join("\n\n"), answer: s.replace(/^\s+/, "") };
+    return { thinking: thinking.map((t) => t.trim()).filter(Boolean).join("\n\n"), answer: s.replace(/^\s+/, ""), gap: (s.match(/^\s+/) || [""])[0] };
   }
+  /** Did the thinking of this reply come as ordinary words, with nothing but a mark where it ends? */
+  const bareThinkEnd = (text) => { const s = String(text || ""), close = s.indexOf(T_CLOSE), open = s.indexOf(T_OPEN); return close >= 0 && (open < 0 || close < open); };
+  /** Is there a think mark of either kind in this text? */
+  const hasThinkMark = (text) => { const s = String(text || ""); return s.indexOf(T_CLOSE) >= 0 || s.indexOf(T_OPEN) >= 0; };
+  /**
+   * Does this text begin as a model talking to itself, not to the person? The network's hosts do not all hand the
+   * thinking over the same way: some send it apart, some send it as ordinary words with only a mark where it ends,
+   * and until that mark arrives nothing tells the two apart but how the words read. Only the beginning is looked at.
+   */
+  const THINKS_LIKE = [
+    /^(?:the|this) (?:user|person|human)(?:'s|\u2019s)? (?:wants?|asks?|asked|is |has |needs?|said|says|would|just|requested|provided|gave|mentioned|sent|wrote|question|request|message|query|didn|did not|doesn|does not|seems|probably|might|may )/i,
+    /^(?:the|this) (?:request|question|task|prompt|query|message) (?:is|asks|wants|seems|requires|here|needs)\b/i,
+    /^(?:user|human|they)\b[^.!?\n]{0,40}\b(?:wants?|asks?|asked|is asking|are asking|needs?|said|says|requested|would like)\b/i,
+    /^(?:okay|ok|alright|all right|hmm+|well|so|now|right|first(?:ly)?|got it)[,.:!]?\s+(?:the user|the person|the request|the task|so the|let me (?!know)|let's|i need|i should|i have to|i must|i'll|i\u2019ll|i will|we need|we should|they want|they are asking|this is a|first,? i)/i,
+    /^(?:let me (?!know)|let's (?:think|see|plan|break|start|figure|consider|analy|look|design|outline|work out)|i need to|i should|i must|i have to|i will need to|i'll need to|i\u2019ll need to|i am going to|i'm going to|i\u2019m going to|we need to|we should|we have to|we are asked|we're asked)\b/i,
+    /^i think (?:the user|the person|i should|i need|i'll|i\u2019ll|we should|we need|they)\b/i,
+    /^(?:thinking|thoughts?|analysis|reasoning|my plan|plan|approach)\s*[:\n]/i,
+    /^(?:\d+[.)]\s*)?[*_#\s]*(?:analy[sz](?:e|ing)|understand(?:ing)?|deconstruct(?:ing)?|break(?:ing)? down|interpret(?:ing)?|clarify(?:ing)?|identify(?:ing)?|determin(?:e|ing)|review(?:ing)?|examin(?:e|ing)|consider(?:ing)?|plan(?:ning)?)\b[^\n]{0,40}\b(?:the request|the user|user's|user\u2019s|the task|the prompt|the question|the goal|the requirements?|the problem|the query|the input|the intent)\b/i,
+    /^(?:\u7528\u6237|\u4f7f\u7528\u8005|\u597d\u7684[,\uff0c]|\u55ef[,\uff0c]|\u9996\u5148[,\uff0c]|\u8ba9\u6211|\u6211\u9700\u8981|\u6211\u5e94\u8be5|\u6211\u4eec\u9700\u8981|\u8fd9\u4e2a\u95ee\u9898|\u8fd9\u4e2a\u8bf7\u6c42)/,
+    /^(?:\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c |\u0438\u0442\u0430\u043a, \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c|\u0445\u043e\u0440\u043e\u0448\u043e, \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c|\u043c\u043d\u0435 \u043d\u0443\u0436\u043d\u043e|\u043c\u043d\u0435 \u043d\u0430\u0434\u043e|\u043d\u0443\u0436\u043d\u043e \u043f\u043e\u043d\u044f\u0442\u044c|\u0437\u0430\u043f\u0440\u043e\u0441 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044f)/i,
+    /^(?:der (?:benutzer|nutzer|anwender) |die (?:nutzerin|benutzerin) |ich muss |ich sollte |lass mich )/i,
+    /^(?:l['\u2019]utilisateur |je dois |el usuario |la usuaria |necesito |o usu\u00e1rio |preciso )/i,
+  ];
+  // further into a text: the turns of a model talking to itself, and the words of one speaking to the person
+  const SELF_TALK = /\b(?:the user|the person|user(?:'s|\u2019s)? (?:request|question|message|intent|goal)|user (?:wants?|asks?|asked|needs?)|i need to|i should|i must|i have to|let me (?!know)|i(?:'ll|\u2019ll| will) (?:need|start|make|create|write|use|keep|add|also|just|go|do|build|include|design|put)|we need to|we should|wait[,.]|hmm+|actually[,.]|maybe i|i think i|i can (?:just|use|write|do)|should i|do i need)\b/gi;
+  const SELF_TALK_MORE = /\u7528\u6237|\u6211\u9700\u8981|\u8ba9\u6211|\u6211\u5e94\u8be5|\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b|\u043c\u043d\u0435 \u043d\u0443\u0436\u043d\u043e|\u043c\u043d\u0435 \u043d\u0430\u0434\u043e/g;
+  const TO_YOU = /\b(?:you|your|yours|you're|you\u2019re|you'll|you\u2019ll|you've|you\u2019ve)\b/gi;
+  function looksLikeThinking(text) {
+    const all = String(text || "").replace(/^[\s*_#>\u0060-]+/, "");
+    if (!all) return false;
+    const head = all.slice(0, 240);
+    if (THINKS_LIKE.some((re) => re.test(head))) return true;
+    // not at its beginning, but all through it: many turns of talking to itself, and hardly a word to the person
+    if (all.length < 500) return false;
+    const part = all.slice(0, 4000);
+    const self = (part.match(SELF_TALK) || []).length + (part.match(SELF_TALK_MORE) || []).length, you = (part.match(TO_YOU) || []).length;
+    return self >= 5 && self >= you * 2 && self * 400 >= part.length;
+  }
+  /**
+   * Two pieces of one answer, the second written after the first was cut off on the way: put together as one text.
+   * gap: the white space the second piece began with, as the model sent it.
+   */
+  function joinSeam(a, b, gap) {
+    a = String(a || ""); b = String(b || "");
+    if (!a) return b;
+    if (!b) return a;
+    // the model began again a little before the cut: what it repeated is taken once
+    const tail = a.slice(-400);
+    for (let n = Math.min(tail.length, b.length); n >= 16; n--) if (tail.slice(-n) === b.slice(0, n)) { b = b.slice(n); break; }
+    if (!b) return a;
+    if (/\s$/.test(a) || /^\s/.test(b)) return a + b;
+    if (gap) return a + (/\n/.test(gap) ? (/\n[ \t]*\n/.test(gap) ? "\n\n" : "\n") : " ") + b;
+    // cut in the middle of a word: it goes on right there; after the end of a sentence, a space
+    return a + (/[.!?:;,)\]"\u201d\u00bb]$/.test(a) ? " " : "") + b;
+  }
+  // (the block above is the website's, word for word: src/useGonkaArgs.js there)
   /** An answer that was cut off inside a block of code: the block is closed, so what follows it is not shown as code. */
   const closeFence = (text) => { const s = String(text || ""); return (s.match(/^\s*```/gm) || []).length % 2 ? s.replace(/\s+$/, "") + "\n```" : s; };
   /**
@@ -1063,6 +1125,27 @@ Only use write_file when the person asks for something to keep: a page, a progra
   const NUDGE_FILE_THERE = (name) => "Your last reply was stopped while you were still thinking, so nothing reached the person. Your notes so far are above. Do not think it all through again. " + name + " is already written. If it is whole, tell the person in a sentence or two that it is ready, and stop there. If one thing in it must be mended, mend that piece now with change_file, then say it is ready. Do not write the file again.";
   const MAX_PUSHES = 2;        // how many times in a row it is told to act, before the person is told
   const QUIET_MAX_MS = 3 * 60 * 1000;   // nothing at all arrives for this long in the middle of a reply: it is taken as broken off
+  // A reply that is cut off in the middle of the answer's words (the network ends a reply that takes too long, or a
+  // connection drops) is not the end of the answer: the model is told to go on where it stopped, and the words go
+  // on in the same place. This many times in one answer; then the person is told. The website has the same.
+  const MAX_GO_ONS = 4;
+  const GO_ON = "Your reply was cut off on the way, in the middle of what you were writing. Everything you wrote so far reached the person and stands above. Go on exactly where it stopped: write the very next words, repeat nothing, do not start over, and do not mention that it was cut off. If you were inside a block of code, go on inside it without opening it again.";
+  const NUDGE_GO_ON = "Your last reply was stopped while you were still thinking, so nothing more reached the person. Your notes are above. Do not think it through again. Go on with your answer exactly where it stopped: write the very next words now, and repeat nothing.";
+  const MAX_AGAIN = 1;         // a reply that brought nothing at all is asked for once more
+  const BROKE = () => t("(This answer was cut off before it was finished: the connection to the Gonka network broke off, and going on by itself did not work this time. What is written above is kept. Write \"go on\" to get the rest.)");
+  const LIMIT = () => t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
+  /* The hosts of the network do not all hand a model's thinking over the same way. Some send it apart from the
+   * answer. Some send it as ordinary words, with nothing but a mark where it ends, and until that mark comes
+   * nothing tells it from the answer but how it reads. So the first words of a reply are not shown until it is
+   * known what they are: see "lead" in answer. */
+  const SNIFF_CHARS = 48;      // this much of a reply is waited for before its first words are shown
+  const MAYBE_CHARS = 1500;    // a model whose thinking was seen to come as ordinary words: its first words are held back this long
+  const RECHECK_FROM = 500, RECHECK_EVERY = 400, RECHECK_TO = 6000;   // words taken for the answer are looked at again as they grow
+  const SHAPE_KEY = "gnot-use-gonka-shape", SHAPE_DAYS = 14;
+  const shapes = (() => { try { return JSON.parse(localStorage.getItem(SHAPE_KEY)) || {}; } catch (_) { return {}; } })();
+  /** how this model's thinking was last seen to arrive: "inline" (as ordinary words, with only a mark where it ends) or "" */
+  const shapeOf = (model) => { const x = shapes[model]; return x && x.how === "inline" && Date.now() - x.t < SHAPE_DAYS * 864e5 ? "inline" : ""; };
+  const noteShape = (model, how) => { if (!model || shapeOf(model) === (how === "inline" ? "inline" : "")) return; shapes[model] = { how, t: Date.now() }; try { localStorage.setItem(SHAPE_KEY, JSON.stringify(shapes)); } catch (_) { /* then it is learned again */ } };
   // said to the model when its whole reply was thinking and nothing reached the person
   const NUDGE = "Your last reply was stopped while you were still thinking, so nothing reached the person. Your notes so far are above. Do not think it all through again: act on them now. If a file is wanted, start writing it at once with write_file: the first part now (append false, about 150 lines, closing nothing at its end), the rest in further parts (append true). Otherwise answer now, briefly.";
   // said the second time in a row
@@ -1166,11 +1249,26 @@ Only use write_file when the person asks for something to keep: a page, a progra
     const { m, run, chat, msgs } = R;
     const convo = [{ role: "system", content: systemFor(folderById(chat.folderId)) }, ...historyOf(msgs, m)];
     const seen = new Map();   // the same call over and over means it is stuck
+    // carry: the words of this answer that a cut-off reply already said, and the part they stand in. The next reply goes on in them.
+    let carry = null, goOns = 0, again = 0, nowNote = "";
     for (let round = 0; ; round++) {
       if (R.stopped) return;
       if (round >= MAX_STEPS) { m.parts.push({ type: "text", text: t("Stopped after {n} steps, so this doesn't run away on its own. Ask it to carry on if it should keep going.", { n: MAX_STEPS }) }); return; }
-      m.state = "finding"; m.now = ""; drawState(m);
-      let text = null, raw = "", mind = "", nowAt = 0;
+      m.state = "finding"; m.now = nowNote; drawState(m);
+      // what a reply of this answer that was cut off on the way already said: this reply goes on in the same words
+      const base = carry ? carry.said : "";
+      let text = carry ? carry.part : null, raw = "", mind = "", nowAt = nowNote ? Date.now() : 0, said = "";
+      nowNote = "";
+      if (text) text.live = true;
+      // What the first words of this reply are taken for, as long as no think mark has come: "" not known yet
+      // (nothing is shown), "thinking" (held back: only the one line is shown), "maybe" (held back a little
+      // longer, for a model whose thinking was seen to come as ordinary words), "answer" (shown as they come).
+      let lead = "", checkAt = RECHECK_FROM, letGo = false;
+      const put = (shown, gap) => {
+        said = shown;
+        if (shown || base) { if (!text) { text = { type: "text", text: "", live: true }; m.parts.push(text); } text.text = shown ? joinSeam(base, shown, gap) : base; }
+        else if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; }
+      };
       const files = {};
       // This one ask can be stopped without stopping the answer: when the model only thinks, on and on, and when
       // nothing arrives any more. What happens then is decided below, as for any reply that broke off.
@@ -1178,7 +1276,7 @@ Only use write_file when the person asks for something to keep: a page, a progra
       const watch = () => {
         if (cutSent || R.stopped) return;
         const now = Date.now();
-        const onlyThinks = !wrote && !text && thinkSince && (mindLen > THINK_MAX_CHARS || now - thinkSince > THINK_MAX_MS);
+        const onlyThinks = !wrote && !said && thinkSince && (mindLen > THINK_MAX_CHARS || now - thinkSince > THINK_MAX_MS);
         if (onlyThinks || (heardAt && now - heardAt > QUIET_MAX_MS)) { cutSent = true; api("useStop", { id: run, here: true }).catch(() => {}); }
       };
       const watching = setInterval(watch, 1000);
@@ -1188,14 +1286,28 @@ Only use write_file when the person asks for something to keep: a page, a progra
         delta: (ev) => {
           heardAt = Date.now();
           raw += ev.content || "";
-          if (ev.reasoning) { mind += ev.reasoning; m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000); }
-          const split = splitThinking(raw), shown = cleanAnswer(split.answer);
+          if (ev.reasoning) {
+            mind += ev.reasoning; m.thinking = ((m.thinking || "") + ev.reasoning).slice(0, 6000);
+            if (lead !== "thinking") lead = "answer";       // this host sends the thinking apart: the words are the answer
+          }
+          const marked = hasThinkMark(raw);
+          if (!marked && lead !== "answer") {
+            const head = raw.replace(/^\s+/, "");
+            if (lead === "" && head) lead = looksLikeThinking(head) ? "thinking" : shapeOf(R.model) === "inline" ? "maybe" : head.length >= SNIFF_CHARS ? "answer" : "";
+            else if (lead === "maybe") { lead = looksLikeThinking(head) ? "thinking" : head.length >= MAYBE_CHARS ? "answer" : "maybe"; if (lead === "answer") letGo = true; }
+          } else if (!marked && !mind && raw.length >= checkAt && raw.length <= RECHECK_TO) {
+            // words that were taken for the answer and go on as a model talking to itself are taken back
+            checkAt = raw.length + RECHECK_EVERY;
+            if (looksLikeThinking(raw)) lead = "thinking";
+          }
+          const held = !marked && lead !== "answer";
+          const split = held ? { thinking: lead === "thinking" ? raw.trim() : "", answer: "", gap: "" } : splitThinking(raw), shown = cleanAnswer(split.answer);
           if (!shown) {
             mindLen = (mind || split.thinking).length;
             if (mindLen && !thinkSince) thinkSince = Date.now();
             watch();
-            // thinking that came first as words, and then turned out to be thinking, leaves the answer again
-            if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; redraw(m); }
+            // words that came first and then turned out to be thinking leave the answer again
+            if (said) { put("", ""); redraw(m); }
             // no words yet: what it is thinking about is shown in one line, so nobody stares at nothing
             const thought = mind || split.thinking, line = latestThought(thought);
             // a line stays long enough to be read: the thinking arrives many times a second
@@ -1206,11 +1318,14 @@ Only use write_file when the person asks for something to keep: a page, a progra
             return;
           }
           if (m.state !== "answering" || m.now) { m.state = "answering"; m.now = ""; drawState(m); }
-          if (!text) { text = { type: "text", text: "", live: true }; m.parts.push(text); }
-          text.text = shown; queueDraw(m, text);
+          const fresh = !text;
+          put(shown, split.gap);
+          if (fresh) redraw(m); else queueDraw(m, text);
         },
         tool: (ev) => {
           heardAt = Date.now(); wrote = true;
+          // a few words that were still held back, and now a file follows: they were said to the person, and stand before the file
+          if ((lead === "" || lead === "maybe") && !hasThinkMark(raw)) { lead = "answer"; const sp = splitThinking(raw), sh = cleanAnswer(sp.answer); if (sh) { put(sh, sp.gap); redraw(m); } }
           // a change to a piece of a file: its card comes, or goes on, once the change is known
           if (ev.name === "change_file") { if (text) { text.live = false; queueDraw(m, text); } if (m.state !== "writing" || m.now) { m.state = "writing"; m.now = ""; drawState(m); } return; }
           if (ev.name !== "write_file") { if (WAITS(m.state)) { m.state = "answering"; drawState(m); } return; }
@@ -1242,7 +1357,14 @@ Only use write_file when the person asks for something to keep: a page, a progra
       if (r.usage.balance != null && U.me) { U.me.balance = r.usage.balance; renderBalance(); }
       if (R.stopped || r.stopped) return;
 
-      const parts = splitThinking(r.content);
+      // How this model's thinking came is kept for its next reply: as ordinary words with only a mark where it ends, or not.
+      const marked = hasThinkMark(r.content), mdl = r.model || R.model || "";
+      if (bareThinkEnd(r.content)) noteShape(mdl, "inline");
+      else if (shapeOf(mdl) === "inline" && (r.reasoning || (letGo && !marked))) noteShape(mdl, "apart");       // this time it came the other way: forgotten
+      // Words that were held back as thinking, with no mark to the end: they were thinking, unless the model ended
+      // the reply itself with nothing but them. Then they are all it said, and they are shown.
+      const asThinking = !marked && lead === "thinking" && !(r.finish === "stop" && !r.toolCalls.length);
+      const parts = splitThinking(r.content, asThinking ? "thinking" : undefined);
       let words = cleanAnswer(parts.answer);
       const thought = [r.reasoning, parts.thinking].map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
       if (thought) m.thinking = thought.slice(0, 6000);
@@ -1251,34 +1373,58 @@ Only use write_file when the person asks for something to keep: a page, a progra
       // was stopped here. Every model says how its reply ended when it ends it itself.
       const brokeOff = !r.finish && !hitLimit;
       if (!r.toolCalls.length) {
-        if (!words && thought && (hitLimit || brokeOff)) {
+        const cutShort = hitLimit || brokeOff, more = round + 1 < MAX_STEPS;
+        // the answer ends here with a sentence that says why
+        const endWith = (note) => { put(words, parts.gap); if (text) { text.text = closeFence(text.text) + "\n\n" + note; text.live = false; } else m.parts.push({ type: "text", text: note }); redraw(m); };
+        if (!words && thought && cutShort) {
           // The whole reply was thinking, and nothing was said. The thinking is not the answer: the model is given
           // its notes back and told to act on them; after the second time in a row, the person is told.
-          if (text) { m.parts.splice(m.parts.indexOf(text), 1); text = null; }
+          put("", "");
           const made = [...m.parts].reverse().find((p) => p.type === "file" && p.stage === "done");
-          if (R.pushes < MAX_PUSHES && round + 1 < MAX_STEPS) {
+          if (R.pushes < MAX_PUSHES && more) {
             R.pushes++;
-            convo.push({ role: "assistant", content: STOPPED_THINKING(thought) }, { role: "user", content: made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN });
+            convo.push({ role: "assistant", content: STOPPED_THINKING(thought) }, { role: "user", content: base ? NUDGE_GO_ON : made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN });
             redraw(m);
             continue;
           }
+          if (base) { endWith(BROKE()); return; }
           m.parts.push({ type: "text", text: made ? t("Done. {file} is ready.", { file: made.name }) : t("It thought for so long that no room was left for the answer. Ask again, or ask for a smaller step.") });
           redraw(m);
           return;
         }
         // Some models put the whole reply inside their thinking, leaving nothing at all to show. Then that IS the
         // answer. Only when the model ended the reply itself: thinking that broke off is never the answer.
-        if (!words && thought && r.finish === "stop" && !m.parts.some((p) => p !== text)) { words = thought; m.thinking = ""; }
-        if (hitLimit) words = closeFence(words) + (words ? "\n\n" : "") + t("(This answer was cut off because it reached its length limit. Ask for the rest, or ask for something shorter.)");
-        else if (brokeOff && words) words = closeFence(words) + "\n\n" + t("(The answer broke off here. Ask for the rest.)");
-        // nothing came at all, and nothing was shown before: that is said, not left as an empty answer
-        else if (brokeOff && !words && !m.parts.some((p) => p !== text)) { if (text) m.parts.splice(m.parts.indexOf(text), 1); m.error = t("Something went wrong. Ask again in a moment."); redraw(m); return; }
-        if (words) { if (!text) { text = { type: "text", text: "" }; m.parts.push(text); } text.text = words; }
-        else if (text) m.parts.splice(m.parts.indexOf(text), 1);
+        if (!words && thought && r.finish === "stop" && !base && !m.parts.some((p) => p !== text)) { words = thought; m.thinking = ""; }
+        if (cutShort && words) {
+          // Cut off in the middle of its words. They stay, and the model goes on where they stop.
+          if (goOns < MAX_GO_ONS && more) {
+            goOns++; R.pushes = 0;
+            put(words, parts.gap);
+            carry = { part: text, said: text.text };
+            convo.push({ role: "assistant", content: words }, { role: "user", content: GO_ON });
+            nowNote = t("It was cut off on the way. Going on where it stopped.");
+            redraw(m);
+            continue;
+          }
+          endWith(hitLimit ? LIMIT() : BROKE());
+          return;
+        }
+        if (cutShort) {
+          // nothing came at all: it is asked for once more, and after that it is said
+          if (again < MAX_AGAIN && more) { again++; continue; }
+          if (base) { endWith(BROKE()); return; }
+          if (hitLimit) { endWith(LIMIT()); return; }
+          if (!m.parts.some((p) => p !== text)) { put("", ""); m.error = t("Something went wrong. Ask again in a moment."); redraw(m); return; }
+        }
+        put(words, parts.gap);
+        if (text) text.live = false;
         redraw(m);
         return;
       }
-      if (text) { if (words) text.text = words; else m.parts.splice(m.parts.indexOf(text), 1); redraw(m); }
+      put(words, parts.gap);
+      if (text) text.live = false;
+      redraw(m);
+      carry = null;        // files follow: words after them are a new piece
       let stuck = false;
       const outs = [];
       for (let i = 0; i < r.toolCalls.length; i++) {

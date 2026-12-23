@@ -440,7 +440,7 @@ const server = http.createServer((req, res) => {
   {
     check("the window: what a tool said goes back to the model whole, never cut in the middle", screen.includes("content: told(o.result) })") && !/JSON\.stringify\(o\.result\)\.slice\(/.test(screen) && screen.includes("Read a file to its end before you change it"));
     check("the window: after an allowed change the model is told how the lines read now", screen.includes("changed_at_line: about.line, reads_now: about.reads_now"));
-    check("the window: lost in thought after its file was written, the model is told the file is there, and the person that it is ready", screen.includes("content: made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN") && screen.includes("text: made ? t(\"Done. {file} is ready.\", { file: made.name }) : t(\"It thought for so long") && /NUDGE_FILE_THERE = \(name\) => "[^\n]*is already written\.[^\n]*Do not write the file again\.";/.test(screen));
+    check("the window: lost in thought after its file was written, the model is told the file is there, and the person that it is ready", screen.includes("content: base ? NUDGE_GO_ON : made ? NUDGE_FILE_THERE(made.name) : R.pushes === 1 ? NUDGE : NUDGE_AGAIN") && screen.includes("text: made ? t(\"Done. {file} is ready.\", { file: made.name }) : t(\"It thought for so long") && /NUDGE_FILE_THERE = \(name\) => "[^\n]*is already written\.[^\n]*Do not write the file again\.";/.test(screen));
     // the line heading a model's handed-back notes never shows, whole or while it arrives
     {
       const at = screen.indexOf("const THINK_MARK = "), end = screen.indexOf("const cleanAnswer = ", at);
@@ -487,8 +487,38 @@ const server = http.createServer((req, res) => {
   }
   // A built page runs, so it must run as a stranger: its own scripts and nothing more, never the app's own page.
   check("thinking that broke off is never shown as the answer: only when the model ended its reply itself", /if \(!words && thought && r\.finish === "stop" && /.test(screen) && !/if \(!words && thought && !m\.parts/.test(screen));
-  check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: made \? NUDGE_FILE_THERE\(made\.name\) : R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
-  check("a reply that broke off in its words says so", /else if \(brokeOff && words\) words = closeFence\(words\)/.test(screen) && /const brokeOff = !r\.finish && !hitLimit;/.test(screen));
+  check("a model that only thinks is stopped here, given its notes back and told to act on them", /api\("useStop", \{ id: run, here: true \}\)/.test(screen) && /content: STOPPED_THINKING\(thought\) \}, \{ role: "user", content: base \? NUDGE_GO_ON : made \? NUDGE_FILE_THERE\(made\.name\) : R\.pushes === 1 \? NUDGE : NUDGE_AGAIN \}/.test(screen) && /R\.pushes < MAX_PUSHES/.test(screen) && /R\.pushes = 0;/.test(screen) && /THINK_MAX_MS = 2 \* 60 \* 1000/.test(screen) && /clearInterval\(watching\)/.test(screen));
+  check("a reply that was cut off in its words goes on by itself, a few times, and then says why and what to do",
+    /const brokeOff = !r\.finish && !hitLimit;/.test(screen) && /if \(goOns < MAX_GO_ONS && more\) \{/.test(screen) && /convo\.push\(\{ role: "assistant", content: words \}, \{ role: "user", content: GO_ON \}\);/.test(screen)
+    && /carry = \{ part: text, said: text\.text \};/.test(screen) && /endWith\(hitLimit \? LIMIT\(\) : BROKE\(\)\);/.test(screen) && /const MAX_GO_ONS = 4;/.test(screen)
+    && /Write \\"go on\\" to get the rest\.\)/.test(screen) && !/The answer broke off here/.test(screen));
+  check("a reply that brought nothing at all is asked for once more", /if \(again < MAX_AGAIN && more\) \{ again\+\+; continue; \}/.test(screen));
+  check("the service part: a connection that breaks while a reply is coming is a reply that was cut off, not a failure",
+    /else if \(!\(e && e\.said\) && \(content \|\| reasoning \|\| calls\.length\)\) cut = true;/.test(fs.readFileSync(path.join(__dirname, "..", "src", "services", "use.js"), "utf8")));
+  // Thinking that comes as ordinary words: the page's own functions, tried on what hosts really sent (2026-12-23).
+  {
+    const a = screen.indexOf("  const T_OPEN = "), b = screen.indexOf("  /** An answer that was cut off inside a block of code");
+    const think = a > 0 && b > a ? new Function(screen.slice(a, b) + "; return { splitThinking, looksLikeThinking, bareThinkEnd, hasThinkMark, joinSeam };")() : null;
+    check("the window: the reading of thinking can be tried by itself", !!think);
+    if (think) {
+      const END = "<" + "/think>", START = "<" + "think>";
+      check("thinking with only an end mark: everything before the mark is thinking", think.splitThinking("The user wants a game. I'll plan it." + END + "\n\n\nHere it is.").answer === "Here it is." && think.bareThinkEnd("plan" + END + "answer") && !think.bareThinkEnd(START + "plan" + END + "answer"));
+      check("words held back as thinking: all of them are thinking until a mark comes", think.splitThinking("The user wants a game. I'll plan it.", "thinking").answer === "" && think.splitThinking("plan" + END + "Hi", "thinking").answer === "Hi");
+      check("a reply that begins as a model talking to itself is known by its first words",
+        ["The user wants a simple rocket game. I'll create a single HTML file", "Okay, the user is asking for a dashboard.", "Let me think about this step by step.", "We need to produce a small HTML game.", "1. **Analyze the Request:** The user wants a rocket game", "\u7528\u6237\u60f3\u8981\u4e00\u4e2a\u6e38\u620f", "\u041f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0445\u043e\u0447\u0435\u0442 \u0438\u0433\u0440\u0443"].every((x) => think.looksLikeThinking(x)));
+      check("and an answer to the person is not taken for thinking",
+        ["Gonka is a decentralized AI network: people called hosts run AI models", "Sure! Here's a simple rocket game you can play in the browser.", "Let me know if you'd like any changes to the game!", "I'll create a simple rocket game for you.", "Done. rocket.html is ready.", "To install Node.js, first download the installer from the official site.", "So, the main difference between the two is how they store data."].every((x) => !think.looksLikeThinking(x)));
+      check("a text that goes on talking to itself is known further in, and one that speaks to the person is not",
+        think.looksLikeThinking("A rocket game needs a canvas and a loop. " + "The user wants something simple, so I should keep it small. Let me plan the parts. I need to draw the rocket. Wait, the stars should move too. Actually, I'll use requestAnimationFrame. Hmm, maybe I should add a score. ".repeat(4))
+        && !think.looksLikeThinking("A rocket game needs a canvas and a loop. " + "You steer the rocket with the arrow keys, and your score grows as you dodge the rocks. When you hit one, the game ends and you can press space to start again. ".repeat(5)));
+      check("two pieces of one answer are put together as one text", think.joinSeam("The rocket fl", "ies up fast.", "") === "The rocket flies up fast." && think.joinSeam("The rocket flies.", "It is red.", "") === "The rocket flies. It is red."
+        && think.joinSeam("The rocket flies.", "It is red.", "\n\n") === "The rocket flies.\n\nIt is red." && think.joinSeam("one two three four five six seven", "four five six seven eight nine", "") === "one two three four five six seven eight nine");
+    }
+    check("the first words of a reply are not shown until it is known what they are", /let lead = "", checkAt = RECHECK_FROM, letGo = false;/.test(screen) && /const held = !marked && lead !== "answer";/.test(screen)
+      && /if \(lead !== "thinking"\) lead = "answer";/.test(screen) && /const onlyThinks = !wrote && !said && thinkSince/.test(screen)
+      && /const asThinking = !marked && lead === "thinking" && !\(r\.finish === "stop" && !r\.toolCalls\.length\);/.test(screen));
+    check("how a model's thinking came is remembered for its next reply", /if \(bareThinkEnd\(r\.content\)\) noteShape\(mdl, "inline"\);/.test(screen) && /shapeOf\(R\.model\) === "inline" \? "maybe"/.test(screen));
+  }
   check("a built page runs in a closed box: its own scripts, the pointer for a game, and nothing more", /<iframe[^>]*sandbox="allow-scripts allow-pointer-lock"/.test(screen) && (screen.match(/sandbox="/g) || []).length === 1
     && !/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals|allow-downloads|allow-presentation|allow-orientation-lock/.test(screen) && !/\.srcdoc\s*=|srcdoc="/.test(screen));
   check("the box tells the window only how large its page is and whether the pointer is held, and the window takes that from its own frame alone",
