@@ -494,7 +494,14 @@ const server = http.createServer((req, res) => {
     && /Write \\"go on\\" to get the rest\.\)/.test(screen) && !/The answer broke off here/.test(screen));
   check("a reply that brought nothing at all is asked for once more", /if \(again < MAX_AGAIN && more\) \{ again\+\+; continue; \}/.test(screen));
   check("the service part: a connection that breaks while a reply is coming is a reply that was cut off, not a failure",
-    /else if \(!\(e && e\.said\) && \(content \|\| reasoning \|\| calls\.length\)\) cut = true;/.test(fs.readFileSync(path.join(__dirname, "..", "src", "services", "use.js"), "utf8")));
+    /else if \(content \|\| reasoning \|\| calls\.length\) cut = true;/.test(fs.readFileSync(path.join(__dirname, "..", "src", "services", "use.js"), "utf8")));
+  {
+    const part = fs.readFileSync(path.join(__dirname, "..", "src", "services", "use.js"), "utf8");
+    check("the service part: a host that fails in the middle of its reply is a reply that was cut off, and its half-written file is kept",
+      /if \(content \|\| reasoning \|\| calls\.length\) \{ cut = true; continue; \}/.test(part));
+    check("the service part: a reply that fails before anything came is asked for again",
+      /said\.soft = true;/.test(part) && /if \(!\(e && e\.soft\) \|\| ctl\.signal\.aborted \|\| tries >= \(num\(round\) > 0 \? SOFT_TRIES : 1\)\) throw e;/.test(part) && /const SOFT_TRIES = 3;/.test(part));
+  }
   // Thinking that comes as ordinary words: the page's own functions, tried on what hosts really sent (2026-12-23).
   {
     const a = screen.indexOf("  const T_OPEN = "), b = screen.indexOf("  /** An answer that was cut off inside a block of code");
