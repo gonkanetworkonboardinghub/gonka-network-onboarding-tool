@@ -111,11 +111,11 @@
   window.ugHomePanel = () => (!useOn() ? "" : `
       <section class="home-ask" id="home-ask">
         <canvas class="home-ask-globe" id="home-globe" aria-hidden="true"></canvas>
-        <button class="home-ask-go" id="tool-use" aria-label="${esc(t("Open Use Gonka"))}"><i aria-hidden="true">→</i></button>
+        <button class="home-ask-go" id="tool-use"><span>${esc(t("Open Use Gonka"))}</span><i aria-hidden="true">→</i></button>
         <div class="home-ask-in">
           <div class="home-ask-head">
             <span class="tool-icon" aria-hidden="true">${ICON.use}</span>
-            <div><div class="home-ask-name"><span class="tool-name">Use Gonka</span><span class="tool-badge live">${esc(t("New"))}</span></div><span class="tool-tag">${esc(t("Ask, write, build. The Gonka network answers."))}</span></div>
+            <div><div class="home-ask-name"><span class="tool-name">Use Gonka</span></div><span class="tool-tag">${esc(t("Ask, write, build. The Gonka network answers."))}</span></div>
           </div>
           <div class="a-box home-box">
             <textarea id="h-input" rows="1" placeholder="${esc(t("Ask Gonka anything"))}" aria-label="${esc(t("Ask Gonka anything"))}"></textarea>

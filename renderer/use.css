@@ -362,11 +362,6 @@ details.a-more-d summary { cursor: pointer; color: var(--muted); }
 }
 .home-ask-name { display: flex; align-items: center; gap: 12px; }
 .home-ask .tool-name { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.16; }
-.home-ask .tool-badge {
-  white-space: nowrap; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em;
-  border: 1px solid rgba(var(--glow), 0.7); border-radius: 999px; padding: 2px 8px; color: var(--text);
-  background: color-mix(in srgb, rgb(var(--glow)) 12%, var(--panel));
-}
 .home-ask .tool-tag { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--text); opacity: 0.82; }
 .a-box.home-box { max-width: none; margin: 16px 0 0; background: var(--inset); }
 .home-box .a-box-hint { color: color-mix(in srgb, var(--text) 46%, var(--muted)); font-family: inherit; font-size: 12.5px; padding-left: 6px; }
@@ -506,11 +501,13 @@ details.a-more-d summary { cursor: pointer; color: var(--muted); }
 .home-ask { cursor: pointer; transition: border-color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out); }
 .home-ask textarea { cursor: text; }
 .home-ask-foot { border-top: 0; padding-top: 0; }
-button.home-ask-go { position: absolute; z-index: 2; top: 16px; inset-inline-end: 18px; width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 15px; transition: transform 0.18s var(--ease-out), background 0.18s, color 0.18s, border-color 0.18s; }
-button.home-ask-go i { font-style: normal; line-height: 1; }
+/* the way into Use Gonka without typing a question: a button with words, in the card's upper corner */
+button.home-ask-go { position: absolute; z-index: 2; top: 16px; inset-inline-end: 18px; height: 36px; padding: 0 13px 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 13.5px; font-weight: 600; white-space: nowrap; transition: background 0.18s, color 0.18s, border-color 0.18s; }
+button.home-ask-go i { font-style: normal; font-size: 15px; line-height: 1; transition: transform 0.18s var(--ease-out); }
 .home-ask:hover:not(:has(.home-box:hover)) { border-color: rgba(var(--glow), 0.7); box-shadow: 0 0 0 1px rgba(var(--glow), 0.22), 0 18px 44px rgba(0, 0, 0, 0.22); }
-.home-ask:hover:not(:has(.home-box:hover)) button.home-ask-go, button.home-ask-go:hover { transform: translateX(3px); background: var(--accent); color: var(--on-accent); border-color: transparent; }
-[dir="rtl"] .home-ask:hover button.home-ask-go { transform: translateX(-3px); }
+.home-ask:hover:not(:has(.home-box:hover)) button.home-ask-go, button.home-ask-go:hover { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.home-ask:hover:not(:has(.home-box:hover)) button.home-ask-go i, button.home-ask-go:hover i { transform: translateX(3px); }
+[dir="rtl"] .home-ask:hover button.home-ask-go i { transform: translateX(-3px); }
 
 /* the card under the list of chats: its upper part is a button */
 .a-rail-foot { padding: 8px; }

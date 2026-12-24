@@ -602,6 +602,7 @@ const server = http.createServer((req, res) => {
   }
 
   /* ----- the small things of this round ----- */
+  check("the home screen: the way into Use Gonka without typing is a button with words, and the card carries no \"New\" tag", screen.includes('<button class="home-ask-go" id="tool-use"><span>${esc(t("Open Use Gonka"))}</span>') && !screen.includes("tool-badge live") && fs.readFileSync(path.join(__dirname, "..", "renderer", "i18n.js"), "utf8").includes('"Open Use Gonka": {'));
   check("the window: no example questions stand on the home screen or on a new chat", !/EXAMPLES|examplesAway|data-hex|data-exx?\b|home-chip|a-start/.test(screen) && screen.includes('t("What shall Gonka do for you?")') && screen.includes('id="h-input"'));
   check("the window: the code works with or without its dashes, and the person is told so where the code is shown and where it is typed", (screen.match(/t\("The dashes only make it easier to read\. When you type your code in, it works with or without them, in capital or small letters\."\)/g) || []).length === 2 && screen.includes('t("With or without the dashes, in capital or small letters: both work.")'));
   {
