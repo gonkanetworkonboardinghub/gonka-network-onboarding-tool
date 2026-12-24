@@ -50,13 +50,15 @@
       if (dx * dx + dy * dy + dz * dz < reach * reach) links.push({ a: i, b: j, k: links.length });
     }
 
-    var S = { w: 0, h: 0, cx: 0, cy: 0, R: 1, raf: 0, drawn: 0, last: 0, t: 0, rot: o.rot || 0.6, mode: "idle", work: 0, run: 0, seen: true, dead: false, ink: "255,255,255", glow: "150,214,180", read: -9 };
+    var S = { w: 0, h: 0, cx: 0, cy: 0, R: 1, raf: 0, drawn: 0, last: 0, t: 0, rot: o.rot || 0.6, mode: "idle", work: 0, run: 0, seen: true, dead: false, empty: false, ink: "255,255,255", glow: "150,214,180", read: -9 };
 
     function size() {
       var b = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!b.width || !b.height) return false;
       S.w = b.width; S.h = b.height;
-      cv.width = Math.round(S.w * dpr); cv.height = Math.round(S.h * dpr);
+      // Giving a canvas its size empties it, even when that is the size it already has. So only when it changed.
+      var pw = Math.round(S.w * dpr), ph = Math.round(S.h * dpr);
+      if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; S.empty = true; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       var p = o.place ? o.place(S.w, S.h) : { cx: S.w / 2, cy: S.h / 2, R: Math.min(S.w, S.h) / 2 * 0.9 };
       S.cx = p.cx; S.cy = p.cy; S.R = Math.max(8, p.R);
@@ -83,7 +85,7 @@
         var x1 = p.x * cr + p.z * sr, z1 = -p.x * sr + p.z * cr, y2 = p.y * ct - z1 * st, z2 = p.y * st + z1 * ct;
         p.sx = cx + x1 * R; p.sy = cy + y2 * R; p.d = z2;             // d: -1 at the back, 1 at the front
       }
-      ctx.clearRect(0, 0, w, h);
+      ctx.clearRect(0, 0, w, h); S.empty = false;
 
       // the sphere itself: a faint body, lit from the upper left, and a rim
       var body = ctx.createRadialGradient(cx - R * 0.34, cy - R * 0.38, R * 0.05, cx, cy, R);
@@ -138,7 +140,9 @@
       if (!still) S.raf = requestAnimationFrame(frame);
     }
     function go() { if (!S.raf && !S.dead) { S.last = 0; S.raf = requestAnimationFrame(frame); } }
-    function onSize() { if (size()) go(); }
+    // The window or the canvas changed its size. A phone says so again and again while its browser bars come and go
+    // under a moving finger. When the canvas was emptied it is drawn again at once, so it never shows empty.
+    function onSize() { if (!size()) return; if (S.empty && S.drawn) draw(0); go(); }
     function onShow() { if (!document.hidden) go(); }
     function stop() {
       S.dead = true;
