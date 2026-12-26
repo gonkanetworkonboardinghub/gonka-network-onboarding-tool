@@ -228,7 +228,7 @@ function at(folder) {
     if (!st.isFile()) throw new Error("That is a folder, not a file.");
     const kind = KIND_BY_EXT[path.extname(abs).toLowerCase()];
     if (kind && kind !== "text") {
-      throw new Error(kind === "picture" ? "That is a picture, and the models on Gonka read text only."
+      throw new Error(kind === "picture" ? "That is a picture, and the Gonka network takes text only for now."
         : kind === "pdf" ? "That is a PDF, and this app can't read PDFs yet."
         : `That is a ${kind} file, and this app can only read text.`);
     }

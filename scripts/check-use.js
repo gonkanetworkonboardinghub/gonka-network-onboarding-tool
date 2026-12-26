@@ -27,6 +27,8 @@ const throwsWith = async (fn, re) => { try { await fn(); return false; } catch (
 const seen = [];                 // every request the made-up service got
 let balance = 100000000;         // 0.1 GNK
 let mode = "ok";
+let webNow = { read: true, search: true };   // what the made-up service says an answer can do on the internet
+let webMode = "ok";
 const accounts = new Map();      // login key -> { mode, pieces: name -> { t, data } }
 
 const server = http.createServer((req, res) => {
@@ -36,7 +38,7 @@ const server = http.createServer((req, res) => {
     const body = raw ? JSON.parse(raw) : null;
     seen.push({ method: req.method, url: req.url, auth: req.headers.authorization || null, body });
     // the same service as one website function, asked with ?do=
-    const fn = /^\/functions\/gnot-use\?do=(start|me|models|chat|pieces|piece|put|drop|mode)(?:&(.*))?$/.exec(req.url);
+    const fn = /^\/functions\/gnot-use\?do=(start|me|models|chat|pieces|piece|put|drop|mode|web)(?:&(.*))?$/.exec(req.url);
     if (fn) req.url = "/v1/" + (fn[1] === "chat" ? "chat/completions" : fn[1]) + (fn[2] ? "?" + fn[2] : "");
     const json = (status, v) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(v)); };
     // the service never sees a code: only a login key made from it, 64 hex digits
@@ -47,7 +49,17 @@ const server = http.createServer((req, res) => {
       if (!acc) accounts.set(key, { mode: "code", pieces: new Map() });
       return json(200, { balance_ngonka: balance, started_ngonka: 100000000 });
     }
-    if (req.url === "/v1/models") return json(200, { data: [{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", note: "", since: "2026-08-13", since_epoch: 359 }, { id: "glm-5.3-flash", name: "GLM 5.3 Flash" }, { name: "no id" }], start_ngonka: 100000000, start_full_ngonka: 100000000, per_token_ngonka: 15 });
+    if (req.url === "/v1/models") return json(200, { data: [{ id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", note: "", since: "2026-08-13", since_epoch: 359 }, { id: "glm-5.3-flash", name: "GLM 5.3 Flash" }, { name: "no id" }], start_ngonka: 100000000, start_full_ngonka: 100000000, per_token_ngonka: 15, ...(webNow === undefined ? {} : { web: webNow }) });
+    // the internet: the service searches and reads, and says in its own words when it cannot
+    if (req.url === "/v1/web") {
+      if (req.method !== "POST") return json(405, { error: { message: "POST only" } });
+      if (!known) return json(401, { error: { message: "unknown code" } });
+      if (webMode === "used") return json(429, { error: { message: "Today's searches with this code are used up. A page can still be read by its address." } });
+      if (webMode === "gone") return json(404, { error: { message: "That page does not exist (404)." } });
+      if (webMode === "slow") return setTimeout(() => json(200, { query: body.query, results: [] }), 4000);
+      if (body.kind === "search") return json(200, { query: body.query, results: [{ title: "Harbor news", url: "https://example.org/harbor", text: "The harbor opens at nine.", date: "2026-12-26" }] });
+      return json(200, { url: body.url, title: "Harbor", text: "The harbor opens at nine.", from: body.from || 0, to: 25, chars: 25, more_from: null, links: [{ text: "Tides", url: "https://example.org/tides" }] });
+    }
     if (/^\/v1\/(pieces|piece|put|drop|mode)\b/.test(req.url)) {
       if (!known) return json(401, { error: { message: "unknown code" } });
       const what = /^\/v1\/(\w+)/.exec(req.url)[1];
@@ -204,6 +216,34 @@ const server = http.createServer((req, res) => {
   check("tools: the file is seen while it is being written", seenTool.length >= 1 && seenTool[seenTool.length - 1].file === "index.html" && seenTool[seenTool.length - 1].tail.startsWith("<h1>Sunrise</h1>") && seenTool[seenTool.length - 1].name === "write_file", seenTool);
   check("tools: asked with all four, streaming", lastAsk().stream === true && lastAsk().tools.length === 4 && lastAsk().tools.map((x) => x.function.name).join() === "list_files,read_file,write_file,change_file" && lastAsk().tool_choice === "auto");
   check("without a folder only the offer of a file goes along", U.toolsFor(null).length === 1 && U.toolsFor(null)[0].function.name === "write_file");
+
+  /* ---- the internet: the service searches and reads; this app fetches nothing a model names ---- */
+  check("the service says what an answer can do on the internet", info.web && info.web.read === true && info.web.search === true, info.web);
+  same("with the internet the two tools for it go along, after the folder's", U.toolsFor("f", info.web).map((x) => x.function.name), ["list_files", "read_file", "write_file", "change_file", "search_web", "read_page"]);
+  same("and without a folder too", U.toolsFor(null, info.web).map((x) => x.function.name), ["write_file", "search_web", "read_page"]);
+  same("reading only: no search tool", U.toolsFor(null, { read: true, search: false }).map((x) => x.function.name), ["write_file", "read_page"]);
+  check("no word of the internet from the service: no tool for it", U.toolsFor("f", null).length === 4 && U.toolsFor("f", {}).length === 4 && U.toolsFor("f", "yes").length === 4);
+  webNow = undefined;
+  check("an older service that says nothing about the internet: none here", (await U.info()).web === null);
+  webNow = { read: false, search: false };
+  check("a service with the internet switched off: none here", (await U.info()).web === null);
+  webNow = { read: true, search: true };
+  const found = await U.web({ id: "w1", kind: "search", query: "harbor opening hours", lang: "en" });
+  const webAsk = seen.filter((r) => r.url === "/v1/web").pop();
+  check("a search is asked of the service, with the login key and never the code", found.results.length === 1 && found.results[0].url === "https://example.org/harbor" && webAsk.method === "POST" && /^Bearer [0-9a-f]{64}$/.test(webAsk.auth) && !JSON.stringify(webAsk).includes(CODE), webAsk);
+  same("what goes with a search: the words and the language, nothing else", webAsk.body, { kind: "search", query: "harbor opening hours", lang: "en" });
+  const pageRead = await U.web({ kind: "read", url: "https://example.org/harbor", from: 12000 });
+  same("what goes with a page: its address and where to read on", seen.filter((r) => r.url === "/v1/web").pop().body, { kind: "read", url: "https://example.org/harbor", from: 12000, lang: "" });
+  check("a page comes back with its text and its links", pageRead.title === "Harbor" && pageRead.text === "The harbor opens at nine." && pageRead.links[0].url === "https://example.org/tides");
+  webMode = "used";
+  check("searches used up: said in the service's own words, not as \"Gonka is busy\"", (await throwsWith(() => U.web({ kind: "search", query: "x" }), /^Today's searches with this code are used up/)) === true);
+  webMode = "gone";
+  check("a page that is not there: said in the service's own words", (await throwsWith(() => U.web({ kind: "read", url: "https://example.org/none" }), /^That page does not exist/)) === true);
+  webMode = "slow";
+  const slowLook = U.web({ id: "w2", kind: "search", query: "slow" }), slowAt = Date.now();
+  setTimeout(() => U.stop("w2"), 150);
+  check("Stop ends a search that is under way", (await throwsWith(() => slowLook, /./)) !== false && Date.now() - slowAt < 2500, Date.now() - slowAt);
+  webMode = "ok";
   mode = "badly";
   const packed = await U.turn({ messages: [{ role: "user", content: "Build a page" }], tools: U.toolsFor("f") });
   check("tools: a badly packed file is read out all the same, and says so", packed.toolCalls[0].how === "repaired" && packed.toolCalls[0].whole && /Bread at six/.test(packed.toolCalls[0].args.content), packed.toolCalls[0]);

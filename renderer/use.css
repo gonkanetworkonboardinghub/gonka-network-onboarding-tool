@@ -318,6 +318,14 @@ html:not([dir="rtl"]) body.on-use.has-bell #use.has-pane .a-pane-top { padding-r
 .a-think { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .a-think summary { cursor: pointer; font: 500 11.5px/1.4 var(--mono); }
 .a-think div { margin-top: 6px; padding: 9px 12px; border-left: 2px solid var(--line-strong); white-space: pre-wrap; line-height: 1.55; max-height: 220px; overflow-y: auto; }
+/* what an answer looked up on the internet: one quiet line */
+.a-web { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 12px; font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
+.a-web[hidden] { display: none; }
+.a-web-say { display: inline-flex; align-items: center; gap: 7px; margin-inline-end: 2px; }
+.a-web-say svg { width: 13px; height: 13px; flex: none; }
+.a-web a, .a-web-q { display: inline-block; max-width: 100%; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2, var(--muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.a-web a:hover { color: var(--text); border-color: var(--line-2, var(--line)); }
+.a-web-q { font-style: italic; max-width: 38ch; }
 .a-did { display: flex; align-items: center; gap: 8px; margin: 6px 0; font: 500 11.5px/1.4 var(--mono); color: var(--muted); }
 .a-did i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); flex: none; }
 .a-err { margin: 4px 0 6px; border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); border-radius: 14px; padding: 12px 15px; font-size: 14px; line-height: 1.55; }

@@ -20,7 +20,7 @@
 
   /* The sentences a person is shown when a file cannot be read. Kept here, whole, so each can be translated. */
   const WHY = {
-    picture: "Gonka's models read text only, so a picture can't be read yet.",
+    picture: "The Gonka network takes text only for now, so a picture can't be read yet.",
     media: "Sound and video can't be read.",
     old: "This is an old Office format. Save it as .docx, .xlsx, .pptx or PDF, then add it again.",
     binary: "This kind of file has no text to read.",

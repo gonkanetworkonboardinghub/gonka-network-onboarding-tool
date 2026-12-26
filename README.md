@@ -34,7 +34,9 @@ GNOT opens on a home screen of tools:
   GNOT's website. Add a file to a question with the plus button or by
   dropping it in: text, PDF, Word, Excel and PowerPoint files are read on your
   computer and their text goes with the question (pictures cannot be read
-  yet). A page or game it built can be tried right beside the chat: it runs in
+  yet). When an answer needs something current it can search the internet and
+  read a page by its address; a line under the answer's name, "From the
+  internet", shows what was searched and which pages were read. A page or game it built can be tried right beside the chat: it runs in
   a closed box, cut off from the app and your files. The only places it can
   reach on the internet are three public code-library hosts, to load a
   well-known library such as the one a 3D game is built on
@@ -150,7 +152,16 @@ The short version:
     (`src/services/use.js`). A file you add to a question is opened and read
     on your computer (`renderer/filetext.js`); the text found in it goes with
     the question, the same way and to the same places, so the same care
-    applies. The file itself is not sent.
+    applies. The file itself is not sent. When an answer uses the internet,
+    the words to search for, or the address of the page to read, go to the
+    same service. The service passes the search words to a search service and
+    fetches the page itself; the app on your computer does not open the page,
+    so the search service and the page's site see GNOT's service and not you.
+    A page is read only by an address that stands in the chat: one you wrote,
+    one a search found, or a link on a page that was read there. An address a
+    model put together by itself is not opened. Of all this the service keeps
+    only how many searches and pages a code used in a day, not what was
+    searched or read.
   - three public code-library hosts (cdnjs.cloudflare.com, cdn.jsdelivr.net
     and unpkg.com), only while you look at a page Gonka built for you in the
     app, and only if that page is built on a library from there, as a 3D

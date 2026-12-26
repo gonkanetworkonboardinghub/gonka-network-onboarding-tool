@@ -18,8 +18,13 @@
  *                                     per_token_ngonka, pay: { address, memo }, adds: [{ t, ngonka, tx }] }
  *        pay.memo is a mark of its own for the memo field, NEVER the code: a payment is a public record on the chain,
  *        and the code opens the balance. adds[].tx is the payment's transaction on the chain (64 hex digits).
- *   GET  /models                 -> { data: [{ id, name, note }], start_ngonka, per_token_ngonka }
+ *   GET  /models                 -> { data: [{ id, name, note }], start_ngonka, per_token_ngonka, web: { read, search } | null }
  *        start_ngonka is what a newcomer starts with today; 0 when the day's starting amounts are taken.
+ *        web says what an answer can do on the internet through the service: read a page, search (null: neither).
+ *   POST /web    (Bearer key)    { kind: "search", query } -> { query, results: [{ title, url, text, date? }] }
+ *                                { kind: "read", url, from } -> { url, title, text, from, to, chars, more_from, links }
+ *        The SERVICE searches and fetches; this app never fetches an address a model names. Nothing searched or read
+ *        is stored there, only how many searches and pages a code used in a day.
  *   POST /chat/completions (Bearer key)    as everywhere; each answer carries `usage`, and
  *        `x_gonka: { ngonka, balance_ngonka }`: what it cost and what is left.
  *   Chats saved "with my code" (the start; the person can change it to "on this device"):
@@ -48,6 +53,32 @@ const toolArgs = require("./toolargs");
 const workspace = require("./workspace");
 
 const OFF = "Use Gonka is not switched on in this version.";
+
+/* ---- the internet: two tools that the service carries out (see doWeb in the website's gnot-use function) ---- */
+const SEARCH_TOOL = {
+  type: "function",
+  function: {
+    name: "search_web",
+    description: "Search the internet. Gives back a few results, each with its title, its address and a short piece of its text. For what is current, and for what you are not sure of.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "What to search for: a few words, as one types them into a search engine." } }, required: ["query"] }
+  }
+};
+const READ_TOOL = {
+  type: "function",
+  function: {
+    name: "read_page",
+    description: "Read one page of the internet, by its address. Only an address that stands in this chat is opened: one the person wrote, one a search found, or a link on a page you read here. A long page comes in parts.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The page's full address, copied exactly." },
+        from: { type: "integer", description: "Only to read on in a long page: the number the last part gave. Leave it out to read from the top." }
+      },
+      required: ["url"]
+    }
+  }
+};
+const webOf = (w) => (w && typeof w === "object" && (w.read || w.search) ? { read: !!w.read, search: !!w.search } : null);
 const MAX_ANSWERS = 500;      // the list of answers kept on this computer
 const FILE_KEEP = 200000;     // a file's text is kept in its chat up to this length, so the chat shows it elsewhere too
 
@@ -141,12 +172,13 @@ function make(dir, deps = {}) {
   }
   /** On GNOT's website the service is one function, asked with ?do=start|me|models|chat; anywhere else, the usual paths. */
   const addressOf = (b, pathname, query = "") => (/\/functions\/[a-z0-9-]+$/.test(b) ? b + "?do=" + pathname.split("/")[1] + (query ? "&" + query : "") : b + pathname + (query ? "?" + query : ""));
-  async function errorOf(res) {
+  async function errorOf(res, own) {
     let body = null;
     try { body = await res.json(); } catch (_) {}
     const e = body && body.error;
     const said = typeof e === "string" ? e : (e && e.message) || "";
-    const err = new Error(
+    // own: the service's own sentence is the answer (the internet: "today's searches are used up", "the page did not open")
+    const err = new Error(own && said && res.status !== 401 && res.status !== 402 ? said :
       res.status === 402 ? "Your GNK is used up. Add GNK to go on."
         : res.status === 401 || (res.status === 403 && !said) ? "Use Gonka does not know this code."
           : res.status === 429 ? "Gonka is busy right now. Wait a moment and ask again."
@@ -154,7 +186,7 @@ function make(dir, deps = {}) {
     err.status = res.status;
     return err;
   }
-  async function call(pathname, { method = "GET", body, code, auth = true, signal, timeout = 30000, query = "" } = {}) {
+  async function call(pathname, { method = "GET", body, code, auth = true, signal, timeout = 30000, query = "", own = false } = {}) {
     const headers = { "Content-Type": "application/json" };
     if (auth) {
       const c = code || codeOf();
@@ -176,7 +208,7 @@ function make(dir, deps = {}) {
       lost.soft = !late;      // a connection that could not be made: turn asks again (see there)
       throw lost;
     }
-    if (!res.ok) throw await errorOf(res);
+    if (!res.ok) throw await errorOf(res, own);
     return res;
   }
 
@@ -242,8 +274,23 @@ function make(dir, deps = {}) {
     const j = await (await call("/models", { auth: false })).json();
     return {
       models: ((j && j.data) || []).map((m) => ({ id: String(m.id || ""), name: String(m.name || m.id || ""), note: String(m.note || ""), since: Date.parse(m.since) || 0, sinceEpoch: num(m.since_epoch) })).filter((m) => m.id),
-      start: num(j && j.start_ngonka), startFull: num(j && j.start_full_ngonka) || num(j && j.start_ngonka), perToken: Number(j && j.per_token_ngonka) || 0
+      start: num(j && j.start_ngonka), startFull: num(j && j.start_full_ngonka) || num(j && j.start_ngonka), perToken: Number(j && j.per_token_ngonka) || 0,
+      web: webOf(j && j.web)        // what an answer can do on the internet here: { read, search }, or null
     };
+  }
+  /**
+   * The internet, for an answer that needs it: one search, or one page. The service does it; this computer fetches
+   * nothing a model names. What comes back is what the model is told. id: the answer it belongs to, so that Stop ends it.
+   */
+  const looking = new Map();
+  async function web({ id, kind, query, url, from, lang } = {}) {
+    const k = kind === "search" ? "search" : "read";
+    const body = k === "search" ? { kind: k, query: String(query || "").slice(0, 300), lang: String(lang || "").slice(0, 5) }
+      : { kind: k, url: String(url || "").slice(0, 2000), from: Math.max(0, Math.floor(Number(from) || 0)), lang: String(lang || "").slice(0, 5) };
+    const ctl = new AbortController();
+    if (id) looking.set(id, ctl);
+    try { return await (await call("/web", { method: "POST", body, signal: ctl.signal, timeout: 45000, own: true })).json(); }
+    finally { if (id && looking.get(id) === ctl) looking.delete(id); }
   }
   const models = async () => (await info()).models;
   /** How much Use Gonka was used by everyone since it opened: accounts, answers and tokens, and which model answered
@@ -459,6 +506,8 @@ function make(dir, deps = {}) {
 
   /** Stops an ask. here: only this one ask is ended, as a reply that broke off; the answer it belongs to goes on. */
   function stop(id, { here = false } = {}) {
+    const look = looking.get(id);
+    if (look && !here) { looking.delete(id); look.abort(); }      // it was looking something up: that ends too
     const ctl = running.get(id);
     if (ctl) { if (here) ctl.here = true; ctl.abort(); }
     return !!ctl;
@@ -720,14 +769,18 @@ function make(dir, deps = {}) {
   const wsRead = ({ folderId, file } = {}) => toolsAt(folderId).read(file);
 
   return {
-    status, start, setCode, me, info, stats, models, setModel, setAsk, setCodeSaved, turn, peek, stop, noteAnswer, answers,
+    status, start, setCode, me, info, web, stats, models, setModel, setAsk, setCodeSaved, turn, peek, stop, noteAnswer, answers,
     listChats, loadChat, saveChat, changeChat, deleteChat,
     sync, flush, setChatsMode, exportFile, importFile,
     // is anything still waiting to be saved with the code, or to be deleted there?
     hasWaiting: () => waiting.size > 0 || (withCode() && syncState().gone.length > 0),
     folders, addFolder, changeFolder, removeFolder, wsDescribe, wsRun, wsPath, wsRead,
     // With a folder: look, read, write. Without one the model may still offer a file; the person is then asked where it may go.
-    toolsFor: (folderId) => (folderId ? workspace.TOOLS : workspace.TOOLS.filter((x) => x.function.name === "write_file")),
+    // When the service says an answer can use the internet, the two tools for it go along too.
+    toolsFor: (folderId, webNow) => {
+      const w = webOf(webNow);
+      return [...(folderId ? workspace.TOOLS : workspace.TOOLS.filter((x) => x.function.name === "write_file")), ...(w && w.search ? [SEARCH_TOOL] : []), ...(w && w.read ? [READ_TOOL] : [])];
+    },
     needsPermission: (name) => workspace.NEEDS_PERMISSION.has(name)
   };
 }

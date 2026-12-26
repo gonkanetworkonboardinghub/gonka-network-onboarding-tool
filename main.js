@@ -776,8 +776,10 @@ ipcMain.handle("use:fileOpen", useWrap(async ({ again, code } = {}) => {
 }));
 ipcMain.handle("use:setModel", useWrap(async ({ id }) => useGonka.setModel(id)));
 ipcMain.handle("use:setAsk", useWrap(async ({ mode }) => useGonka.setAsk(mode)));
-ipcMain.handle("use:turn", useWrap(async ({ id, model, messages, folderId, round }) =>
-  useGonka.turn({ id: String(id || ""), model, messages, tools: useGonka.toolsFor(folderId || null), round: Number(round) || 0 }, useEvent(String(id || "")))));
+ipcMain.handle("use:turn", useWrap(async ({ id, model, messages, folderId, round, web }) =>
+  useGonka.turn({ id: String(id || ""), model, messages, tools: useGonka.toolsFor(folderId || null, web || null), round: Number(round) || 0 }, useEvent(String(id || "")))));
+// The internet for an answer: one search, or one page, done by the Use Gonka service.
+ipcMain.handle("use:web", useWrap(async ({ id, kind, query, url, from, lang }) => useGonka.web({ id: String(id || ""), kind, query, url, from, lang })));
 ipcMain.handle("use:stop", useWrap(async ({ id, here }) => useGonka.stop(String(id || ""), { here: here === true })));
 ipcMain.handle("use:noteAnswer", useWrap(async (a) => useGonka.noteAnswer(a)));
 ipcMain.handle("use:chats", useWrap(async () => useGonka.listChats()));

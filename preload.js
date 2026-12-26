@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld("gonka", {
   useSetModel: call("use:setModel"),
   useSetAsk: call("use:setAsk"),
   useTurn: call("use:turn"),
+  useWeb: call("use:web"),
   useStop: call("use:stop"),
   useNoteAnswer: call("use:noteAnswer"),
   useChats: call("use:chats"),
