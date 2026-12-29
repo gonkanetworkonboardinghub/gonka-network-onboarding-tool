@@ -760,6 +760,8 @@ function make(dir, deps = {}) {
   }
   const wsDescribe = ({ folderId, name, args } = {}) => toolsAt(folderId).describe(name, args || {});
   const wsRun = ({ folderId, name, args } = {}) => toolsAt(folderId).run(name, args || {});
+  /** One file of a chosen folder goes to the computer's bin. `trash` is the system's own (main.js hands it over). */
+  const wsDelete = ({ folderId, args } = {}, trash) => toolsAt(folderId).remove((args || {}).file, trash);
   /** The full path of a file inside a chosen folder, for opening it. Refused when it would land outside. */
   const wsPath = ({ folderId, file } = {}) => {
     const abs = toolsAt(folderId).resolveInside(file);
@@ -774,8 +776,8 @@ function make(dir, deps = {}) {
     sync, flush, setChatsMode, exportFile, importFile,
     // is anything still waiting to be saved with the code, or to be deleted there?
     hasWaiting: () => waiting.size > 0 || (withCode() && syncState().gone.length > 0),
-    folders, addFolder, changeFolder, removeFolder, wsDescribe, wsRun, wsPath, wsRead,
-    // With a folder: look, read, write. Without one the model may still offer a file; the person is then asked where it may go.
+    folders, addFolder, changeFolder, removeFolder, wsDescribe, wsRun, wsDelete, wsPath, wsRead,
+    // With a folder: look, read, write, delete. Without one the model may still offer a file; the person is then asked where it may go.
     // When the service says an answer can use the internet, the two tools for it go along too.
     toolsFor: (folderId, webNow) => {
       const w = webOf(webNow);

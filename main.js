@@ -796,7 +796,8 @@ ipcMain.handle("use:folderPick", useWrap(async () => {
 ipcMain.handle("use:folderChange", useWrap(async ({ id, change }) => useGonka.changeFolder(id, change || {})));
 ipcMain.handle("use:folderRemove", useWrap(async ({ id }) => useGonka.removeFolder(id)));
 ipcMain.handle("use:wsDescribe", useWrap(async (a) => useGonka.wsDescribe(a)));
-ipcMain.handle("use:wsRun", useWrap(async (a) => useGonka.wsRun(a)));
+// Deleting a file never removes it for good: it goes to the system's own bin (Recycle Bin, Trash), where the person finds it again.
+ipcMain.handle("use:wsRun", useWrap(async (a) => (a && a.name === "delete_file" ? useGonka.wsDelete(a, (abs) => shell.trashItem(abs)) : useGonka.wsRun(a))));
 ipcMain.handle("use:wsRead", useWrap(async (a) => useGonka.wsRead(a)));
 // A file Gonka wrote is text, and what the system does with a file goes by its name: a page opens in the
 // browser, a note in the editor, but a script would RUN. So only kinds that open as something to read are

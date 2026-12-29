@@ -214,15 +214,15 @@ const server = http.createServer((req, res) => {
   check("tools: the call is read once all of it has come", turn.toolCalls.length === 1 && turn.toolCalls[0].id === "c1" && turn.toolCalls[0].name === "write_file" && turn.toolCalls[0].args.file === "index.html" && turn.toolCalls[0].args.content === "<h1>Sunrise</h1>\n" && turn.toolCalls[0].how === "clean" && turn.toolCalls[0].whole && turn.content === "One moment. ", turn);
   const seenTool = watched.filter((e) => e.type === "tool");
   check("tools: the file is seen while it is being written", seenTool.length >= 1 && seenTool[seenTool.length - 1].file === "index.html" && seenTool[seenTool.length - 1].tail.startsWith("<h1>Sunrise</h1>") && seenTool[seenTool.length - 1].name === "write_file", seenTool);
-  check("tools: asked with all four, streaming", lastAsk().stream === true && lastAsk().tools.length === 4 && lastAsk().tools.map((x) => x.function.name).join() === "list_files,read_file,write_file,change_file" && lastAsk().tool_choice === "auto");
+  check("tools: asked with all five, streaming", lastAsk().stream === true && lastAsk().tools.length === 5 && lastAsk().tools.map((x) => x.function.name).join() === "list_files,read_file,write_file,change_file,delete_file" && lastAsk().tool_choice === "auto");
   check("without a folder only the offer of a file goes along", U.toolsFor(null).length === 1 && U.toolsFor(null)[0].function.name === "write_file");
 
   /* ---- the internet: the service searches and reads; this app fetches nothing a model names ---- */
   check("the service says what an answer can do on the internet", info.web && info.web.read === true && info.web.search === true, info.web);
-  same("with the internet the two tools for it go along, after the folder's", U.toolsFor("f", info.web).map((x) => x.function.name), ["list_files", "read_file", "write_file", "change_file", "search_web", "read_page"]);
+  same("with the internet the two tools for it go along, after the folder's", U.toolsFor("f", info.web).map((x) => x.function.name), ["list_files", "read_file", "write_file", "change_file", "delete_file", "search_web", "read_page"]);
   same("and without a folder too", U.toolsFor(null, info.web).map((x) => x.function.name), ["write_file", "search_web", "read_page"]);
   same("reading only: no search tool", U.toolsFor(null, { read: true, search: false }).map((x) => x.function.name), ["write_file", "read_page"]);
-  check("no word of the internet from the service: no tool for it", U.toolsFor("f", null).length === 4 && U.toolsFor("f", {}).length === 4 && U.toolsFor("f", "yes").length === 4);
+  check("no word of the internet from the service: no tool for it", U.toolsFor("f", null).length === 5 && U.toolsFor("f", {}).length === 5 && U.toolsFor("f", "yes").length === 5);
   webNow = undefined;
   check("an older service that says nothing about the internet: none here", (await U.info()).web === null);
   webNow = { read: false, search: false };
@@ -349,6 +349,33 @@ const server = http.createServer((req, res) => {
   }
   // a piece of a file is changed without writing the file again
   fs.writeFileSync(path.join(work, "game.js"), "var speed = 0;\nfunction step() {\n  speed += 1;\n  draw();\n}\nfunction draw() {\n  paint(speed);\n}\n");
+  // ---- deleting: one file, into the computer's bin, never for good from here ----
+  {
+    fs.writeFileSync(path.join(work, "old-note.md"), "old\n"); fs.mkdirSync(path.join(work, "sub"), { recursive: true }); fs.writeFileSync(path.join(work, "sub", "deep.txt"), "deep\n");
+    const bin = [];
+    const trash = async (abs) => { bin.push(abs); fs.renameSync(abs, abs + ".in-the-bin"); };
+    const says = U.wsDescribe({ folderId: fid, name: "delete_file", args: { file: "old-note.md" } });
+    check("a delete is described first: which file, and nothing is gone yet", says.file === "old-note.md" && says.deletes === true && fs.existsSync(path.join(work, "old-note.md")));
+    check("the engine deletes nothing through the ordinary run", (await throwsWith(() => U.wsRun({ folderId: fid, name: "delete_file", args: { file: "old-note.md" } }), /into the computer's bin/)) === true && fs.existsSync(path.join(work, "old-note.md")));
+    check("without the system's bin nothing is deleted", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "old-note.md" } }), /nothing was deleted/)) === true && fs.existsSync(path.join(work, "old-note.md")));
+    const gone = await U.wsDelete({ folderId: fid, args: { file: "old-note.md" } }, trash);
+    check("a delete hands the file to the bin, and only that file", gone.deleted === true && gone.file === "old-note.md" && bin.length === 1 && bin[0] === path.join(fs.realpathSync(work), "old-note.md") && !fs.existsSync(path.join(work, "old-note.md")) && fs.existsSync(path.join(work, "old-note.md.in-the-bin")));
+    const deep = await U.wsDelete({ folderId: fid, args: { file: "sub/deep.txt" } }, trash);
+    check("a file in a subfolder is deleted by its path", deep.file === "sub/deep.txt" && !fs.existsSync(path.join(work, "sub", "deep.txt")));
+    const n = bin.length;
+    check("a folder is not deleted", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "sub" } }, trash), /folder/)) === true && fs.existsSync(path.join(work, "sub")));
+    check("nor the chosen folder itself", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "." } }, trash), /folder itself/)) === true && (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "" } }, trash), /No file name/)) === true);
+    check("a file that is not there is said so", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "nope.txt" } }, trash), /There is no "nope.txt"/)) === true);
+    for (const [name, file] of [["..", "../outside/secret.txt"], ["an absolute path", path.join(outside, "secret.txt")]]) {
+      check(`deleting through ${name} is refused`, (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file } }, trash), /outside the folder/)) === true && fs.existsSync(path.join(outside, "secret.txt")));
+    }
+    if (fs.existsSync(path.join(work, "way-out"))) check("a link is not deleted, nor what it points to", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "way-out" } }, trash), /outside the folder|link/)) === true && fs.existsSync(path.join(outside, "secret.txt")));
+    check("nothing else reached the bin", bin.length === n);
+    check("a bin that fails leaves the file and says so", (await throwsWith(() => U.wsDelete({ folderId: fid, args: { file: "parts.md" } }, async () => { throw new Error("no bin"); }), /could not move "parts.md" to its bin/)) === true && fs.existsSync(path.join(work, "parts.md")));
+    check("deleting needs a yes, like writing", U.needsPermission("delete_file") === true && U.needsPermission("write_file") === true && U.needsPermission("read_file") === false);
+    const M = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+    check("the app's bin is the system's own: a file is trashed, never unlinked", /a.name === "delete_file" \? useGonka\.wsDelete\(a, \(abs\) => shell\.trashItem\(abs\)\)/.test(M) && !/unlinkSync|rmSync|fs\.rm\(|fs\.unlink\(/.test(fs.readFileSync(path.join(__dirname, "..", "src", "services", "workspace.js"), "utf8")));
+  }
   const chg = U.wsDescribe({ folderId: fid, name: "change_file", args: { file: "game.js", find: "  speed += 1;", replace: "  speed += 2;" } });
   check("a change tells the model how the lines read now", chg.reads_now && chg.reads_now.from_line === 1 && chg.reads_now.to_line === 5 && chg.reads_now.text === "var speed = 0;\nfunction step() {\n  speed += 2;\n  draw();\n}", chg.reads_now);
   {
@@ -485,10 +512,41 @@ const server = http.createServer((req, res) => {
     {
       const at = screen.indexOf("const THINK_MARK = "), end = screen.indexOf("const cleanAnswer = ", at);
       const noMark = at > 0 && end > at ? new Function(screen.slice(at, end).replace(/\/\*\*[\s\S]*?\*\//g, "") + "; return { noMark, THINK_MARK };")() : null;
-      check("the window: the line heading handed-back notes is taken out of what is shown", !!noMark && noMark.noMark(noMark.THINK_MARK + "\n\nThe file is complete.").trim() === "The file is complete." && noMark.noMark("Fine. " + noMark.THINK_MARK.slice(0, 40)) === "Fine. " && noMark.noMark("A sum (2 + 2) stays, and so does (I was there).") === "A sum (2 + 2) stays, and so does (I was there)." && screen.includes("const cleanAnswer = (text) => noMark(text)") && screen.includes("THINK_MARK + \"\\n\\n\" + notesOf(thinking)"));
+      check("the window: the line heading handed-back notes is taken out of what is shown", !!noMark && noMark.noMark(noMark.THINK_MARK + "\n\nThe file is complete.").trim() === "The file is complete." && noMark.noMark("Fine. " + noMark.THINK_MARK.slice(0, 40)) === "Fine. " && noMark.noMark("A sum (2 + 2) stays, and so does (I was there).") === "A sum (2 + 2) stays, and so does (I was there)." && screen.includes("const cleanAnswer = (text) => noNotes(noMark(text))") && screen.includes("THINK_MARK + \"\\n\\n\" + notesOf(thinking)"));
+    }
+    // the app's notes about tools are never shown as the model's words, and a model that only writes one is told so
+    {
+      const at = screen.indexOf("const NOTE_BLOCK = "), end = screen.indexOf("const cleanAnswer = ", at);
+      const N = at > 0 && end > at ? new Function(screen.slice(at, end) + "; return { noNotes, fakedNote, claimsChange, claimsDelete };")() : null;
+      check("the window: a line that says a file was saved, written by the model itself, is taken out of what is shown", !!N && N.noNotes("Let me rewrite it.\n\n[The file osu-clone.html was saved.]\n\nDone.").replace(/\n{2,}/g, "\n") === "Let me rewrite it.\nDone." && N.fakedNote("x [The file osu-clone.html was saved.] y") === "file");
+      check("the window: so is a copy of the app's own note, whole or still arriving", !!N && N.noNotes("[Note from the app, not written by the person. What your tool calls did in your reply before this message:\n- Your tool call created a.html (3 lines).\nEnd of the note.]\nHello") === "\nHello" && N.noNotes("Fine. [The file a.html was sa") === "Fine. " && N.fakedNote("[Note from the app, x\n- y\nEnd of the note.]") === "file");
+      check("the window: words that are no such note stay", !!N && N.noNotes("A list [1] and [the file] stay.") === "A list [1] and [the file] stay." && N.fakedNote("The file was saved in [folder].") === "" && N.fakedNote("[For this answer the internet was used. Searched: \"x\".]") === "web");
+      check("the window: words that say one of the chat's files was changed are noticed, in more than one language", !!N && N.claimsChange("Done — osu-clone.html is rebuilt from scratch.", ["osu-clone.html"]) === "osu-clone.html" && N.claimsChange("Я исправил ошибку в game.js.", ["game.js"]) === "game.js" && N.claimsChange("osu-clone.html draws circles and sliders.", ["osu-clone.html"]) === "" && N.claimsChange("I fixed it.", ["osu-clone.html"]) === "");
+      check("the window: words that say a file of the chat was deleted are noticed, and told apart from a change", !!N && N.claimsDelete("Clock.html has been deleted.", ["clock.html"]) === "clock.html" && N.claimsDelete("Файл game.js удалён.", ["game.js"]) === "game.js" && N.claimsDelete("I fixed the bug in game.js.", ["game.js"]) === "" && N.claimsDelete("clock.html was not deleted.", ["clock.html"]) === "" && N.claimsDelete("old.html has been deleted.", ["clock.html"]) === "");
+      check("the window: a sentence that says something was not done is no such claim", !!N && N.claimsChange("It was not deleted: there is no nope.html. The files here: index.html.", ["index.html"]) === "" && N.claimsChange("Я ничего не менял в game.js.", ["game.js"]) === "" && N.claimsChange("I could not find the bug. I rewrote the loop in game.js anyway.", ["game.js"]) === "game.js");
+      check("the window: a file deleted in a chat on the website keeps its text and can be shown as brought back", screen.includes('(st === "deleted" && !p.folderId && p.verb !== "delete")') && screen.includes('t("brought back")') && /"brought back": \{ ru: /.test(fs.readFileSync(path.join(__dirname, "..", "renderer", "i18n.js"), "utf8")));
+      const ans = screen.slice(screen.indexOf("async function answer(R, tot)"), screen.indexOf("const TOLD_MAX"));
+      check("the window: a file that is said to be deleted and is still there: the model is told to delete it, and the words are taken back", /const gone = names\.length \? claimsDelete\(words, names\) : "";/.test(ans) && /gone \? NOT_DELETED\(gone\) : NOT_CHANGED\(mine\)/.test(ans) && /const untrue = \(faked === "file" && !acted\) \|\| \(faked === "web" && !!R\.web && !R\.webPart\) \|\| !!gone;/.test(ans) && /const NOT_DELETED = \(name\) => "You wrote that "/.test(screen));
+      check("the window: plain words about a change are asked about only when no tool was called in the answer, and words that say what did not happen are taken back", /const names = !faked && !acted && !seen\.size && chat\.folderId \? \[/.test(ans) && /const mine = !gone && names\.length && !hinted \? claimsChange\(words, names\)/.test(ans) && /if \(untrue\) put\("", ""\);/.test(ans));
+      check("the window: an answer that only says it saved a file is told that nothing happened, at most twice, then the person is told", /const faked = fakedNote\(parts\.answer\), acted = m\.parts\.some\(\(p\) => p\.type === "file"\);/.test(ans) && /if \(more && !cutShort && \(untrue \|\| mine\) && claims < MAX_CLAIMS\) \{\s*claims\+\+;/.test(ans) && /NOT_SAVED\(!!chat\.folderId\)/.test(ans) && ans.includes('t("(It said a file was saved, changed or deleted, but nothing happened to any file. Ask again.)")') && /const MAX_CLAIMS = 2;/.test(screen));
+      const hist = screen.slice(screen.indexOf("const noteOfFile = "), screen.indexOf("/** A file waits here"));
+      check("the window: what the tools did is told with the person's next words, never as the model's own", /content: \(notes\.length \? appNote\(notes\) \+ "\\n\\n" : ""\) \+ \(m\.text \|\| ""\)/.test(hist) && /p\.type === "text" \? noNotes\(p\.text\)\.trim\(\) : ""/.test(hist) && !/\[The file \$\{p\.name\} was saved\.\]/.test(screen));
+    }
+    // a file is deleted only after it was described and, when asked for, allowed; this chat's cards of it say so
+    {
+      const at = screen.indexOf("async function doDelete("), end = screen.indexOf("function haltChat(", at), body = at > 0 && end > at ? screen.slice(at, end) : "";
+      const describes = body.indexOf('api("useWsDescribe", { folderId: chat.folderId, name: "delete_file"'), asks = body.indexOf("await gate(R, tot)"), runs = body.indexOf('api("useWsRun", { folderId: chat.folderId, name: "delete_file", args: { file: name } })');
+      check("the window: a delete is described, then asked for, then done, in that order", describes > 0 && asks > describes && runs > asks, { describes, asks, runs });
+      check("the window: a file this chat did not make is asked for either way before it is deleted", /p\.must = !savedHere\(R, name\);\s*const asking = askOf\(chat\) !== "auto" \|\| p\.must;/.test(body));
+      check("the window: a delete that is not allowed deletes nothing", /if \(a !== "allow"\) \{ p\.stage = "denied"; redraw\(m\); return \{ refused: true/.test(body) && body.split('api("useWsRun"').length === 2);
+      check("the window: once deleted, this chat's cards of the file hand out its text no more", /q\.stage = "deleted"; delete q\.content; delete q\.whole;/.test(body));
+      const table = fs.readFileSync(path.join(__dirname, "..", "renderer", "i18n.js"), "utf8");
+      const need = ["Gonka wants to delete {file} from {folder}", "The file goes to your computer's Recycle Bin or Trash, so you can get it back.", "deleted from {folder}", "deleted", "not deleted", "Done. {file} is deleted.", "(It said a file was saved, changed or deleted, but nothing happened to any file. Ask again.)", "When Gonka makes, changes or deletes a file in your folder:", "Either way, it asks which folder it may use, and before it first changes or deletes a file that this chat did not make."];
+      const missing = need.filter((k) => { const a = table.indexOf("    " + JSON.stringify(k) + ": {"); if (a < 0) return true; const line = table.slice(a, table.indexOf("\n", a)); return !["ru", "zh", "hi", "es", "ar", "fr", "pt", "de", "it", "pl"].every((l) => line.includes(" " + l + ": \"")) || !screen.includes(JSON.stringify(k)); });
+      check("the window: every new sentence is on the screen and in all ten other languages", missing.length === 0, missing);
     }
     // a change to a piece of a file: asked for like any write, and what was shown is what is written
-    const at = screen.indexOf("async function doChange("), end = screen.indexOf("function haltChat(", at), body = at > 0 && end > at ? screen.slice(at, end) : "";
+    const at = screen.indexOf("async function doChange("), end = screen.indexOf("async function doDelete(", at), body = at > 0 && end > at ? screen.slice(at, end) : "";
     const describes = body.indexOf('api("useWsDescribe", { folderId: chat.folderId, name: "change_file"'), asks = body.indexOf("await gate(R, tot)"), writes = body.indexOf('api("useWsRun", { folderId: chat.folderId, name: "write_file", args: { file: name, content: about.whole, append: false } })');
     check("the window: a change is described, then asked for, then written, in that order, and written as it was shown", describes > 0 && asks > describes && writes > asks, { describes, asks, writes });
     check("the window: a change that is not allowed writes nothing and says the file is as it was", /if \(a !== "allow"\) \{ asItWas\(""\); return \{ refused: true/.test(body) && body.split('api("useWsRun"').length === 2);
