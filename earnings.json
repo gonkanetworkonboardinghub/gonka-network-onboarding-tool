@@ -1,8 +1,8 @@
 {
-  "asOf": "2026-12-29T02:31:02.810Z",
+  "asOf": "2026-12-29T07:44:45.602Z",
   "epoch": {
     "index": 504,
-    "hours": 23.206038055555556,
+    "hours": 23.2558525,
     "mintedGnk": 254474.929735462,
     "basis": "typical",
     "typicalShare": 0.8908460303912495,
@@ -18,42 +18,32 @@
     "totalWeight": 2502376,
     "participants": 22,
     "gnkPerWeight": 0.09059309272025007,
-    "networkGnkPerDay": 193580.87926516755
+    "networkGnkPerDay": 193166.22562236254
   },
   "price": {
-    "usd": 0.074933,
+    "usd": 0.074931,
     "sources": [
       {
         "name": "CoinGecko",
-        "usd": 0.074933
+        "usd": 0.074931
       }
     ]
   },
   "vesting": {
     "epochs": 180,
-    "days": 174.04528541666664
+    "days": 174.41889375000002
   },
   "minting": {
-    "gnkPerDay": 263181.4314459839,
+    "gnkPerDay": 262617.692198172,
     "weight": 2502376,
     "per": 594,
     "h100": 4212.754208754209,
-    "perH100PerDay": 62.47253421504779,
+    "perH100PerDay": 62.33871694969667,
     "lessPerEpoch": 0.00047488720535981965,
-    "halfYears": 3.863059392191152
+    "halfYears": 3.871351895935962
   },
   "setupsWhole": true,
   "setups": [
-    {
-      "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-      "gpuClass": "B200",
-      "gpuCount": 2
-    },
-    {
-      "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-      "gpuClass": "H200",
-      "gpuCount": 2
-    },
     {
       "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
       "gpuClass": "B300",
@@ -61,17 +51,12 @@
     },
     {
       "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-      "gpuClass": "H100",
-      "gpuCount": 4
-    },
-    {
-      "model": "zai-org/GLM-5.3-Flash",
-      "gpuClass": "B300",
+      "gpuClass": "B200",
       "gpuCount": 2
     },
     {
-      "model": "zai-org/GLM-5.3-Flash",
-      "gpuClass": "H200",
+      "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "gpuClass": "H100",
       "gpuCount": 4
     },
     {
@@ -85,14 +70,29 @@
       "gpuCount": 8
     },
     {
-      "model": "MiniMaxAI/MiniMax-M2.7",
-      "gpuClass": "A100",
-      "gpuCount": 4
+      "model": "zai-org/GLM-5.3-Flash",
+      "gpuClass": "B300",
+      "gpuCount": 2
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "gpuClass": "H200",
+      "gpuCount": 2
     },
     {
       "model": "MiniMaxAI/MiniMax-M2.7",
       "gpuClass": "B300",
       "gpuCount": 1
+    },
+    {
+      "model": "zai-org/GLM-5.3-Flash",
+      "gpuClass": "H200",
+      "gpuCount": 4
+    },
+    {
+      "model": "MiniMaxAI/MiniMax-M2.7",
+      "gpuClass": "A100",
+      "gpuCount": 4
     },
     {
       "model": "MiniMaxAI/MiniMax-M2.7",
@@ -115,31 +115,31 @@
       "id": "B300",
       "gpus": 322,
       "nodes": 109,
-      "gnkPerGpuPerDay": 329.09766310356486
+      "gnkPerGpuPerDay": 328.3927301300061
     },
     {
       "id": "RTX PRO 6000",
       "gpus": 5,
       "nodes": 2,
-      "gnkPerGpuPerDay": 322.65169691651954
+      "gnkPerGpuPerDay": 321.9605713157292
     },
     {
       "id": "H20",
       "gpus": 332,
       "nodes": 75,
-      "gnkPerGpuPerDay": 168.11162247302897
+      "gnkPerGpuPerDay": 167.75152442553113
     },
     {
       "id": "H200",
       "gpus": 140,
       "nodes": 20,
-      "gnkPerGpuPerDay": 85.83368337103586
+      "gnkPerGpuPerDay": 85.64982611395408
     },
     {
       "id": "H100",
       "gpus": 52,
       "nodes": 9,
-      "gnkPerGpuPerDay": 58.54188787280505
+      "gnkPerGpuPerDay": 58.41649012094398
     }
   ],
   "configs": [
@@ -151,15 +151,15 @@
       "machines": 6,
       "hosts": 2,
       "weight": 67525,
-      "gnkPerDay": 6326.6041282828255,
+      "gnkPerDay": 6313.05243114034,
       "range": {
-        "low": 5845.663705208873,
-        "high": 6442.229810417891,
+        "low": 5833.14219089827,
+        "high": 6428.430441033802,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 474.07142714461696,
-      "breakEvenPerHour": 19.752976131025708,
+      "usdPerDay": 473.04333171777677,
+      "breakEvenPerHour": 19.71013882157403,
       "basis": "model",
       "sampleGpus": 58,
       "deployable": true
@@ -172,15 +172,15 @@
       "machines": 6,
       "hosts": 1,
       "weight": 28032,
-      "gnkPerDay": 2626.4347957212744,
+      "gnkPerDay": 2620.8089262667613,
       "range": {
-        "low": 2620.0796224335477,
-        "high": 2785.4852047877253,
+        "low": 2614.4673658718184,
+        "high": 2779.5186465639526,
         "hosts": 9
       },
       "measuredHosts": 9,
-      "usdPerDay": 196.80663854778226,
-      "breakEvenPerHour": 8.200276606157594,
+      "usdPerDay": 196.37983365409468,
+      "breakEvenPerHour": 8.182493068920612,
       "basis": "model",
       "sampleGpus": 244,
       "deployable": true
@@ -193,15 +193,15 @@
       "machines": 2,
       "hosts": 2,
       "weight": 27398,
-      "gnkPerDay": 2567.0049410059773,
+      "gnkPerDay": 2561.5063713438954,
       "range": {
-        "low": 2003.9368984245104,
-        "high": 2585.2124525805652,
+        "low": 1999.6444303975165,
+        "high": 2579.6748821089536,
         "hosts": 4
       },
       "measuredHosts": 4,
-      "usdPerDay": 192.3533812444009,
-      "breakEvenPerHour": 8.014724218516704,
+      "usdPerDay": 191.9362339111694,
+      "breakEvenPerHour": 7.997343079632059,
       "basis": "model",
       "sampleGpus": 20,
       "deployable": true
@@ -214,11 +214,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 14523,
-      "gnkPerDay": 1360.6963312661405,
+      "gnkPerDay": 1357.7816958297653,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 101.96105819076571,
-      "breakEvenPerHour": 4.248377424615238,
+      "usdPerDay": 101.73994025022014,
+      "breakEvenPerHour": 4.239164177092506,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -231,11 +231,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 14523,
-      "gnkPerDay": 1360.6963312661405,
+      "gnkPerDay": 1357.7816958297653,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 101.96105819076571,
-      "breakEvenPerHour": 4.248377424615238,
+      "usdPerDay": 101.73994025022014,
+      "breakEvenPerHour": 4.239164177092506,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -248,11 +248,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 14523,
-      "gnkPerDay": 1360.6963312661405,
+      "gnkPerDay": 1357.7816958297653,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 101.96105819076571,
-      "breakEvenPerHour": 4.248377424615238,
+      "usdPerDay": 101.73994025022014,
+      "breakEvenPerHour": 4.239164177092506,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -264,11 +264,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 10331,
-      "gnkPerDay": 967.9550907495585,
+      "gnkPerDay": 965.8817139471877,
       "range": null,
       "measuredHosts": 2,
-      "usdPerDay": 72.53177881513666,
-      "breakEvenPerHour": 3.022157450630694,
+      "usdPerDay": 72.37448270777672,
+      "breakEvenPerHour": 3.0156034461573635,
       "basis": "model",
       "sampleGpus": 5,
       "deployable": false
@@ -281,15 +281,15 @@
       "machines": 2,
       "hosts": 1,
       "weight": 8441,
-      "gnkPerDay": 790.8255160353532,
+      "gnkPerDay": 789.1315538925425,
       "range": {
-        "low": 730.7079631511091,
-        "high": 805.2787263022364,
+        "low": 729.1427738622838,
+        "high": 803.5538051292252,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 59.25892839307712,
-      "breakEvenPerHour": 2.4691220163782135,
+      "usdPerDay": 59.130416464722096,
+      "breakEvenPerHour": 2.463767352696754,
       "basis": "model",
       "sampleGpus": 58,
       "deployable": true
@@ -302,11 +302,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 7329,
-      "gnkPerDay": 686.6694669682869,
+      "gnkPerDay": 685.1986089116326,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 51.454203168334644,
-      "breakEvenPerHour": 2.1439251320139436,
+      "usdPerDay": 51.34261696435754,
+      "breakEvenPerHour": 2.1392757068482307,
       "basis": "class",
       "sampleGpus": 140,
       "deployable": true
@@ -319,11 +319,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 7329,
-      "gnkPerDay": 686.6694669682869,
+      "gnkPerDay": 685.1986089116326,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 51.454203168334644,
-      "breakEvenPerHour": 2.1439251320139436,
+      "usdPerDay": 51.34261696435754,
+      "breakEvenPerHour": 2.1392757068482307,
       "basis": "class",
       "sampleGpus": 140,
       "deployable": true
@@ -336,15 +336,15 @@
       "machines": 15,
       "hosts": 3,
       "weight": 7329,
-      "gnkPerDay": 686.6694669682869,
+      "gnkPerDay": 685.1986089116326,
       "range": {
-        "low": 685.0828400434549,
-        "high": 1367.042809802842,
+        "low": 683.615380569536,
+        "high": 1364.1145800979923,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 51.454203168334644,
-      "breakEvenPerHour": 2.1439251320139436,
+      "usdPerDay": 51.34261696435754,
+      "breakEvenPerHour": 2.1392757068482307,
       "basis": "model",
       "sampleGpus": 136,
       "deployable": true
@@ -357,11 +357,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 7261,
-      "gnkPerDay": 680.3481656330703,
+      "gnkPerDay": 678.8908479148827,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 50.980529095382856,
-      "breakEvenPerHour": 2.124188712307619,
+      "usdPerDay": 50.86997012511007,
+      "breakEvenPerHour": 2.119582088546253,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -373,15 +373,15 @@
       "machines": 67,
       "hosts": 6,
       "weight": 7177,
-      "gnkPerDay": 672.4464898921159,
+      "gnkPerDay": 671.0060977021245,
       "range": {
-        "low": 671.827955639236,
-        "high": 679.382868789566,
+        "low": 670.3888883604762,
+        "high": 677.9276187541685,
         "hosts": 6
       },
       "measuredHosts": 6,
-      "usdPerDay": 50.38843282708592,
-      "breakEvenPerHour": 2.0995180344619135,
+      "usdPerDay": 50.27915790691789,
+      "breakEvenPerHour": 2.0949649127882455,
       "basis": "model",
       "sampleGpus": 332,
       "deployable": false
@@ -394,15 +394,15 @@
       "machines": 2,
       "hosts": 2,
       "weight": 6850,
-      "gnkPerDay": 641.7512352514943,
+      "gnkPerDay": 640.3765928359738,
       "range": {
-        "low": 500.9842246061276,
-        "high": 646.3031131451413,
+        "low": 499.91110759937914,
+        "high": 644.9187205272384,
         "hosts": 4
       },
       "measuredHosts": 4,
-      "usdPerDay": 48.08834531110023,
-      "breakEvenPerHour": 2.003681054629176,
+      "usdPerDay": 47.98405847779235,
+      "breakEvenPerHour": 1.9993357699080148,
       "basis": "model",
       "sampleGpus": 20,
       "deployable": true
@@ -415,11 +415,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 4999,
-      "gnkPerDay": 468.3351029824404,
+      "gnkPerDay": 467.33192096755187,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 35.093754271783205,
-      "breakEvenPerHour": 1.4622397613243001,
+      "usdPerDay": 35.017648170019626,
+      "breakEvenPerHour": 1.4590686737508178,
       "basis": "class",
       "sampleGpus": 52,
       "deployable": true
@@ -432,11 +432,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 4999,
-      "gnkPerDay": 468.3351029824404,
+      "gnkPerDay": 467.33192096755187,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 35.093754271783205,
-      "breakEvenPerHour": 1.4622397613243001,
+      "usdPerDay": 35.017648170019626,
+      "breakEvenPerHour": 1.4590686737508178,
       "basis": "class",
       "sampleGpus": 52,
       "deployable": true
@@ -449,15 +449,15 @@
       "machines": 4,
       "hosts": 2,
       "weight": 4948,
-      "gnkPerDay": 463.5894206019468,
+      "gnkPerDay": 462.5964039220549,
       "range": {
-        "low": 278.3607381777202,
-        "high": 677.9692599724508,
+        "low": 277.76448458832937,
+        "high": 676.5170379119636,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 34.73814605396568,
-      "breakEvenPerHour": 1.4474227522485699,
+      "usdPerDay": 34.662811142283495,
+      "breakEvenPerHour": 1.4442837975951457,
       "basis": "model",
       "sampleGpus": 48,
       "deployable": true
@@ -470,11 +470,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 3664,
-      "gnkPerDay": 343.33473348414344,
+      "gnkPerDay": 342.5993044558163,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 25.727101584167322,
-      "breakEvenPerHour": 1.0719625660069718,
+      "usdPerDay": 25.67130848217877,
+      "breakEvenPerHour": 1.0696378534241153,
       "basis": "class",
       "sampleGpus": 140,
       "deployable": true
@@ -487,11 +487,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 3631,
-      "gnkPerDay": 340.17408281653513,
+      "gnkPerDay": 339.44542395744134,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 25.490264547691428,
-      "breakEvenPerHour": 1.0620943561538094,
+      "usdPerDay": 25.434985062555036,
+      "breakEvenPerHour": 1.0597910442731264,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -504,11 +504,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 3631,
-      "gnkPerDay": 340.17408281653513,
+      "gnkPerDay": 339.44542395744134,
       "range": null,
       "measuredHosts": 1,
-      "usdPerDay": 25.490264547691428,
-      "breakEvenPerHour": 1.0620943561538094,
+      "usdPerDay": 25.434985062555036,
+      "breakEvenPerHour": 1.0597910442731264,
       "basis": "class",
       "sampleGpus": 4,
       "deployable": true
@@ -521,15 +521,15 @@
       "machines": 0,
       "hosts": 0,
       "weight": 3504,
-      "gnkPerDay": 328.3043494651593,
+      "gnkPerDay": 327.60111578334516,
       "range": {
-        "low": 327.50995280419346,
-        "high": 348.18565059846566,
+        "low": 326.8084207339773,
+        "high": 347.4398308204941,
         "hosts": 9
       },
       "measuredHosts": 9,
-      "usdPerDay": 24.600829818472782,
-      "breakEvenPerHour": 1.0250345757696993,
+      "usdPerDay": 24.547479206761835,
+      "breakEvenPerHour": 1.0228116336150765,
       "basis": "model",
       "sampleGpus": 244,
       "deployable": true
@@ -542,11 +542,11 @@
       "machines": 1,
       "hosts": 1,
       "weight": 2499,
-      "gnkPerDay": 234.1675514912202,
+      "gnkPerDay": 233.66596048377593,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 17.546877135891602,
-      "breakEvenPerHour": 0.7311198806621501,
+      "usdPerDay": 17.508824085009813,
+      "breakEvenPerHour": 0.7295343368754089,
       "basis": "class",
       "sampleGpus": 52,
       "deployable": true
@@ -559,15 +559,15 @@
       "machines": 4,
       "hosts": 3,
       "weight": 2474,
-      "gnkPerDay": 231.7947103009734,
+      "gnkPerDay": 231.29820196102744,
       "range": {
-        "low": 139.1803690888601,
-        "high": 338.9846299862254,
+        "low": 138.88224229416468,
+        "high": 338.2585189559818,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 17.36907302698284,
-      "breakEvenPerHour": 0.7237113761242849,
+      "usdPerDay": 17.331405571141747,
+      "breakEvenPerHour": 0.7221418987975728,
       "basis": "model",
       "sampleGpus": 48,
       "deployable": true
@@ -580,11 +580,11 @@
       "machines": 0,
       "hosts": 0,
       "weight": 1832,
-      "gnkPerDay": 171.66736674207172,
+      "gnkPerDay": 171.29965222790815,
       "range": null,
       "measuredHosts": 5,
-      "usdPerDay": 12.863550792083661,
-      "breakEvenPerHour": 0.5359812830034859,
+      "usdPerDay": 12.835654241089385,
+      "breakEvenPerHour": 0.5348189267120577,
       "basis": "class",
       "sampleGpus": 140,
       "deployable": true
@@ -597,15 +597,15 @@
       "machines": 0,
       "hosts": 0,
       "weight": 1832,
-      "gnkPerDay": 171.66736674207172,
+      "gnkPerDay": 171.29965222790815,
       "range": {
-        "low": 171.27071001086372,
-        "high": 341.7607024507105,
+        "low": 170.903845142384,
+        "high": 341.0286450244981,
         "hosts": 5
       },
       "measuredHosts": 5,
-      "usdPerDay": 12.863550792083661,
-      "breakEvenPerHour": 0.5359812830034859,
+      "usdPerDay": 12.835654241089385,
+      "breakEvenPerHour": 0.5348189267120577,
       "basis": "model",
       "sampleGpus": 136,
       "deployable": true
