@@ -13,6 +13,10 @@
  * describe() says what the file would be, and that is what is shown and, after a
  * yes, written. Nothing here runs commands.
  *
+ * Deleting is one file at a time, never a folder, and never for good: remove()
+ * hands the file to the computer's own bin (the app passes that step in), and
+ * run() refuses a delete, so there is no other way to it.
+ *
  * at(folder) gives the tools for that one folder. Which folders may be used at
  * all is kept by src/services/use.js: only folders the person chose through
  * the system's own folder window.
@@ -95,11 +99,23 @@ const TOOLS = [
         required: ["file", "find", "replace"]
       }
     }
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_file",
+      description: "Delete one file from the working folder. It is moved to the computer's bin (Recycle Bin or Trash), so the person can get it back. The person is asked before this happens, unless they chose not to be asked. One file per call; a folder cannot be deleted.",
+      parameters: {
+        type: "object",
+        properties: { file: { type: "string", description: "Path of the file to delete, relative to the working folder." } },
+        required: ["file"]
+      }
+    }
   }
 ];
 
 /** Does this tool change anything on disk? Those need a yes first. */
-const NEEDS_PERMISSION = new Set(["write_file", "change_file"]);
+const NEEDS_PERMISSION = new Set(["write_file", "change_file", "delete_file"]);
 
 /* ---------- changing a piece of a file ----------
  * Puts `replace` where `find` stands in `whole`. The piece must mean exactly one place in the file.
@@ -289,6 +305,8 @@ function at(folder) {
         case "list_files": return listFiles(args);
         case "read_file": return readPart(args);
         case "write_file": return writeFile(args);
+        // a file is deleted only through remove(), which needs the system's bin: never from here
+        case "delete_file": throw new Error("A file is deleted through the app's own step, into the computer's bin.");
         default: throw new Error("Unknown tool: " + name);
       }
     } catch (e) { throw plainError(e, args); }
@@ -319,15 +337,48 @@ function at(folder) {
         return { file: shortPath(abs), bytes: Buffer.byteLength(c.text, "utf8"), replaces: true, appends: false, whole: c.text, line: c.line, reads_now: readsNow(was, c.text) };
       } catch (e) { throw plainError(e, args); }
     }
+    if (name === "delete_file") {
+      try { const abs = deletable(args.file); return { file: shortPath(abs), bytes: fs.statSync(abs).size, deletes: true }; }
+      catch (e) { throw plainError(e, args); }
+    }
     if (name === "read_file") return { file: String(args.file || "") };
     if (name === "list_files") return { folder: String(args.folder || ".") };
     return {};
   }
 
+  /**
+   * Which file a delete means: one file inside the folder, named as it is. Never the folder itself, never a
+   * subfolder, and never a link (taking a link away could mean the file it points to, somewhere else).
+   */
+  function deletable(file) {
+    if (!String(file || "").trim()) throw new Error("No file name was given. Say which file to delete.");
+    const abs = resolveInside(file);
+    if (abs === root) throw new Error("That is the folder itself. Only a single file can be deleted here.");
+    const named = path.resolve(root, String(file));
+    const st = fs.lstatSync(fs.existsSync(named) ? named : abs);
+    if (st.isSymbolicLink()) throw new Error("That is a link to something else, not a file. It is left as it is.");
+    if (st.isDirectory()) throw new Error("That is a folder. Only a single file can be deleted here.");
+    if (!st.isFile()) throw new Error("That is not a file, so it is left as it is.");
+    return abs;
+  }
+  /**
+   * Deleting. Nothing is deleted here for good: the file is handed to `trash`, which the app gives (the system's own
+   * bin: Recycle Bin, Trash), so the person can get it back. Without a bin to hand it to, nothing happens.
+   */
+  async function remove(file, trash) {
+    let abs;
+    try { abs = deletable(file); } catch (e) { throw plainError(e, { file }); }
+    if (typeof trash !== "function") throw new Error("This computer's bin could not be reached, so nothing was deleted.");
+    const name = shortPath(abs);
+    try { await trash(abs); } catch (_) { throw new Error(`This computer could not move "${name}" to its bin, so it was not deleted.`); }
+    if (fs.existsSync(abs)) throw new Error(`This computer could not move "${name}" to its bin, so it was not deleted.`);
+    return { file: name, deleted: true, note: "The file is in the computer's bin now (Recycle Bin or Trash). The person can get it back from there." };
+  }
+
   /** The whole file, for showing it to the person. */
   const read = (file) => { try { return readFile({ file }); } catch (e) { throw plainError(e, { file }); } };
 
-  return { root, run, describe, resolveInside, read };
+  return { root, run, describe, resolveInside, read, remove };
 }
 
 module.exports = { at, TOOLS, NEEDS_PERMISSION, MAX_WRITE, changeText };
