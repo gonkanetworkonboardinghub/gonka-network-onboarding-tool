@@ -82,12 +82,11 @@ async function epochParticipants(seed) {
  * measured, not what the host says). A model's share is its ML nodes' weight
  * over all ML nodes' weight. null when the chain gives no ML node weights.
  */
-async function modelActivity(seed) {
-  const ep = await epochParticipants(seed);
-  const list = (ep && ep.active_participants && ep.active_participants.participants) || [];
+function countActivity(list) {
   const act = {}, poc = {};
-  let pocTotal = 0;
+  let pocTotal = 0, several = 0;
   for (const p of list) {
+    const measured = new Set();
     (p.models || []).forEach((m, i) => {
       if (!act[m]) act[m] = { hosts: 0, weight: 0, share: null };
       const group = ((p.ml_nodes || [])[i] || {}).ml_nodes || [];
@@ -95,14 +94,32 @@ async function modelActivity(seed) {
       // A host counts for a model only when the network measured its machines
       // doing that model's work at this epoch's Proof of Compute: never for
       // naming a model alone.
-      if (w > 0) act[m].hosts++;
+      if (w > 0) { act[m].hosts++; measured.add(m); }
       act[m].weight += Number(p.weight) || 0;
       poc[m] = (poc[m] || 0) + w;
       pocTotal += w;
     });
+    if (measured.size > 1) several++;
   }
   if (pocTotal > 0) for (const m of Object.keys(act)) act[m].share = poc[m] / pocTotal;
-  return act;
+  return { act, hosts: list.length, several };
+}
+
+async function modelActivity(seed) {
+  const ep = await epochParticipants(seed);
+  return countActivity((ep && ep.active_participants && ep.active_participants.participants) || []).act;
+}
+
+/**
+ * The same count for step 1, with what makes it add up: how many hosts the
+ * epoch's list has in all, and how many of them the network measured on more
+ * than one model. Such a host is counted for each of its models, so the
+ * hosts-per-model numbers together come to more than the hosts there are.
+ */
+async function modelHosts(seed) {
+  const ep = await epochParticipants(seed);
+  const c = countActivity((ep && ep.active_participants && ep.active_participants.participants) || []);
+  return { byModel: c.act, hosts: c.hosts, several: c.several };
 }
 
 async function chainStatus(seed) {
@@ -490,5 +507,5 @@ async function allowanceLeft(seed, address) {
 module.exports = {
   firstReachableSeed, governanceModels, participant, account,
   epochParticipants, chainStatus, recommendCollateral, collateralOf, balanceOf, allowanceLeft, readAllowance,
-  repoGpuConfigs, probeUrl, nextPoc, pocEta, modelActivity, payingModels, checkImageArchs, releaseArchStatus, chainHeight, myEpochWeight
+  repoGpuConfigs, probeUrl, nextPoc, pocEta, modelActivity, modelHosts, payingModels, checkImageArchs, releaseArchStatus, chainHeight, myEpochWeight
 };
