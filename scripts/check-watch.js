@@ -51,6 +51,9 @@ global.fetch = async () => ({ ok: true, status: 200, json: async () => answer, t
   check("hosts with measured work only (a host naming a model is not counted)", [act["m/A"].hosts, act["m/B"].hosts, act["m/C"].hosts], [2, 1, 0]);
   const share = (m) => Math.round(act[m].share * 1000) / 1000;
   check("each model's share of the measured work", [share("m/A"), share("m/B"), share("m/C")], [Math.round(350 / 380 * 1000) / 1000, Math.round(30 / 380 * 1000) / 1000, 0]);
+  const mh = await N.modelHosts("http://made-up");
+  check("step 1: the same hosts per model", [mh.byModel["m/A"].hosts, mh.byModel["m/B"].hosts, mh.byModel["m/C"].hosts], [2, 1, 0]);
+  check("…the hosts in all, and how many were measured on more than one model (naming a second model does not count)", [mh.hosts, mh.several], [4, 1]);
 
   /* ---- which nodes the bell watches: your own, and followed ones with "Alert me" on ---- */
   const fs = require("fs"), os = require("os"), path = require("path"), vm = require("vm");

@@ -579,6 +579,7 @@ ipcMain.handle("net:rentals", wrap(async ({ seed, force }) => rentals.estimate(a
 ipcMain.handle("net:probe", wrap(async ({ url }) => netdata.probeUrl(url)));
 ipcMain.handle("net:nextPoc", wrap(async ({ seed }) => netdata.nextPoc(seed)));
 ipcMain.handle("net:modelActivity", wrap(async ({ seed }) => netdata.modelActivity(seed)));
+ipcMain.handle("net:modelHosts", wrap(async ({ seed }) => netdata.modelHosts(seed)));
 ipcMain.handle("net:payingModels", wrap(async ({ seed }) => netdata.payingModels(seed)));
 ipcMain.handle("net:releaseArch", wrap(async ({ arch }) => netdata.releaseArchStatus(arch || "amd64")));
 ipcMain.handle("net:chainHeight", wrap(async ({ seed }) => netdata.chainHeight(seed)));

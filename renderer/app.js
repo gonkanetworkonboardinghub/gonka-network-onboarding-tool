@@ -1140,13 +1140,10 @@ RENDER.welcome = () => {
       try { models = await api("models", { seed }); } catch (_) {}
       // Who is actually earning on each model THIS epoch — the live
       // availability signal (approval alone doesn't mean a model is active).
-      let act = {};
-      try { act = await api("modelActivity", { seed }); } catch (_) {}
+      // all: the hosts of the epoch in all, and how many of them run more than one model.
+      let act = {}, all = null;
+      try { const mh = await api("modelHosts", { seed }); act = (mh && mh.byModel) || {}; if (mh && mh.hosts > 1) all = { hosts: mh.hosts, several: mh.several || 0 }; } catch (_) {}
       const hostsOf = (id) => (act[id] ? act[id].hosts : null);
-      // The model's part of the network's work, as the network measured it at its
-      // Proof of Compute (not what hosts report about themselves).
-      const shareOf = (id) => (act[id] && act[id].share != null ? act[id].share : null);
-      const shareText = (s) => (s === null ? "—" : s > 0 && s < 0.005 ? "<1%" : `${Math.round(s * 100)}%`);
       const hostsLine = (id) => { const n = hostsOf(id); return n === null ? "" : n === 1 ? t("1 host runs it in this epoch") : t("{n} hosts run it in this epoch", { n }); };
       // Governance approval is not payment. A model can sit approved for weeks
       // while the network pays nobody to serve it (Kimi-K2.6 did), and renting
@@ -1246,15 +1243,19 @@ RENDER.welcome = () => {
         return est.length ? { real: false, list: est } : null;
       };
       const split = (id) => { const i = String(id).indexOf("/"); return i > 0 ? [id.slice(i + 1), id.slice(0, i)] : [id, ""]; };
-      // The share, big; under it, small, how many hosts do that work this epoch.
+      // How many hosts the network measured on the model in this epoch. No share of
+      // the network here (2026-12-30): the count alone, and one line under the list
+      // that says why the counts come to more than the hosts there are.
       const hostsBox = (id) => {
-        const n = hostsOf(id), s = shareOf(id);
-        return `<div class="model-hosts${n === 0 ? " none" : ""}" title="${esc(hostsLine(id))}"><b>${esc(n === 0 ? "0%" : shareText(s))}</b><span>${esc(t("of the network"))}</span>${n !== null ? `<small>${esc(n === 1 ? t("1 host") : t("{n} hosts", { n }))}</small>` : ""}</div>`;
+        const n = hostsOf(id);
+        return n === null ? "" : `<div class="model-hosts${n === 0 ? " none" : ""}" title="${esc(hostsLine(id))}"><b>${esc(n === 1 ? t("1 host") : t("{n} hosts", { n }))}</b></div>`;
       };
+      const allLine = !all ? "" : `<p class="hosts-all">${esc(all.several > 1 ? t("{n} hosts in all. {k} of them run more than one model, so they are counted for each.", { n: all.hosts, k: all.several })
+        : all.several === 1 ? t("{n} hosts in all. One of them runs more than one model, so it is counted for each.", { n: all.hosts }) : t("{n} hosts in all.", { n: all.hosts }))}</p>`;
       // A model the network pays for and hosts run, with no ready-made setup in
       // the files GNOT installs from (2026-11: GLM-5.3-Flash, whose setup Gonka
       // publishes on a branch of its own). Shown in the list like the others:
-      // its share and hosts, and the GPUs hosts run it on.
+      // its hosts, and the GPUs hosts run it on.
       const otherRow = (m) => {
         const [name, org] = split(m.id);
         const su = setupsFor(m);
@@ -1288,14 +1289,14 @@ RENDER.welcome = () => {
             </div>
             ${hostsBox(id)}
           </div>`;
-        }).join("")}${notReady.map(otherRow).join("")}</div>` :
+        }).join("")}${notReady.map(otherRow).join("")}</div>${allLine}` :
           `<p class="small">Nothing is ready to deploy automatically right now — check back before renting.</p>
-           ${notReady.length ? `<div class="model-list">${notReady.map(otherRow).join("")}</div>` : ""}`}
+           ${notReady.length ? `<div class="model-list">${notReady.map(otherRow).join("")}</div>${allLine}` : ""}`}
         ${inactive.length ? `<div class="warn-banner">⚠ ${ids(inactive.map((m) => m.id))} — ${t("no hosts are earning on this model this epoch — ask in the community before renting hardware for it")}</div>` : ""}
         <details class="more"><summary>${esc(t("What does this mean?"))}</summary><div class="more-body">
           <p>${esc(t("Each line is a model the network pays hosts to run. The boxes are the GPU setups Gonka has a ready-made configuration for, for example 2 × H200. A server with more of the same GPU runs the setup once for every set, which is why whole 8-GPU servers are listed too."))}</p>
           <p>${esc(t("A word after the GPU, such as nvfp4, marks a variant of the same setup. nvfp4, for example, is a 4-bit build."))}</p>
-          <p>${esc(t("Of the network: how much of the network's work runs on that model, and under it, how many hosts do that work in this epoch. The network measures both itself at every Proof of Compute, so they are not what hosts say about themselves."))}</p>
+          <p>${esc(t("Hosts: how many hosts run that model in this epoch. A host that runs more than one model is counted for each, so the counts add up to more than the hosts there are. The network measures this itself at every Proof of Compute, so it is not what hosts say about themselves."))}</p>
           <p>${esc(t("The list comes live from the network and Gonka's repository, so it changes by itself when Gonka adds a model or a GPU."))}</p>
         </div></details>
         ${unpaid.length ? `

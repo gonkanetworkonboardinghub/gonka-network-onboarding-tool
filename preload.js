@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld("gonka", {
   nextPoc: call("net:nextPoc"),
   payingModels: call("net:payingModels"),
   modelActivity: call("net:modelActivity"),
+  modelHosts: call("net:modelHosts"),
   releaseArch: call("net:releaseArch"),
   chainHeight: call("net:chainHeight"),
   monitorNetwork: call("monitor:network"),
