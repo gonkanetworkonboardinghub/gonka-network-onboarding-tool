@@ -1,19 +1,19 @@
 {
-  "asOf": "2027-01-01T00:22:38.520Z",
+  "asOf": "2027-01-01T07:21:29.450Z",
   "providers": [
     {
       "id": "spheron",
       "name": "Spheron",
       "site": "https://www.spheron.network/",
       "catalog": "https://app.spheron.ai/",
-      "at": "2027-01-01T00:22:37.919Z",
-      "offers": 198,
+      "at": "2027-01-01T07:21:29.003Z",
+      "offers": 207,
       "error": null,
       "servers": [
         {
           "gpu": "A100",
           "n": 4,
-          "dedicated": 3,
+          "dedicated": 4,
           "price": 9.4728,
           "card": "A100 80G SXM4",
           "by": "Verda",
@@ -27,7 +27,7 @@
         {
           "gpu": "A100",
           "n": 8,
-          "dedicated": 12,
+          "dedicated": 13,
           "price": 12.96,
           "card": "A100 80G SXM4",
           "by": "Spheron MS",
@@ -41,7 +41,7 @@
         {
           "gpu": "H100",
           "n": 4,
-          "dedicated": 7,
+          "dedicated": 6,
           "price": 27.5688,
           "card": "H100 SXM5",
           "by": "Verda",
@@ -55,8 +55,16 @@
         {
           "gpu": "H100",
           "n": 8,
-          "dedicated": 2,
-          "price": null
+          "dedicated": 4,
+          "price": 54.8088,
+          "card": "H100 SXM5",
+          "by": "Verda",
+          "region": "Finland 2",
+          "gpuGB": 80,
+          "cpus": 176,
+          "ramGB": 1360,
+          "diskGB": 1000,
+          "cuda": "13.4"
         },
         {
           "gpu": "H200",
@@ -75,7 +83,7 @@
         {
           "gpu": "H200",
           "n": 4,
-          "dedicated": 6,
+          "dedicated": 8,
           "price": 22.2,
           "card": "H200 SXM5",
           "by": "Spheron AI",
@@ -181,7 +189,7 @@
               "range": null
             }
           ],
-          "offers": 3,
+          "offers": 4,
           "best": {
             "provider": "Spheron",
             "gpu": "A100",
@@ -207,23 +215,23 @@
           "gpuCount": 2,
           "runs": [
             {
-              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-              "copies": 1,
-              "breakEvenPerHour": 0.8877980949049107,
-              "gnkPerDay": 245.1465124685657,
-              "usdPerDay": 21.307154277717856,
-              "range": null
-            },
-            {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 1,
-              "breakEvenPerHour": 0.8877980949049107,
-              "gnkPerDay": 245.1465124685657,
-              "usdPerDay": 21.307154277717856,
+              "breakEvenPerHour": 0.8579047929653125,
+              "gnkPerDay": 245.33470397578196,
+              "usdPerDay": 20.5897150311675,
               "range": {
-                "low": 158.09337949454695,
-                "high": 490.29327657892424
+                "low": 158.21474296436912,
+                "high": 490.6696597865345
               }
+            },
+            {
+              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+              "copies": 1,
+              "breakEvenPerHour": 0.8579047929653125,
+              "gnkPerDay": 245.33470397578196,
+              "usdPerDay": 20.5897150311675,
+              "range": null
             }
           ],
           "offers": 10,
@@ -244,8 +252,11 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -247.10884572228213,
-          "gapRange": null
+          "gapPerDay": -247.82628496883248,
+          "gapRange": {
+            "low": -255.1378276967153,
+            "high": -227.2365488024151
+          }
         },
         {
           "gpuClass": "A100",
@@ -260,7 +271,7 @@
               "range": null
             }
           ],
-          "offers": 12,
+          "offers": 13,
           "best": {
             "provider": "Spheron",
             "gpu": "A100",
@@ -288,17 +299,17 @@
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 1,
-              "breakEvenPerHour": 2.753609289515616,
-              "gnkPerDay": 760.3504872333608,
-              "usdPerDay": 66.08662294837478,
+              "breakEvenPerHour": 2.6608917286337257,
+              "gnkPerDay": 760.9341851320752,
+              "usdPerDay": 63.86140148720941,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 1,
-              "breakEvenPerHour": 2.753609289515616,
-              "gnkPerDay": 760.3504872333608,
-              "usdPerDay": 66.08662294837478,
+              "breakEvenPerHour": 2.6608917286337257,
+              "gnkPerDay": 760.9341851320752,
+              "usdPerDay": 63.86140148720941,
               "range": null
             }
           ],
@@ -320,7 +331,7 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -398.16937705162525,
+          "gapPerDay": -400.3945985127906,
           "gapRange": null
         },
         {
@@ -330,32 +341,32 @@
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 1,
-              "breakEvenPerHour": 1.7755961898098214,
-              "gnkPerDay": 490.2930249371314,
-              "usdPerDay": 42.61430855543571,
-              "range": null
-            },
-            {
-              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-              "copies": 2,
-              "breakEvenPerHour": 1.7755961898098214,
-              "gnkPerDay": 490.2930249371314,
-              "usdPerDay": 42.61430855543571,
+              "breakEvenPerHour": 1.715809585930625,
+              "gnkPerDay": 490.6694079515639,
+              "usdPerDay": 41.179430062335,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 2,
-              "breakEvenPerHour": 1.7755961898098214,
-              "gnkPerDay": 490.2930249371314,
-              "usdPerDay": 42.61430855543571,
+              "breakEvenPerHour": 1.715809585930625,
+              "gnkPerDay": 490.6694079515639,
+              "usdPerDay": 41.179430062335,
               "range": {
-                "low": 316.1867589890939,
-                "high": 980.5865531578485
+                "low": 316.42948592873825,
+                "high": 981.339319573069
               }
+            },
+            {
+              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+              "copies": 2,
+              "breakEvenPerHour": 1.715809585930625,
+              "gnkPerDay": 490.6694079515639,
+              "usdPerDay": 41.179430062335,
+              "range": null
             }
           ],
-          "offers": 6,
+          "offers": 8,
           "best": {
             "provider": "Spheron",
             "gpu": "H200",
@@ -373,7 +384,7 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -490.18569144456427,
+          "gapPerDay": -491.620569937665,
           "gapRange": null
         },
         {
@@ -383,21 +394,21 @@
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 1,
-              "breakEvenPerHour": 0.3121466786097537,
-              "gnkPerDay": 86.192649070759,
-              "usdPerDay": 7.491520286634089,
+              "breakEvenPerHour": 0.3016362990913977,
+              "gnkPerDay": 86.25881654088228,
+              "usdPerDay": 7.239271178193545,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 1,
-              "breakEvenPerHour": 0.31024334520359675,
-              "gnkPerDay": 85.66708413740074,
-              "usdPerDay": 7.445840284886322,
+              "breakEvenPerHour": 0.2997970533652307,
+              "gnkPerDay": 85.73284814734032,
+              "usdPerDay": 7.195129280765537,
               "range": null
             }
           ],
-          "offers": 7,
+          "offers": 6,
           "best": {
             "provider": "Spheron",
             "gpu": "H100",
@@ -415,7 +426,7 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -654.1596797133659,
+          "gapPerDay": -654.4119288218064,
           "gapRange": null
         },
         {
@@ -425,29 +436,29 @@
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 2,
-              "breakEvenPerHour": 3.5511923796196427,
-              "gnkPerDay": 980.5860498742628,
-              "usdPerDay": 85.22861711087143,
-              "range": null
-            },
-            {
-              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-              "copies": 4,
-              "breakEvenPerHour": 3.5511923796196427,
-              "gnkPerDay": 980.5860498742628,
-              "usdPerDay": 85.22861711087143,
+              "breakEvenPerHour": 3.43161917186125,
+              "gnkPerDay": 981.3388159031279,
+              "usdPerDay": 82.35886012467,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 4,
-              "breakEvenPerHour": 3.5511923796196427,
-              "gnkPerDay": 980.5860498742628,
-              "usdPerDay": 85.22861711087143,
+              "breakEvenPerHour": 3.43161917186125,
+              "gnkPerDay": 981.3388159031279,
+              "usdPerDay": 82.35886012467,
               "range": {
-                "low": 632.3735179781878,
-                "high": 1961.173106315697
+                "low": 632.8589718574765,
+                "high": 1962.678639146138
               }
+            },
+            {
+              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+              "copies": 4,
+              "breakEvenPerHour": 3.43161917186125,
+              "gnkPerDay": 981.3388159031279,
+              "usdPerDay": 82.35886012467,
+              "range": null
             }
           ],
           "offers": 10,
@@ -468,7 +479,7 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -794.8993828891284,
+          "gapPerDay": -797.76913987533,
           "gapRange": null
         },
         {
@@ -478,25 +489,25 @@
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 1,
-              "breakEvenPerHour": 5.507218579031232,
-              "gnkPerDay": 1520.7009744667216,
-              "usdPerDay": 132.17324589674956,
+              "breakEvenPerHour": 5.321783457267451,
+              "gnkPerDay": 1521.8683702641504,
+              "usdPerDay": 127.72280297441883,
               "range": null
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 2,
-              "breakEvenPerHour": 5.507218579031232,
-              "gnkPerDay": 1520.7009744667216,
-              "usdPerDay": 132.17324589674956,
+              "breakEvenPerHour": 5.321783457267451,
+              "gnkPerDay": 1521.8683702641504,
+              "usdPerDay": 127.72280297441883,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 2,
-              "breakEvenPerHour": 5.507218579031232,
-              "gnkPerDay": 1520.7009744667216,
-              "usdPerDay": 132.17324589674956,
+              "breakEvenPerHour": 5.321783457267451,
+              "gnkPerDay": 1521.8683702641504,
+              "usdPerDay": 127.72280297441883,
               "range": null
             }
           ],
@@ -518,7 +529,57 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -792.3067541032506,
+          "gapPerDay": -796.7571970255813,
+          "gapRange": null
+        },
+        {
+          "gpuClass": "H100",
+          "gpuCount": 8,
+          "runs": [
+            {
+              "model": "zai-org/GLM-5.3-Flash",
+              "copies": 1,
+              "breakEvenPerHour": 0.6032725981827954,
+              "gnkPerDay": 172.51763308176456,
+              "usdPerDay": 14.47854235638709,
+              "range": null
+            },
+            {
+              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+              "copies": 2,
+              "breakEvenPerHour": 0.6032725981827954,
+              "gnkPerDay": 172.51763308176456,
+              "usdPerDay": 14.47854235638709,
+              "range": null
+            },
+            {
+              "model": "MiniMaxAI/MiniMax-M2.7",
+              "copies": 2,
+              "breakEvenPerHour": 0.5995941067304614,
+              "gnkPerDay": 171.46569629468064,
+              "usdPerDay": 14.390258561531073,
+              "range": null
+            }
+          ],
+          "offers": 4,
+          "best": {
+            "provider": "Spheron",
+            "gpu": "H100",
+            "gpuName": "H100 SXM5",
+            "gpus": 8,
+            "gpuGB": 80,
+            "ramGB": 1360,
+            "diskGB": 1000,
+            "cpus": 176,
+            "region": "Finland 2",
+            "place": "Finland 2",
+            "by": "Verda",
+            "pricePerHour": 54.8088,
+            "cuda": "13.4",
+            "short": []
+          },
+          "cheapest": null,
+          "gapPerDay": -1300.9326576436129,
           "gapRange": null
         },
         {
@@ -528,25 +589,25 @@
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 2,
-              "breakEvenPerHour": 11.014437158062464,
-              "gnkPerDay": 3041.4019489334432,
-              "usdPerDay": 264.3464917934991,
+              "breakEvenPerHour": 10.643566914534903,
+              "gnkPerDay": 3043.7367405283007,
+              "usdPerDay": 255.44560594883765,
               "range": null
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 4,
-              "breakEvenPerHour": 11.014437158062464,
-              "gnkPerDay": 3041.4019489334432,
-              "usdPerDay": 264.3464917934991,
+              "breakEvenPerHour": 10.643566914534903,
+              "gnkPerDay": 3043.7367405283007,
+              "usdPerDay": 255.44560594883765,
               "range": null
             },
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 4,
-              "breakEvenPerHour": 11.014437158062464,
-              "gnkPerDay": 3041.4019489334432,
-              "usdPerDay": 264.3464917934991,
+              "breakEvenPerHour": 10.643566914534903,
+              "gnkPerDay": 3043.7367405283007,
+              "usdPerDay": 255.44560594883765,
               "range": null
             }
           ],
@@ -568,7 +629,7 @@
             "short": []
           },
           "cheapest": null,
-          "gapPerDay": -1580.581508206501,
+          "gapPerDay": -1589.4823940511624,
           "gapRange": null
         },
         {
@@ -578,23 +639,23 @@
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 1,
-              "breakEvenPerHour": 1.775597291965095,
-              "gnkPerDay": 490.29332927380784,
-              "usdPerDay": 42.61433500716228,
+              "breakEvenPerHour": 1.7158106509749154,
+              "gnkPerDay": 490.6697125218704,
+              "usdPerDay": 41.17945562339797,
               "range": {
-                "low": 365.4110409717184,
-                "high": 490.29332927380784
+                "low": 365.691555892618,
+                "high": 490.6697125218704
               }
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 1,
-              "breakEvenPerHour": 1.6242144716090545,
-              "gnkPerDay": 448.4921915253499,
-              "usdPerDay": 38.98114731861731,
+              "breakEvenPerHour": 1.5695250845816193,
+              "gnkPerDay": 448.83648531377855,
+              "usdPerDay": 37.66860202995886,
               "range": {
-                "low": 443.2652349440197,
-                "high": 456.36419645744644
+                "low": 443.60551615716315,
+                "high": 456.7145333441761
               }
             }
           ],
@@ -623,92 +684,40 @@
           "gapRange": null
         },
         {
-          "gpuClass": "H100",
-          "gpuCount": 8,
-          "runs": [
-            {
-              "model": "zai-org/GLM-5.3-Flash",
-              "copies": 1,
-              "breakEvenPerHour": 0.6242933572195074,
-              "gnkPerDay": 172.385298141518,
-              "usdPerDay": 14.983040573268179,
-              "range": null
-            },
-            {
-              "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-              "copies": 2,
-              "breakEvenPerHour": 0.6242933572195074,
-              "gnkPerDay": 172.385298141518,
-              "usdPerDay": 14.983040573268179,
-              "range": null
-            },
-            {
-              "model": "MiniMaxAI/MiniMax-M2.7",
-              "copies": 2,
-              "breakEvenPerHour": 0.6204866904071935,
-              "gnkPerDay": 171.33416827480147,
-              "usdPerDay": 14.891680569772644,
-              "range": null
-            }
-          ],
-          "offers": 2,
-          "best": null,
-          "cheapest": {
-            "provider": "Spheron",
-            "gpu": "H100",
-            "gpuName": "H100 SXM5",
-            "gpus": 8,
-            "gpuGB": 80,
-            "ramGB": 976,
-            "diskGB": 2800,
-            "cpus": 126,
-            "region": "us-central-9",
-            "place": "US Central 9",
-            "by": "Massed Compute",
-            "pricePerHour": 29.952,
-            "cuda": null,
-            "short": [
-              "driver"
-            ]
-          },
-          "gapPerDay": null,
-          "gapRange": null
-        },
-        {
           "gpuClass": "B300",
           "gpuCount": 2,
           "runs": [
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 2,
-              "breakEvenPerHour": 3.55119458393019,
-              "gnkPerDay": 980.5866585476157,
-              "usdPerDay": 85.22867001432456,
+              "breakEvenPerHour": 3.4316213019498307,
+              "gnkPerDay": 981.3394250437408,
+              "usdPerDay": 82.35891124679594,
               "range": {
-                "low": 730.8220819434368,
-                "high": 980.5866585476157
+                "low": 731.383111785236,
+                "high": 981.3394250437408
               }
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 2,
-              "breakEvenPerHour": 3.248428943218109,
-              "gnkPerDay": 896.9843830506998,
-              "usdPerDay": 77.96229463723462,
+              "breakEvenPerHour": 3.1390501691632386,
+              "gnkPerDay": 897.6729706275571,
+              "usdPerDay": 75.33720405991772,
               "range": {
-                "low": 886.5304698880394,
-                "high": 912.7283929148929
+                "low": 887.2110323143263,
+                "high": 913.4290666883522
               }
             },
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 1,
-              "breakEvenPerHour": 1.041648545284102,
-              "gnkPerDay": 287.6290336280829,
-              "usdPerDay": 24.99956508681845,
+              "breakEvenPerHour": 1.006574901110022,
+              "gnkPerDay": 287.84983767221365,
+              "usdPerDay": 24.15779762664053,
               "range": {
-                "low": 94.38617558673218,
-                "high": 288.9194836397241
+                "low": 94.45863297747854,
+                "high": 289.14127832300466
               }
             }
           ],
@@ -743,34 +752,34 @@
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 4,
-              "breakEvenPerHour": 7.10238916786038,
-              "gnkPerDay": 1961.1733170952314,
-              "usdPerDay": 170.45734002864913,
+              "breakEvenPerHour": 6.8632426038996615,
+              "gnkPerDay": 1962.6788500874816,
+              "usdPerDay": 164.71782249359188,
               "range": {
-                "low": 1461.6441638868737,
-                "high": 1961.1733170952314
+                "low": 1462.766223570472,
+                "high": 1962.6788500874816
               }
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 4,
-              "breakEvenPerHour": 6.496857886436218,
-              "gnkPerDay": 1793.9687661013995,
-              "usdPerDay": 155.92458927446924,
+              "breakEvenPerHour": 6.278100338326477,
+              "gnkPerDay": 1795.3459412551142,
+              "usdPerDay": 150.67440811983545,
               "range": {
-                "low": 1773.0609397760788,
-                "high": 1825.4567858297858
+                "low": 1774.4220646286526,
+                "high": 1826.8581333767045
               }
             },
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 2,
-              "breakEvenPerHour": 2.083297090568204,
-              "gnkPerDay": 575.2580672561658,
-              "usdPerDay": 49.9991301736369,
+              "breakEvenPerHour": 2.013149802220044,
+              "gnkPerDay": 575.6996753444273,
+              "usdPerDay": 48.31559525328106,
               "range": {
-                "low": 188.77235117346436,
-                "high": 577.8389672794482
+                "low": 188.9172659549571,
+                "high": 578.2825566460093
               }
             }
           ],
@@ -805,34 +814,34 @@
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
               "copies": 8,
-              "breakEvenPerHour": 14.20477833572076,
-              "gnkPerDay": 3922.3466341904627,
-              "usdPerDay": 340.91468005729826,
+              "breakEvenPerHour": 13.726485207799323,
+              "gnkPerDay": 3925.357700174963,
+              "usdPerDay": 329.43564498718376,
               "range": {
-                "low": 2923.2883277737474,
-                "high": 3922.3466341904627
+                "low": 2925.532447140944,
+                "high": 3925.357700174963
               }
             },
             {
               "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
               "copies": 8,
-              "breakEvenPerHour": 12.993715772872436,
-              "gnkPerDay": 3587.937532202799,
-              "usdPerDay": 311.8491785489385,
+              "breakEvenPerHour": 12.556200676652955,
+              "gnkPerDay": 3590.6918825102284,
+              "usdPerDay": 301.3488162396709,
               "range": {
-                "low": 3546.1218795521577,
-                "high": 3650.9135716595715
+                "low": 3548.844129257305,
+                "high": 3653.716266753409
               }
             },
             {
               "model": "zai-org/GLM-5.3-Flash",
               "copies": 4,
-              "breakEvenPerHour": 4.166594181136408,
-              "gnkPerDay": 1150.5161345123315,
-              "usdPerDay": 99.9982603472738,
+              "breakEvenPerHour": 4.026299604440088,
+              "gnkPerDay": 1151.3993506888546,
+              "usdPerDay": 96.63119050656212,
               "range": {
-                "low": 377.5447023469287,
-                "high": 1155.6779345588964
+                "low": 377.8345319099142,
+                "high": 1156.5651132920186
               }
             }
           ],
@@ -869,12 +878,12 @@
           "runs": [
             {
               "model": "MiniMaxAI/MiniMax-M2.7",
-              "breakEvenPerHour": 3.55119227418078,
-              "gnkPerDay": 980.5860207595694,
-              "usdPerDay": 85.22861458033873,
+              "breakEvenPerHour": 3.4316190699726494,
+              "gnkPerDay": 981.3387867660839,
+              "usdPerDay": 82.35885767934359,
               "range": {
-                "low": 858.5290721283546,
-                "high": 980.5861756951593
+                "low": 859.1881387348744,
+                "high": 981.3389418206132
               }
             }
           ],
